@@ -7,6 +7,8 @@
 ## Key Capabilities
 
 - **Five-Tab EFB Workflow:** `1 OFP` (parse) → `2 Flight` (parsed details + pink **Flight Time PA card** with block time and est. landing) → `3 OOOI & Fuel` → `4 Summary` (readiness check, Close Flight, Export) → `5 Settings` (standard taxi-out/in time and taxi fuel, saved on-device).
+- **Planned OOOI & Fuel (grey PLAN boxes):** after an OFP parse, OUT = STD, OFF = OUT + taxi-out, ON = OFF + flight time, IN = ON + taxi-in; Off-Chocks fuel = OFP block, Takeoff = block − taxi-out fuel, Landing = takeoff − OFP trip, On-Chocks = landing − taxi-in fuel. Planned values ripple forward as actuals are typed; tap **PLAN ✓** to confirm one as flown.
+- **Delay Highlighting:** a late OUT (vs STD) or IN (vs STA) turns the box pink; tap it to pick the IATA delay reason.
 
 - **Zero Backend / Privacy-First:** Runs entirely on-device in the browser. All active inputs and archived flight logs remain in `localStorage` on your EFB.
 - **Offline-First PWA (`manifest.json` + `sw.js`):** Precaches the core application shell and opportunistically caches `pdf.js` and `jsPDF` so the app runs seamlessly in flight Deck Airplane Mode.

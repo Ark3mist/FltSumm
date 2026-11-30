@@ -131,6 +131,12 @@
       /\b(?:BLK|BLOCK)\s*TIME\s*[:./-]?\s*(\d{1,2}):?(\d{2})\b/i
     ],
 
+    // 9b. Planned Taxi Fuel (e.g., "TAXI KUL 394 00:25", "TAXI FUEL 2,500 LBS", "TAXI 1500")
+    plannedTaxiFuel: [
+      /\bTAXI(?:[^\S\n]*FUEL)?[^\S\n]*[:./-]?[^\S\n]*(?:[A-Z]{3,4}[^\S\n]+)?(\d{1,3}(?:,\d{3})+|\d{2,6})\b/i,
+      /\bTAXI(?:\s*FUEL)?\s*[:./-]?\s*(?:[A-Z]{3,4}\s+)?(\d{1,3}(?:,\d{3})+|\d{2,6})\b/i
+    ],
+
     // 7. Fuel Unit Detection (KG vs LBS)
     fuelUnit: [
       { regex: /\b(?:WEIGHTS?\s+IN\s+(?:LBS?|POUNDS)|FUEL\s+IN\s+(?:LBS?|POUNDS)|UNITS?\s*[:=-]?\s*LBS?)\b/i, unit: 'lbs' },
@@ -274,6 +280,7 @@
       plannedBlockTime: null,
       plannedBlockFuel: null,
       plannedTripFuel: null,
+      plannedTaxiFuel: null,
       fuelUnit: null
     };
 
@@ -281,7 +288,7 @@
       return {
         extracted,
         autoFilledFields: [],
-        missingFields: ['date', 'flightNumber', 'depIcao', 'arrIcao', 'registration', 'std', 'sta', 'plannedFlightTime', 'plannedBlockTime', 'plannedBlockFuel', 'plannedTripFuel']
+        missingFields: ['date', 'flightNumber', 'depIcao', 'arrIcao', 'registration', 'std', 'sta', 'plannedFlightTime', 'plannedBlockTime', 'plannedBlockFuel', 'plannedTripFuel', 'plannedTaxiFuel']
       };
     }
 
@@ -464,6 +471,18 @@
       }
     }
 
+    // 9b. Planned Taxi Fuel
+    for (const pattern of OFP_PATTERNS.plannedTaxiFuel) {
+      const m = text.match(pattern);
+      if (m && m[1]) {
+        const n = parseInt(m[1].replace(/,/g, ''), 10);
+        if (Number.isFinite(n) && n > 0) {
+          extracted.plannedTaxiFuel = String(n);
+          break;
+        }
+      }
+    }
+
     const trackableKeys = [
       'date',
       'flightNumber',
@@ -475,7 +494,8 @@
       'plannedFlightTime',
       'plannedBlockTime',
       'plannedBlockFuel',
-      'plannedTripFuel'
+      'plannedTripFuel',
+      'plannedTaxiFuel'
     ];
 
     const autoFilledFields = trackableKeys.filter((k) => Boolean(extracted[k]));

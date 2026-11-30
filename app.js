@@ -18,8 +18,22 @@
   const DEFAULT_SETTINGS = {
     taxiOutMins: 15,
     taxiInMins: 5,
-    taxiFuel: '',
+    taxiOutFuel: '',
+    taxiInFuel: '',
     taxiFuelUnit: 'kg'
+  };
+
+  /** OOOI & fuel boxes that can hold a greyed planned value until the pilot enters the actual. */
+  const PLAN_KEYS = ['out', 'off', 'on', 'in', 'fuelOffChocks', 'fuelTakeoff', 'fuelLanding', 'fuelOnChocks'];
+  const PLAN_LABELS = {
+    out: 'OUT',
+    off: 'OFF',
+    on: 'ON',
+    in: 'IN',
+    fuelOffChocks: 'Off-Chocks Fuel',
+    fuelTakeoff: 'Takeoff Fuel',
+    fuelLanding: 'Landing Fuel',
+    fuelOnChocks: 'On-Chocks Fuel'
   };
 
   /**
@@ -178,9 +192,12 @@
       fuelUnit: 'kg',
       fuelOffChocks: '',
       fuelTakeoff: '',
+      fuelLanding: '',
       fuelOnChocks: '',
       plannedBlockFuel: '',
       plannedTripFuel: '',
+      plannedTaxiFuel: '',
+      planFilled: {}, // PLAN_KEYS currently showing a planned (greyed) value
       remarks: '',
       ofpRawText: '',
       fieldSources: {}, // 'auto' | 'manual' | 'edited'
@@ -263,7 +280,8 @@
     // Settings
     dom.setTaxiOut = document.getElementById('set-taxi-out');
     dom.setTaxiIn = document.getElementById('set-taxi-in');
-    dom.setTaxiFuel = document.getElementById('set-taxi-fuel');
+    dom.setTaxiOutFuel = document.getElementById('set-taxi-out-fuel');
+    dom.setTaxiInFuel = document.getElementById('set-taxi-in-fuel');
     dom.setTaxiFuelKg = document.getElementById('set-taxi-fuel-kg');
     dom.setTaxiFuelLbs = document.getElementById('set-taxi-fuel-lbs');
     dom.btnResetSettings = document.getElementById('btn-reset-settings');
@@ -295,6 +313,11 @@
     dom.calcArrSub = document.getElementById('calc-arr-sub');
 
     dom.depDelayCard = document.getElementById('dep-delay-card');
+    dom.depDelayChip = document.getElementById('dep-delay-chip');
+    dom.arrDelayChip = document.getElementById('arr-delay-chip');
+    dom.delayModal = document.getElementById('delay-modal');
+    dom.groupOut = document.getElementById('group-out');
+    dom.groupIn = document.getElementById('group-in');
     dom.depDelayPill = document.getElementById('dep-delay-pill');
     dom.depDelayCode = document.getElementById('dep-delay-code');
     dom.depDelayRemarks = document.getElementById('dep-delay-remarks');
@@ -312,8 +335,11 @@
     dom.fuelOnChocks = document.getElementById('fuel-on-chocks');
     dom.fuelPlannedBlock = document.getElementById('fuel-planned-block');
     dom.fuelPlannedTrip = document.getElementById('fuel-planned-trip');
-    dom.btnApplyPlannedBlock = document.getElementById('btn-apply-planned-block');
-    dom.btnApplyEstTakeoff = document.getElementById('btn-apply-est-takeoff');
+    dom.fuelLanding = document.getElementById('fuel-landing');
+    dom.fuelPlannedTaxi = document.getElementById('fuel-planned-taxi');
+    dom.tileTaxiInFuel = document.getElementById('tile-taxi-in-fuel');
+    dom.calcTaxiInFuel = document.getElementById('calc-taxi-in-fuel');
+    dom.calcTaxiInSub = document.getElementById('calc-taxi-in-sub');
     dom.fltRemarks = document.getElementById('flt-remarks');
 
     dom.fuelErrorBanner = document.getElementById('fuel-error-banner');
@@ -477,13 +503,15 @@
     // Schedule variances & delay triggers
     const depVariance = signedScheduleVariance(stdM, outM);
     const arrVariance = signedScheduleVariance(staM, inM);
-    const isDepDelayed = depVariance !== null && depVariance > 0;
-    const isArrDelayed = arrVariance !== null && arrVariance > 0;
+    // Delays are only declared on actual (non-plan) OUT / IN times
+    const isDepDelayed = depVariance !== null && depVariance > 0 && !isPlan('out', s);
+    const isArrDelayed = arrVariance !== null && arrVariance > 0 && !isPlan('in', s);
 
     // Fuel calculations & validation
     const fOffChocks = parseFuelValue(s.fuelOffChocks);
     const fTakeoff = parseFuelValue(s.fuelTakeoff);
     const fOnChocks = parseFuelValue(s.fuelOnChocks);
+    const fLanding = parseFuelValue(s.fuelLanding);
     const fPlannedBlock = parseFuelValue(s.plannedBlockFuel);
     const fPlannedTrip = parseFuelValue(s.plannedTripFuel);
 
@@ -502,7 +530,20 @@
         `Takeoff Fuel (${formatNumber(fTakeoff)} ${s.fuelUnit.toUpperCase()}) exceeds Off-Chocks Block Fuel (${formatNumber(fOffChocks)} ${s.fuelUnit.toUpperCase()}).`
       );
     }
-    if (fTakeoff !== null && fOnChocks !== null && fOnChocks > fTakeoff) {
+    if (fLanding !== null && fLanding < 0) {
+      fuelErrors.push('Landing Fuel cannot be negative.');
+    }
+    if (fTakeoff !== null && fLanding !== null && fLanding > fTakeoff) {
+      fuelErrors.push(
+        `Landing Fuel (${formatNumber(fLanding)} ${s.fuelUnit.toUpperCase()}) exceeds Takeoff Fuel (${formatNumber(fTakeoff)} ${s.fuelUnit.toUpperCase()}).`
+      );
+    }
+    if (fLanding !== null && fOnChocks !== null && fOnChocks > fLanding) {
+      fuelErrors.push(
+        `On-Chocks Shutdown Fuel (${formatNumber(fOnChocks)} ${s.fuelUnit.toUpperCase()}) exceeds Landing Fuel (${formatNumber(fLanding)} ${s.fuelUnit.toUpperCase()}).`
+      );
+    }
+    if (fLanding === null && fTakeoff !== null && fOnChocks !== null && fOnChocks > fTakeoff) {
       fuelErrors.push(
         `On-Chocks Shutdown Fuel (${formatNumber(fOnChocks)} ${s.fuelUnit.toUpperCase()}) exceeds Takeoff Fuel (${formatNumber(fTakeoff)} ${s.fuelUnit.toUpperCase()}).`
       );
@@ -510,8 +551,15 @@
 
     const taxiFuel =
       fOffChocks !== null && fTakeoff !== null ? fOffChocks - fTakeoff : null;
+    // Trip = T/O - Landing; records made before Landing Fuel existed fall back to T/O - On-Chocks
     const tripBurn =
-      fTakeoff !== null && fOnChocks !== null ? fTakeoff - fOnChocks : null;
+      fTakeoff !== null && fLanding !== null
+        ? fTakeoff - fLanding
+        : fTakeoff !== null && fOnChocks !== null
+        ? fTakeoff - fOnChocks
+        : null;
+    const taxiInFuel =
+      fLanding !== null && fOnChocks !== null ? fLanding - fOnChocks : null;
     const blockFuelUsed =
       fOffChocks !== null && fOnChocks !== null ? fOffChocks - fOnChocks : null;
 
@@ -534,6 +582,7 @@
       isArrDelayed,
       fuelErrors,
       taxiFuel,
+      taxiInFuel,
       tripBurn,
       blockFuelUsed,
       tripVsPlan,
@@ -547,7 +596,15 @@
   function loadSettings() {
     try {
       const raw = localStorage.getItem(STORAGE_KEYS.SETTINGS);
-      if (raw) settings = Object.assign({}, DEFAULT_SETTINGS, JSON.parse(raw));
+      if (raw) {
+        const saved = JSON.parse(raw);
+        // Migrate single taxi fuel setting (earlier build) to taxi-out fuel
+        if (saved && saved.taxiFuel !== undefined && saved.taxiOutFuel === undefined) {
+          saved.taxiOutFuel = saved.taxiFuel;
+        }
+        if (saved) delete saved.taxiFuel;
+        settings = Object.assign({}, DEFAULT_SETTINGS, saved);
+      }
     } catch (err) {
       settings = Object.assign({}, DEFAULT_SETTINGS);
     }
@@ -565,7 +622,8 @@
   function syncSettingsUI() {
     dom.setTaxiOut.value = settings.taxiOutMins === '' ? '' : String(settings.taxiOutMins);
     dom.setTaxiIn.value = settings.taxiInMins === '' ? '' : String(settings.taxiInMins);
-    dom.setTaxiFuel.value = settings.taxiFuel === '' ? '' : String(settings.taxiFuel);
+    dom.setTaxiOutFuel.value = settings.taxiOutFuel === '' ? '' : String(settings.taxiOutFuel);
+    dom.setTaxiInFuel.value = settings.taxiInFuel === '' ? '' : String(settings.taxiInFuel);
     const isKg = settings.taxiFuelUnit !== 'lbs';
     dom.setTaxiFuelKg.setAttribute('aria-pressed', String(isKg));
     dom.setTaxiFuelLbs.setAttribute('aria-pressed', String(!isKg));
@@ -578,18 +636,124 @@
     return Number.isFinite(n) && n >= 0 ? Math.round(n) : null;
   }
 
-  function stdTaxiFuelIn(unit) {
-    const v = parseFuelValue(settings.taxiFuel);
+  /** Std taxi fuel setting ('taxiOutFuel' | 'taxiInFuel') converted to the sector's fuel unit. */
+  function stdFuelIn(key, unit) {
+    const v = parseFuelValue(settings[key]);
     if (v === null || v < 0) return null;
     if ((settings.taxiFuelUnit || 'kg') === unit) return v;
     return unit === 'lbs' ? Math.round(v / KG_PER_LB) : Math.round(v * KG_PER_LB);
   }
 
-  function estimatedTakeoffFuel() {
+  /** Taxi-out fuel for planning: Settings value, else the OFP taxi fuel. */
+  function effectiveTaxiOutFuel(s) {
+    const fromSetting = stdFuelIn('taxiOutFuel', s.fuelUnit);
+    if (fromSetting !== null) return fromSetting;
+    const ofp = parseFuelValue(s.plannedTaxiFuel);
+    return ofp !== null && ofp >= 0 ? ofp : null;
+  }
+
+  function isPlan(key, s = state) {
+    return Boolean(s.planFilled && s.planFilled[key]);
+  }
+
+  /**
+   * Fill empty (or still-planned) OOOI & fuel boxes from the plan chain.
+   * Each step builds on the box before it, whether that box is actual or planned,
+   * so planned values ripple forward as the pilot enters actuals.
+   */
+  function applyPlanFill() {
+    if (state.isClosed) return;
+    if (!state.planFilled) state.planFilled = {};
+    const pf = state.planFilled;
+    const fill = (key, planVal) => {
+      const empty = state[key] === '' || state[key] === null || state[key] === undefined;
+      if (!empty && !pf[key]) return; // pilot actual: never overwrite
+      if (planVal !== null && planVal !== undefined) {
+        state[key] = String(planVal);
+        pf[key] = true;
+      } else if (pf[key]) {
+        state[key] = '';
+        pf[key] = false;
+      }
+    };
+
+    const tOut = settingMins('taxiOutMins');
+    const tIn = settingMins('taxiInMins');
+    const flt = isValidHHMM(state.plannedFlightTime) ? hhmmToMinutes(state.plannedFlightTime) : null;
+
+    fill('out', isValidHHMM(state.std) ? state.std : null);
+    fill('off', isValidHHMM(state.out) && tOut !== null ? clockPlus(state.out, tOut).hhmm : null);
+    fill('on', isValidHHMM(state.off) && flt !== null ? clockPlus(state.off, flt).hhmm : null);
+    fill('in', isValidHHMM(state.on) && tIn !== null ? clockPlus(state.on, tIn).hhmm : null);
+
+    const nonNeg = (v) => (v !== null && Number.isFinite(v) && v >= 0 ? Math.round(v) : null);
+    const blk = parseFuelValue(state.plannedBlockFuel);
+    fill('fuelOffChocks', nonNeg(blk));
     const off = parseFuelValue(state.fuelOffChocks);
-    const std = stdTaxiFuelIn(state.fuelUnit);
-    if (off === null || std === null || off - std < 0) return null;
-    return off - std;
+    const taxiOut = effectiveTaxiOutFuel(state);
+    fill('fuelTakeoff', off !== null && taxiOut !== null ? nonNeg(off - taxiOut) : null);
+    const to = parseFuelValue(state.fuelTakeoff);
+    const trip = parseFuelValue(state.plannedTripFuel);
+    fill('fuelLanding', to !== null && trip !== null ? nonNeg(to - trip) : null);
+    const ldg = parseFuelValue(state.fuelLanding);
+    const taxiIn = stdFuelIn('taxiInFuel', state.fuelUnit);
+    fill('fuelOnChocks', ldg !== null && taxiIn !== null ? nonNeg(ldg - taxiIn) : null);
+  }
+
+  /** Mirror planned values into their inputs (greyed) and show the PLAN badges. */
+  function renderPlanState() {
+    const inputs = {
+      out: dom.oooiOut,
+      off: dom.oooiOff,
+      on: dom.oooiOn,
+      in: dom.oooiIn,
+      fuelOffChocks: dom.fuelOffChocks,
+      fuelTakeoff: dom.fuelTakeoff,
+      fuelLanding: dom.fuelLanding,
+      fuelOnChocks: dom.fuelOnChocks
+    };
+    PLAN_KEYS.forEach((key) => {
+      const el = inputs[key];
+      const planned = isPlan(key);
+      if (planned && document.activeElement !== el) el.value = state[key] || '';
+      if (!planned && state[key] === '' && document.activeElement !== el) el.value = '';
+      el.classList.toggle('is-plan', planned);
+      const badge = document.querySelector(`[data-plan-confirm="${key}"]`);
+      if (badge) badge.hidden = !planned || state.isClosed;
+    });
+    // Explain why On-Chocks has no plan when Taxi-In Fuel is not set
+    const needsTaxiIn =
+      !isPlan('fuelOnChocks') && parseFuelValue(state.fuelLanding) !== null && stdFuelIn('taxiInFuel', state.fuelUnit) === null;
+    dom.fuelOnChocks.placeholder = needsTaxiIn ? 'Set Taxi-In Fuel (Settings)' : 'Actual';
+  }
+
+  function confirmPlan(key) {
+    if (state.isClosed || !isPlan(key)) return;
+    state.planFilled[key] = false;
+    recalculateAndRender();
+    saveActiveFlight();
+  }
+
+  function markActual(key) {
+    if (state.planFilled && state.planFilled[key]) state.planFilled[key] = false;
+  }
+
+  function openDelayModal(kind) {
+    if (kind !== 'dep' && kind !== 'arr') return;
+    dom.depDelayCard.hidden = kind !== 'dep';
+    dom.arrDelayCard.hidden = kind !== 'arr';
+    dom.delayModal.hidden = false;
+    dom.delayModal.setAttribute('data-kind', kind);
+    const sel = kind === 'dep' ? dom.depDelayCode : dom.arrDelayCode;
+    setTimeout(() => sel.focus(), 0);
+  }
+
+  function closeDelayModal() {
+    if (dom.delayModal.hidden) return;
+    const kind = dom.delayModal.getAttribute('data-kind');
+    dom.delayModal.hidden = true;
+    const chip = kind === 'arr' ? dom.arrDelayChip : dom.depDelayChip;
+    if (chip && !chip.hidden) chip.focus();
   }
 
   /** OFP block time if present, else Flight Time + std Taxi-Out + std Taxi-In (flagged est). */
@@ -673,8 +837,26 @@
     if (!el) return;
     const pane = el.closest('.tab-pane');
     if (pane) switchTab(pane.id.replace('tab-', ''), { scroll: false });
+    if (el.closest('#delay-modal')) {
+      openDelayModal(el.closest('#arr-delay-card') ? 'arr' : 'dep');
+      return;
+    }
     el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     el.focus({ preventScroll: true });
+  }
+
+  function renderDelayChip(chip, group, delayed, variance, code) {
+    group.classList.toggle('is-delayed', delayed);
+    chip.hidden = !delayed;
+    if (!delayed) return;
+    if (code) {
+      const label = IATA_CODE_MAP[code] || `Code ${code}`;
+      chip.textContent = `+${variance}m \u2022 ${label}`;
+      chip.classList.add('is-set');
+    } else {
+      chip.textContent = `+${variance}m DELAY \u2022 Tap to select reason`;
+      chip.classList.remove('is-set');
+    }
   }
 
   function renderPACard() {
@@ -696,7 +878,7 @@
     dom.paSched.textContent = `${state.std || '--:--'}Z / ${state.sta || '--:--'}Z`;
 
     const tOut = settingMins('taxiOutMins');
-    if (fMins !== null && isValidHHMM(state.off)) {
+    if (fMins !== null && isValidHHMM(state.off) && !isPlan('off')) {
       const eta = clockPlus(state.off, fMins);
       dom.paEtaLabel.textContent = 'Est. Landing (OFF + FLT)';
       dom.paEta.textContent = `${eta.hhmm}Z${eta.nextDay ? ' +1d' : ''}`;
@@ -712,7 +894,8 @@
 
   function renderSummary(m) {
     const unit = state.fuelUnit === 'lbs' ? 'LBS' : 'KG';
-    const t = (v) => (v ? `${escapeHtml(v)}Z` : '<span class="is-muted">--:--</span>');
+    const planTag = (key) => (isPlan(key) ? ' <span class="is-muted">(plan)</span>' : '');
+    const t = (v, key) => (v ? `${escapeHtml(v)}Z${key ? planTag(key) : ''}` : '<span class="is-muted">--:--</span>');
     const dash = '<span class="is-muted">--</span>';
     const delta = (d, suffix, label) => {
       if (d === null || d === undefined) return '';
@@ -727,7 +910,8 @@
     const plannedBlk = resolvePlannedBlock(state);
     const tOutStd = settingMins('taxiOutMins');
     const tInStd = settingMins('taxiInMins');
-    const stdTaxiFuel = stdTaxiFuelIn(state.fuelUnit);
+    const stdTaxiFuel = stdFuelIn('taxiOutFuel', state.fuelUnit);
+    const stdTaxiInFuel = stdFuelIn('taxiInFuel', state.fuelUnit);
     const fPlannedBlock = parseFuelValue(state.plannedBlockFuel);
     const fPlannedTrip = parseFuelValue(state.plannedTripFuel);
     const fOff = parseFuelValue(state.fuelOffChocks);
@@ -739,13 +923,13 @@
       ${row('Aircraft Reg', escapeHtml(state.registration || '--'))}
       ${row('Route', `${escapeHtml(state.depIcao || '----')} \u2192 ${escapeHtml(state.arrIcao || '----')}`)}
       ${row('STD / STA', `${t(state.std)} / ${t(state.sta)}`)}
-      ${row('Flight Time (OFP)', plannedFlt !== null ? formatMinutesHHMM(plannedFlt) : dash, 'is-pink')}
+      ${row('Flight Time (OFP)', plannedFlt !== null ? formatMinutesHHMM(plannedFlt) : dash, 'is-ofp')}
       ${row(`Block Time (${plannedBlk && plannedBlk.est ? 'Est' : 'OFP'})`, plannedBlk ? formatMinutesHHMM(plannedBlk.mins) : dash)}
     </dl></div>`);
 
     cards.push(`<div class="summary-card"><div class="summary-card-title">OOOI Times</div><dl class="summary-rows">
-      ${row('OUT / OFF', `${t(state.out)} / ${t(state.off)}`)}
-      ${row('ON / IN', `${t(state.on)} / ${t(state.in)}`)}
+      ${row('OUT / OFF', `${t(state.out, 'out')} / ${t(state.off, 'off')}`)}
+      ${row('ON / IN', `${t(state.on, 'on')} / ${t(state.in, 'in')}`)}
       ${row('Block Time', m.blockMins !== null ? `${formatMinutesHHMM(m.blockMins)}${plannedBlk ? delta(m.blockMins - plannedBlk.mins, 'm', 'vs plan') : ''}` : dash)}
       ${row('Flight Time', m.flightMins !== null ? `${formatMinutesHHMM(m.flightMins)}${plannedFlt !== null ? delta(m.flightMins - plannedFlt, 'm', 'vs OFP') : ''}` : dash)}
       ${row('Taxi-Out', m.taxiOutMins !== null ? `${m.taxiOutMins}m${tOutStd !== null ? delta(m.taxiOutMins - tOutStd, 'm', 'vs std') : ''}` : dash)}
@@ -764,10 +948,12 @@
     </dl></div>`);
 
     cards.push(`<div class="summary-card"><div class="summary-card-title">Fuel (${unit})</div><dl class="summary-rows">
-      ${row('Off-Chocks (Block)', `${fuel(fOff)}${fOff !== null && fPlannedBlock !== null ? delta(fOff - fPlannedBlock, '', 'vs OFP') : ''}`)}
-      ${row('Takeoff', fuel(parseFuelValue(state.fuelTakeoff)))}
-      ${row('On-Chocks (Shutdown)', fuel(parseFuelValue(state.fuelOnChocks)))}
-      ${row('Taxi Fuel', `${fuel(m.taxiFuel)}${m.taxiFuel !== null && stdTaxiFuel !== null ? delta(m.taxiFuel - stdTaxiFuel, '', 'vs std') : ''}`)}
+      ${row('Off-Chocks (Block)', `${fuel(fOff)}${planTag('fuelOffChocks')}${fOff !== null && fPlannedBlock !== null && !isPlan('fuelOffChocks') ? delta(fOff - fPlannedBlock, '', 'vs OFP') : ''}`)}
+      ${row('Takeoff', `${fuel(parseFuelValue(state.fuelTakeoff))}${planTag('fuelTakeoff')}`)}
+      ${row('Landing', `${fuel(parseFuelValue(state.fuelLanding))}${planTag('fuelLanding')}`)}
+      ${row('On-Chocks (Shutdown)', `${fuel(parseFuelValue(state.fuelOnChocks))}${planTag('fuelOnChocks')}`)}
+      ${row('Taxi-Out Fuel', `${fuel(m.taxiFuel)}${m.taxiFuel !== null && stdTaxiFuel !== null ? delta(m.taxiFuel - stdTaxiFuel, '', 'vs std') : ''}`)}
+      ${row('Taxi-In Fuel', `${fuel(m.taxiInFuel)}${m.taxiInFuel !== null && stdTaxiInFuel !== null ? delta(m.taxiInFuel - stdTaxiInFuel, '', 'vs std') : ''}`)}
       ${row('Trip Burn', `${fuel(m.tripBurn)}${m.tripBurn !== null && fPlannedTrip !== null ? delta(m.tripVsPlan, '', 'vs OFP') : ''}`)}
       ${row('Block Fuel Used', fuel(m.blockFuelUsed))}
     </dl></div>`);
@@ -791,7 +977,10 @@
       dom.validationBanner.hidden = true; // clear stale Close Flight errors once resolved
       pill.textContent = 'READY TO CLOSE';
       pill.classList.add('is-ready');
-      dom.summaryReadiness.textContent = 'All required items complete. Review the figures above, then Close Flight.';
+      const planList = PLAN_KEYS.filter((k) => isPlan(k)).map((k) => PLAN_LABELS[k]);
+      dom.summaryReadiness.innerHTML = planList.length
+        ? `All required items have a value. <strong>Still planned (grey):</strong> ${escapeHtml(planList.join(', '))} \u2014 enter actuals or tap PLAN &#10003; on each box.`
+        : 'All required items complete. Review the figures above, then Close Flight.';
       dom.tabSummaryDot.hidden = false;
       dom.tabSummaryDot.classList.remove('is-pending');
     } else {
@@ -912,7 +1101,9 @@
 
     dom.fuelOffChocks.value = state.fuelOffChocks || '';
     dom.fuelTakeoff.value = state.fuelTakeoff || '';
+    dom.fuelLanding.value = state.fuelLanding || '';
     dom.fuelOnChocks.value = state.fuelOnChocks || '';
+    dom.fuelPlannedTaxi.value = state.plannedTaxiFuel || '';
     dom.fuelPlannedBlock.value = state.plannedBlockFuel || '';
     dom.fuelPlannedTrip.value = state.plannedTripFuel || '';
     dom.fltRemarks.value = state.remarks || '';
@@ -964,6 +1155,7 @@
     setSingleBadge(document.getElementById('badge-plannedBlockTime'), document.getElementById('group-plannedBlockTime'), fs.plannedBlockTime);
     setSingleBadge(document.getElementById('badge-plannedBlockFuel'), document.getElementById('group-plannedBlockFuel'), fs.plannedBlockFuel);
     setSingleBadge(document.getElementById('badge-plannedTripFuel'), document.getElementById('group-plannedTripFuel'), fs.plannedTripFuel);
+    setSingleBadge(document.getElementById('badge-plannedTaxiFuel'), document.getElementById('group-plannedTaxiFuel'), fs.plannedTaxiFuel);
 
     // Combined Route badge (DEP + ARR)
     const routeStatus =
@@ -1001,10 +1193,11 @@
       dom.btnUnitLbs,
       dom.fuelOffChocks,
       dom.fuelTakeoff,
+      dom.fuelLanding,
       dom.fuelOnChocks,
       dom.fuelPlannedBlock,
       dom.fuelPlannedTrip,
-      dom.btnApplyPlannedBlock,
+      dom.fuelPlannedTaxi,
       dom.fltRemarks,
       dom.ofpRawText,
       dom.ofpFileInput,
@@ -1033,6 +1226,8 @@
   }
 
   function recalculateAndRender() {
+    applyPlanFill();
+    renderPlanState();
     const m = computeDerivedMetrics(state);
     const unitUpper = state.fuelUnit === 'lbs' ? 'LBS' : 'KG';
 
@@ -1096,10 +1291,11 @@
       dom.calcDepSub.textContent = `Early vs STD ${state.std}Z`;
     }
 
-    dom.depDelayCard.hidden = !m.isDepDelayed;
+    if (isPlan('out') && m.depVariance !== null) dom.calcDepSub.textContent = 'OUT is planned (grey)';
     if (m.isDepDelayed) {
       dom.depDelayPill.textContent = formatDelayDuration(m.depVariance);
     }
+    renderDelayChip(dom.depDelayChip, dom.groupOut, m.isDepDelayed, m.depVariance, state.depDelayCode);
 
     // 4. Arrival Schedule Variance & Dynamic Delay Card
     dom.tileArrVariance.classList.toggle('is-delayed', m.isArrDelayed);
@@ -1117,10 +1313,13 @@
       dom.calcArrSub.textContent = `Early vs STA ${state.sta}Z`;
     }
 
-    dom.arrDelayCard.hidden = !m.isArrDelayed;
+    if (isPlan('in') && m.arrVariance !== null) {
+      dom.calcArrSub.textContent = `Predicted from plan vs STA ${state.sta}Z`;
+    }
     if (m.isArrDelayed) {
       dom.arrDelayPill.textContent = formatDelayDuration(m.arrVariance);
     }
+    renderDelayChip(dom.arrDelayChip, dom.groupIn, m.isArrDelayed, m.arrVariance, state.arrDelayCode);
 
     // 5. Fuel Errors & Calculated Burns
     const hasFuelErr = m.fuelErrors.length > 0;
@@ -1133,13 +1332,24 @@
 
     dom.calcTaxiFuel.textContent =
       m.taxiFuel !== null ? `${formatNumber(m.taxiFuel)} ${unitUpper}` : '--';
-    const stdTaxiFuel = stdTaxiFuelIn(state.fuelUnit);
+    const stdTaxiFuel = stdFuelIn('taxiOutFuel', state.fuelUnit);
     if (m.taxiFuel !== null && m.taxiFuel >= 0 && stdTaxiFuel !== null) {
       const d = m.taxiFuel - stdTaxiFuel;
       dom.calcTaxiSub.textContent = `Std ${formatNumber(stdTaxiFuel)} ${unitUpper} \u2022 ${d > 0 ? '+' : ''}${formatNumber(d)} vs std`;
     } else {
       dom.calcTaxiSub.textContent =
         m.taxiFuel !== null && m.taxiFuel >= 0 ? 'Ground taxi burn' : 'Off-Chocks minus Takeoff';
+    }
+
+    dom.tileTaxiInFuel.classList.toggle('is-error', m.taxiInFuel !== null && m.taxiInFuel < 0);
+    dom.calcTaxiInFuel.textContent =
+      m.taxiInFuel !== null ? `${formatNumber(m.taxiInFuel)} ${unitUpper}` : '--';
+    const stdTaxiIn = stdFuelIn('taxiInFuel', state.fuelUnit);
+    if (m.taxiInFuel !== null && m.taxiInFuel >= 0 && stdTaxiIn !== null) {
+      const d = m.taxiInFuel - stdTaxiIn;
+      dom.calcTaxiInSub.textContent = `Std ${formatNumber(stdTaxiIn)} ${unitUpper} \u2022 ${d > 0 ? '+' : ''}${formatNumber(d)} vs std`;
+    } else {
+      dom.calcTaxiInSub.textContent = 'Landing minus On-Chocks';
     }
 
     dom.calcTripBurn.textContent =
@@ -1151,7 +1361,7 @@
       const burnRate = Math.round((m.tripBurn / m.flightMins) * 60);
       dom.calcTripSub.textContent = `Avg ${formatNumber(burnRate)} ${unitUpper}/hr`;
     } else {
-      dom.calcTripSub.textContent = 'Takeoff minus On-Chocks';
+      dom.calcTripSub.textContent = 'Takeoff minus Landing';
     }
 
     dom.calcBlockUsed.textContent =
@@ -1160,17 +1370,6 @@
       dom.calcBlockUsedSub.textContent = `Rem: ${formatNumber(Number(state.fuelOnChocks))} ${unitUpper} at chocks`;
     } else {
       dom.calcBlockUsedSub.textContent = 'Off-Chocks minus On-Chocks';
-    }
-
-    // Quick-copy planned block button visibility
-    dom.btnApplyPlannedBlock.hidden =
-      state.isClosed || !state.plannedBlockFuel || state.fuelOffChocks === state.plannedBlockFuel;
-
-    // Estimated Takeoff Fuel (Block - Std Taxi), offered only while Takeoff Fuel is empty
-    const estTo = estimatedTakeoffFuel();
-    dom.btnApplyEstTakeoff.hidden = state.isClosed || state.fuelTakeoff !== '' || estTo === null;
-    if (estTo !== null) {
-      dom.btnApplyEstTakeoff.textContent = `Block \u2212 Std Taxi = ${formatNumber(estTo)}`;
     }
 
     renderPACard();
@@ -1288,6 +1487,10 @@
     if (fTo === null || fTo < 0) {
       flagInvalid(dom.fuelTakeoff, 'group-fuel-takeoff', errors, 'Enter a valid Takeoff Fuel quantity.');
     }
+    const fLdg = parseFuelValue(state.fuelLanding);
+    if (fLdg === null || fLdg < 0) {
+      flagInvalid(dom.fuelLanding, 'group-fuel-landing', errors, 'Enter a valid Landing Fuel quantity.');
+    }
     if (fIn === null || fIn < 0) {
       flagInvalid(dom.fuelOnChocks, 'group-fuel-on-chocks', errors, 'Enter a valid On-Chocks (Shutdown) Fuel quantity.');
     }
@@ -1295,8 +1498,11 @@
     if (fOff !== null && fTo !== null && fTo > fOff) {
       flagInvalid(dom.fuelTakeoff, 'group-fuel-takeoff', errors, 'Takeoff Fuel cannot exceed Off-Chocks Block Fuel.');
     }
-    if (fTo !== null && fIn !== null && fIn > fTo) {
-      flagInvalid(dom.fuelOnChocks, 'group-fuel-on-chocks', errors, 'On-Chocks Shutdown Fuel cannot exceed Takeoff Fuel.');
+    if (fTo !== null && fLdg !== null && fLdg > fTo) {
+      flagInvalid(dom.fuelLanding, 'group-fuel-landing', errors, 'Landing Fuel cannot exceed Takeoff Fuel.');
+    }
+    if (fLdg !== null && fIn !== null && fIn > fLdg) {
+      flagInvalid(dom.fuelOnChocks, 'group-fuel-on-chocks', errors, 'On-Chocks Shutdown Fuel cannot exceed Landing Fuel.');
     }
 
     return { errors, metrics: m };
@@ -1317,6 +1523,17 @@
       return;
     }
 
+    const stillPlan = PLAN_KEYS.filter((k) => isPlan(k));
+    if (stillPlan.length > 0) {
+      const ok = window.confirm(
+        `These values are still PLANNED (grey), not actual:\n\n\u2022 ${stillPlan.map((k) => PLAN_LABELS[k]).join('\n\u2022 ')}\n\nClosing will record them as flown. Close anyway?`
+      );
+      if (!ok) return;
+      stillPlan.forEach((k) => {
+        state.planFilled[k] = false;
+      });
+    }
+
     if (metrics.chronoWarnings.length > 0) {
       const proceed = window.confirm(
         `OOOI Chronological Warning:\n\n• ${metrics.chronoWarnings.join('\n• ')}\n\nConfirm these UTC times are intentional and close flight?`
@@ -1335,6 +1552,7 @@
       depDelayMins: metrics.isDepDelayed ? metrics.depVariance : 0,
       arrDelayMins: metrics.isArrDelayed ? metrics.arrVariance : 0,
       taxiFuel: metrics.taxiFuel,
+      taxiInFuel: metrics.taxiInFuel,
       tripBurn: metrics.tripBurn,
       blockFuelUsed: metrics.blockFuelUsed
     };
@@ -1528,6 +1746,7 @@
     sta: 'STA',
     plannedFlightTime: 'Flight Time (OFP)',
     plannedBlockTime: 'Block Time (OFP)',
+    plannedTaxiFuel: 'Taxi Fuel (OFP)',
     plannedBlockFuel: 'Planned Block Fuel',
     plannedTripFuel: 'Planned Trip Fuel'
   };
@@ -1568,6 +1787,7 @@
     applyField('plannedBlockTime', ext.plannedBlockTime);
     applyField('plannedBlockFuel', ext.plannedBlockFuel);
     applyField('plannedTripFuel', ext.plannedTripFuel);
+    applyField('plannedTaxiFuel', ext.plannedTaxiFuel);
 
     if (ext.fuelUnit === 'kg' || ext.fuelUnit === 'lbs') {
       state.fuelUnit = ext.fuelUnit;
@@ -1736,6 +1956,10 @@
           <tr>
             <th>Takeoff Fuel</th><td><strong>${formatNumber(parseFuelValue(rec.fuelTakeoff))} ${escapeHtml(unit)}</strong></td>
             <th>Calculated Taxi Fuel</th><td>${formatNumber(m.taxiFuel)} ${escapeHtml(unit)}</td>
+          </tr>
+          <tr>
+            <th>Landing Fuel</th><td><strong>${formatNumber(parseFuelValue(rec.fuelLanding))} ${escapeHtml(unit)}</strong></td>
+            <th>Calculated Taxi-In Fuel</th><td>${formatNumber(m.taxiInFuel)} ${escapeHtml(unit)}</td>
           </tr>
           <tr>
             <th>On-Chocks (Shutdown Fuel)</th><td><strong>${formatNumber(parseFuelValue(rec.fuelOnChocks))} ${escapeHtml(unit)}</strong></td>
@@ -1958,6 +2182,13 @@
       true
     );
     drawDualRow(
+      'Landing Fuel',
+      `${formatNumber(parseFuelValue(rec.fuelLanding))} ${unit}`,
+      'Taxi-In Fuel (Landing - IN)',
+      `${formatNumber(m.taxiInFuel)} ${unit}`,
+      true
+    );
+    drawDualRow(
       'On-Chocks (Shutdown Fuel)',
       `${formatNumber(parseFuelValue(rec.fuelOnChocks))} ${unit}`,
       'OFP Planned Trip Fuel',
@@ -1967,7 +2198,7 @@
     const tripDeltaNote =
       m.tripVsPlan !== null ? ` (${m.tripVsPlan > 0 ? '+' : ''}${formatNumber(m.tripVsPlan)} vs Plan)` : '';
     drawDualRow(
-      'Flight Burn / Trip (T/O - IN)',
+      'Flight Burn / Trip (T/O - LDG)',
       `${formatNumber(m.tripBurn)} ${unit}${tripDeltaNote}`,
       'Total Block Fuel Used',
       `${formatNumber(m.blockFuelUsed)} ${unit}`,
@@ -2242,6 +2473,7 @@
         }
         inputEl.value = val;
         state[stateKey] = val;
+        markActual(stateKey);
         if (sourceKey) markFieldEdited(sourceKey);
         inputEl.classList.remove('is-invalid');
         recalculateAndRender();
@@ -2290,6 +2522,7 @@
         inputEl.value = nowHHMM;
         inputEl.classList.remove('is-invalid');
         state[sKey] = nowHHMM;
+        markActual(sKey);
         recalculateAndRender();
         saveActiveFlight();
       });
@@ -2336,6 +2569,7 @@
     const bindFuelInput = (inputEl, stateKey, sourceKey) => {
       inputEl.addEventListener('input', () => {
         state[stateKey] = inputEl.value;
+        markActual(stateKey);
         if (sourceKey) markFieldEdited(sourceKey);
         inputEl.classList.remove('is-invalid');
         recalculateAndRender();
@@ -2344,28 +2578,52 @@
     };
     bindFuelInput(dom.fuelOffChocks, 'fuelOffChocks', null);
     bindFuelInput(dom.fuelTakeoff, 'fuelTakeoff', null);
+    bindFuelInput(dom.fuelLanding, 'fuelLanding', null);
     bindFuelInput(dom.fuelOnChocks, 'fuelOnChocks', null);
+    bindFuelInput(dom.fuelPlannedTaxi, 'plannedTaxiFuel', 'plannedTaxiFuel');
     bindFuelInput(dom.fuelPlannedBlock, 'plannedBlockFuel', 'plannedBlockFuel');
     bindFuelInput(dom.fuelPlannedTrip, 'plannedTripFuel', 'plannedTripFuel');
 
-    dom.btnApplyPlannedBlock.addEventListener('click', () => {
-      if (state.isClosed || !state.plannedBlockFuel) return;
-      state.fuelOffChocks = state.plannedBlockFuel;
-      dom.fuelOffChocks.value = state.plannedBlockFuel;
-      dom.fuelOffChocks.classList.remove('is-invalid');
-      recalculateAndRender();
-      saveActiveFlight();
+    // PLAN boxes: tap the badge to confirm the planned figure; focusing a planned box selects it for overtyping
+    document.querySelectorAll('[data-plan-confirm]').forEach((btn) => {
+      btn.addEventListener('click', () => confirmPlan(btn.getAttribute('data-plan-confirm')));
+    });
+    [
+      [dom.oooiOut, 'out'],
+      [dom.oooiOff, 'off'],
+      [dom.oooiOn, 'on'],
+      [dom.oooiIn, 'in'],
+      [dom.fuelOffChocks, 'fuelOffChocks'],
+      [dom.fuelTakeoff, 'fuelTakeoff'],
+      [dom.fuelLanding, 'fuelLanding'],
+      [dom.fuelOnChocks, 'fuelOnChocks']
+    ].forEach(([el, key]) => {
+      el.addEventListener('focus', () => {
+        if (isPlan(key)) setTimeout(() => el.select(), 0);
+      });
     });
 
-    dom.btnApplyEstTakeoff.addEventListener('click', () => {
-      const est = estimatedTakeoffFuel();
-      if (state.isClosed || est === null || state.fuelTakeoff !== '') return;
-      state.fuelTakeoff = String(est);
-      dom.fuelTakeoff.value = state.fuelTakeoff;
-      dom.fuelTakeoff.classList.remove('is-invalid');
-      recalculateAndRender();
-      saveActiveFlight();
-      showToast('Takeoff Fuel set to Block \u2212 Std Taxi estimate. Verify against actual.');
+    // Delay reason dialog: open from the pink chip, the pink OUT / IN box, or the delay tile
+    document.querySelectorAll('[data-delay-open]').forEach((chip) => {
+      chip.addEventListener('click', () => openDelayModal(chip.getAttribute('data-delay-open')));
+    });
+    [
+      [dom.groupOut, 'dep'],
+      [dom.groupIn, 'arr'],
+      [dom.tileDepVariance, 'dep'],
+      [dom.tileArrVariance, 'arr']
+    ].forEach(([el, kind]) => {
+      el.addEventListener('click', (e) => {
+        if (!el.classList.contains('is-delayed')) return;
+        if (e.target.closest('input, button')) return;
+        openDelayModal(kind);
+      });
+    });
+    dom.delayModal.addEventListener('click', (e) => {
+      if (e.target.closest('[data-delay-close]')) closeDelayModal();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeDelayModal();
     });
 
     // Tabs
@@ -2398,26 +2656,32 @@
         settings[key] = raw === '' || !Number.isFinite(n) || n < 0 ? '' : Math.round(n);
         saveSettings();
         recalculateAndRender();
+        saveActiveFlight();
       });
     };
     bindMinutesSetting(dom.setTaxiOut, 'taxiOutMins');
     bindMinutesSetting(dom.setTaxiIn, 'taxiInMins');
-    dom.setTaxiFuel.addEventListener('input', () => {
-      const raw = dom.setTaxiFuel.value.trim();
-      const n = Number(raw);
-      settings.taxiFuel = raw === '' || !Number.isFinite(n) || n < 0 ? '' : Math.round(n);
-      saveSettings();
-      recalculateAndRender();
-    });
+    const bindFuelSetting = (inputEl, key) => {
+      inputEl.addEventListener('input', () => {
+        const raw = inputEl.value.trim();
+        const n = Number(raw);
+        settings[key] = raw === '' || !Number.isFinite(n) || n < 0 ? '' : Math.round(n);
+        saveSettings();
+        recalculateAndRender();
+        saveActiveFlight();
+      });
+    };
+    bindFuelSetting(dom.setTaxiOutFuel, 'taxiOutFuel');
+    bindFuelSetting(dom.setTaxiInFuel, 'taxiInFuel');
     [dom.setTaxiFuelKg, dom.setTaxiFuelLbs].forEach((btn) => {
       btn.addEventListener('click', () => {
         const unit = btn.getAttribute('data-unit') === 'lbs' ? 'lbs' : 'kg';
         if (unit === settings.taxiFuelUnit) return;
-        // Convert the stored quantity so the physical amount is unchanged
-        const v = parseFuelValue(settings.taxiFuel);
-        if (v !== null) {
-          settings.taxiFuel = unit === 'lbs' ? Math.round(v / KG_PER_LB) : Math.round(v * KG_PER_LB);
-        }
+        // Convert the stored quantities so the physical amounts are unchanged
+        ['taxiOutFuel', 'taxiInFuel'].forEach((k) => {
+          const v = parseFuelValue(settings[k]);
+          if (v !== null) settings[k] = unit === 'lbs' ? Math.round(v / KG_PER_LB) : Math.round(v * KG_PER_LB);
+        });
         settings.taxiFuelUnit = unit;
         saveSettings();
         syncSettingsUI();

@@ -25,8 +25,10 @@
   --accent-primary-bg: hsla(199, 89%, 56%, 0.12);
   --accent-on-primary: hsl(216, 45%, 7%);
 
-  --highlight-pink: hsl(330, 92%, 66%);
-  --highlight-pink-bg: hsla(330, 92%, 66%, 0.1);
+  --highlight-ofp: hsl(199, 89%, 56%);
+  --highlight-ofp-bg: hsla(199, 89%, 56%, 0.08);
+  --highlight-delay: hsl(330, 92%, 66%);
+  --highlight-delay-bg: hsla(330, 92%, 66%, 0.13);
 
   --status-ok: hsl(158, 72%, 44%);
   --status-ok-bg: hsla(158, 72%, 44%, 0.12);
@@ -66,8 +68,10 @@
   --accent-primary-bg: hsla(201, 90%, 36%, 0.1);
   --accent-on-primary: hsl(0, 0%, 100%);
 
-  --highlight-pink: hsl(330, 81%, 46%);
-  --highlight-pink-bg: hsla(330, 81%, 46%, 0.07);
+  --highlight-ofp: hsl(201, 90%, 36%);
+  --highlight-ofp-bg: hsla(201, 90%, 36%, 0.06);
+  --highlight-delay: hsl(330, 81%, 46%);
+  --highlight-delay-bg: hsla(330, 81%, 46%, 0.09);
 
   --status-ok: hsl(160, 84%, 29%);
   --status-ok-bg: hsla(160, 84%, 29%, 0.1);
@@ -473,8 +477,8 @@ summary:focus-visible {
    Tab 2: Flight Time PA Reference Card
    ========================================================================== */
 .pa-card {
-  border: 2px solid var(--highlight-pink);
-  background-color: var(--highlight-pink-bg);
+  border: 2px solid var(--highlight-ofp);
+  background-color: var(--highlight-ofp-bg);
   border-radius: 14px;
   padding: 1.1rem 1.3rem 1.2rem;
   box-shadow: var(--shadow-panel);
@@ -490,7 +494,7 @@ summary:focus-visible {
 .pa-tag {
   padding: 0.15rem 0.5rem;
   border-radius: 5px;
-  background-color: var(--highlight-pink);
+  background-color: var(--highlight-ofp);
   color: var(--accent-on-primary);
   font-size: 0.75rem;
   font-weight: 800;
@@ -527,7 +531,7 @@ summary:focus-visible {
   font-size: clamp(3rem, 9vw, 4.6rem);
   font-weight: 800;
   line-height: 1;
-  color: var(--highlight-pink);
+  color: var(--highlight-ofp);
   letter-spacing: 0.02em;
 }
 
@@ -678,8 +682,8 @@ summary:focus-visible {
   font-weight: 500;
 }
 
-.summary-rows dd.is-pink {
-  color: var(--highlight-pink);
+.summary-rows dd.is-ofp {
+  color: var(--highlight-ofp);
 }
 
 /* ==========================================================================
@@ -1045,7 +1049,7 @@ summary:focus-visible {
 
 /* Highlight borders when parsed or invalid */
 .field-group.is-autofilled .input-control {
-  border-color: var(--highlight-pink);
+  border-color: var(--highlight-ofp);
 }
 
 .field-group.is-manual-needed .input-control {
@@ -1165,8 +1169,9 @@ summary:focus-visible {
 }
 
 .metric-tile.is-delayed {
-  border-color: var(--status-caution-border);
-  background-color: var(--status-caution-bg);
+  border-color: var(--highlight-delay);
+  background-color: var(--highlight-delay-bg);
+  cursor: pointer;
 }
 
 .metric-tile.is-error {
@@ -1194,7 +1199,7 @@ summary:focus-visible {
 }
 
 .metric-tile.is-delayed .metric-value {
-  color: var(--status-caution);
+  color: var(--highlight-delay);
 }
 
 .metric-tile.is-error .metric-value {
@@ -1217,10 +1222,133 @@ summary:focus-visible {
 
 /* Dynamic Delay Trigger Sub-Panels */
 .delay-panels-wrap {
-  margin-top: 1rem;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  grid-template-columns: 1fr;
   gap: 0.95rem;
+}
+
+/* Delay reason dialog */
+.delay-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.delay-modal[hidden] {
+  display: none;
+}
+
+.delay-modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background-color: var(--backdrop-overlay);
+}
+
+.delay-modal-panel {
+  position: relative;
+  width: min(560px, 100%);
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
+  background-color: var(--bg-panel);
+  border: 2px solid var(--highlight-delay);
+  border-radius: 14px;
+  box-shadow: var(--shadow-drawer);
+  padding: 1rem 1.1rem 1.15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.delay-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.delay-modal-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+/* Planned (greyed) OOOI & fuel values */
+.input-control.is-plan {
+  color: var(--text-muted);
+  font-style: italic;
+  border-style: dashed;
+}
+
+.plan-badge {
+  padding: 0.1rem 0.45rem;
+  min-height: 22px;
+  border-radius: 5px;
+  border: 1px dashed var(--border-strong);
+  background-color: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.plan-badge:hover {
+  color: var(--text-primary);
+  border-color: var(--accent-primary);
+}
+
+.plan-badge[hidden] {
+  display: none;
+}
+
+/* Delayed OUT / IN boxes (pink) */
+.field-group.is-delayed .input-control {
+  border-color: var(--highlight-delay);
+  background-color: var(--highlight-delay-bg);
+}
+
+.field-group.is-delayed {
+  cursor: pointer;
+}
+
+.delay-chip {
+  width: 100%;
+  min-height: 34px;
+  padding: 0.3rem 0.6rem;
+  border-radius: 7px;
+  border: 1px solid var(--highlight-delay);
+  background-color: var(--highlight-delay-bg);
+  color: var(--highlight-delay);
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.delay-chip.is-set {
+  color: var(--text-primary);
+}
+
+.delay-chip[hidden] {
+  display: none;
+}
+
+.settings-unit-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.7rem;
+  flex-wrap: wrap;
 }
 
 .delay-panels-wrap:empty,
@@ -1231,8 +1359,8 @@ summary:focus-visible {
 .delay-card {
   padding: 1rem;
   border-radius: 10px;
-  border: 1px solid var(--status-caution-border);
-  background-color: var(--status-caution-bg);
+  border: 1px solid var(--highlight-delay);
+  background-color: var(--highlight-delay-bg);
   display: flex;
   flex-direction: column;
   gap: 0.8rem;
@@ -1249,7 +1377,7 @@ summary:focus-visible {
   margin: 0;
   font-size: 0.875rem;
   font-weight: 700;
-  color: var(--status-caution);
+  color: var(--highlight-delay);
   text-transform: uppercase;
   letter-spacing: 0.03em;
 }
@@ -1258,8 +1386,8 @@ summary:focus-visible {
   padding: 0.2rem 0.55rem;
   border-radius: 6px;
   background-color: var(--bg-panel);
-  border: 1px solid var(--status-caution-border);
-  color: var(--status-caution);
+  border: 1px solid var(--highlight-delay);
+  color: var(--highlight-delay);
   font-size: 0.85rem;
   font-weight: 700;
 }
@@ -1296,7 +1424,7 @@ summary:focus-visible {
 
 .fuel-grid-actual {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0.95rem;
 }
 
@@ -1305,7 +1433,7 @@ summary:focus-visible {
   padding-top: 0.95rem;
   border-top: 1px solid var(--border-subtle);
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.95rem;
 }
 
@@ -1536,6 +1664,11 @@ summary:focus-visible {
   }
 
   .pa-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .fuel-grid-actual,
+  .fuel-grid-planned {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 

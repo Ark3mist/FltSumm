@@ -420,6 +420,7 @@
             <div class="field-group" id="group-out">
               <div class="field-label-row">
                 <label class="field-label" for="oooi-out">1. Off-Chocks (OUT)<span class="req-star">*</span></label>
+                <button type="button" class="plan-badge mono" data-plan-confirm="out" hidden title="Planned value. Tap to confirm as actual.">PLAN &#10003;</button>
               </div>
               <div class="time-input-group">
                 <input
@@ -436,12 +437,14 @@
                   NOW<span>UTC</span>
                 </button>
               </div>
+              <button type="button" class="delay-chip mono" id="dep-delay-chip" data-delay-open="dep" hidden></button>
             </div>
 
             <!-- 2. Airborne (OFF) -->
             <div class="field-group" id="group-off">
               <div class="field-label-row">
                 <label class="field-label" for="oooi-off">2. Airborne (OFF)<span class="req-star">*</span></label>
+                <button type="button" class="plan-badge mono" data-plan-confirm="off" hidden title="Planned value. Tap to confirm as actual.">PLAN &#10003;</button>
               </div>
               <div class="time-input-group">
                 <input
@@ -464,6 +467,7 @@
             <div class="field-group" id="group-on">
               <div class="field-label-row">
                 <label class="field-label" for="oooi-on">3. Landed (ON)<span class="req-star">*</span></label>
+                <button type="button" class="plan-badge mono" data-plan-confirm="on" hidden title="Planned value. Tap to confirm as actual.">PLAN &#10003;</button>
               </div>
               <div class="time-input-group">
                 <input
@@ -486,6 +490,7 @@
             <div class="field-group" id="group-in">
               <div class="field-label-row">
                 <label class="field-label" for="oooi-in">4. On-Chocks (IN)<span class="req-star">*</span></label>
+                <button type="button" class="plan-badge mono" data-plan-confirm="in" hidden title="Planned value. Tap to confirm as actual.">PLAN &#10003;</button>
               </div>
               <div class="time-input-group">
                 <input
@@ -502,6 +507,7 @@
                   NOW<span>UTC</span>
                 </button>
               </div>
+              <button type="button" class="delay-chip mono" id="arr-delay-chip" data-delay-open="arr" hidden></button>
             </div>
           </div>
 
@@ -555,7 +561,14 @@
             </div>
           </div>
 
-          <!-- Dynamic IATA Delay Trigger Panels -->
+          <!-- IATA Delay Reason Dialog (opened from a pink delayed OUT / IN box) -->
+          <div class="delay-modal" id="delay-modal" hidden>
+          <div class="delay-modal-backdrop" data-delay-close></div>
+          <div class="delay-modal-panel" role="dialog" aria-modal="true" aria-labelledby="delay-modal-title">
+          <div class="delay-modal-head">
+            <h3 class="delay-modal-title" id="delay-modal-title">Delay Reason</h3>
+            <button type="button" class="btn btn-sm" data-delay-close id="btn-delay-done">Done</button>
+          </div>
           <div class="delay-panels-wrap" id="delay-panels-wrap">
             <!-- Departure Delay Card (Revealed when Off-Chocks > STD) -->
             <div class="delay-card" id="dep-delay-card" hidden>
@@ -613,6 +626,8 @@
               </div>
             </div>
           </div>
+          </div>
+          </div>
         </div>
       </section>
 
@@ -638,6 +653,7 @@
             <div class="field-group" id="group-fuel-off-chocks">
               <div class="field-label-row">
                 <label class="field-label" for="fuel-off-chocks">1. Off-Chocks Fuel (Block)<span class="req-star">*</span></label>
+                <button type="button" class="plan-badge mono" data-plan-confirm="fuelOffChocks" hidden title="Planned value. Tap to confirm as actual.">PLAN &#10003;</button>
               </div>
               <div class="input-with-unit">
                 <input
@@ -647,7 +663,7 @@
                   inputmode="numeric"
                   min="0"
                   step="1"
-                  placeholder="64200"
+                  placeholder="Actual"
                   required
                 >
                 <span class="input-unit-tag mono" data-fuel-unit-label>KG</span>
@@ -658,9 +674,7 @@
             <div class="field-group" id="group-fuel-takeoff">
               <div class="field-label-row">
                 <label class="field-label" for="fuel-takeoff">2. Takeoff Fuel<span class="req-star">*</span></label>
-                <button type="button" class="btn btn-sm" id="btn-apply-est-takeoff" hidden style="min-height:24px; padding:0.1rem 0.45rem; font-size:0.68rem;">
-                  Block &minus; Std Taxi
-                </button>
+                <button type="button" class="plan-badge mono" data-plan-confirm="fuelTakeoff" hidden title="Planned value. Tap to confirm as actual.">PLAN &#10003;</button>
               </div>
               <div class="input-with-unit">
                 <input
@@ -670,17 +684,39 @@
                   inputmode="numeric"
                   min="0"
                   step="1"
-                  placeholder="62850"
+                  placeholder="Actual"
                   required
                 >
                 <span class="input-unit-tag mono" data-fuel-unit-label>KG</span>
               </div>
             </div>
 
-            <!-- 3. On-Chocks Fuel (Shutdown Fuel) -->
+            <!-- 3. Landing Fuel -->
+            <div class="field-group" id="group-fuel-landing">
+              <div class="field-label-row">
+                <label class="field-label" for="fuel-landing">3. Landing Fuel<span class="req-star">*</span></label>
+                <button type="button" class="plan-badge mono" data-plan-confirm="fuelLanding" hidden title="Planned value. Tap to confirm as actual.">PLAN &#10003;</button>
+              </div>
+              <div class="input-with-unit">
+                <input
+                  type="number"
+                  id="fuel-landing"
+                  class="input-control mono"
+                  inputmode="numeric"
+                  min="0"
+                  step="1"
+                  placeholder="Actual"
+                  required
+                >
+                <span class="input-unit-tag mono" data-fuel-unit-label>KG</span>
+              </div>
+            </div>
+
+            <!-- 4. On-Chocks Fuel (Shutdown Fuel) -->
             <div class="field-group" id="group-fuel-on-chocks">
               <div class="field-label-row">
-                <label class="field-label" for="fuel-on-chocks">3. On-Chocks Fuel (Shutdown)<span class="req-star">*</span></label>
+                <label class="field-label" for="fuel-on-chocks">4. On-Chocks Fuel (Shutdown)<span class="req-star">*</span></label>
+                <button type="button" class="plan-badge mono" data-plan-confirm="fuelOnChocks" hidden title="Planned value. Tap to confirm as actual.">PLAN &#10003;</button>
               </div>
               <div class="input-with-unit">
                 <input
@@ -690,7 +726,7 @@
                   inputmode="numeric"
                   min="0"
                   step="1"
-                  placeholder="10600"
+                  placeholder="Actual"
                   required
                 >
                 <span class="input-unit-tag mono" data-fuel-unit-label>KG</span>
@@ -714,15 +750,21 @@
           <!-- Calculated Fuel Burn Strip -->
           <div class="metrics-strip">
             <div class="metric-tile is-highlight" id="tile-taxi-fuel">
-              <div class="metric-label"><span>Taxi Fuel (Block &minus; T/O)</span></div>
+              <div class="metric-label"><span>Taxi-Out Fuel (Block &minus; T/O)</span></div>
               <div class="metric-value mono" id="calc-taxi-fuel">--</div>
               <div class="metric-sub mono" id="calc-taxi-sub">Off-Chocks minus Takeoff</div>
             </div>
 
             <div class="metric-tile is-highlight" id="tile-trip-burn">
-              <div class="metric-label"><span>Flight Burn / Trip (T/O &minus; IN)</span></div>
+              <div class="metric-label"><span>Flight Burn / Trip (T/O &minus; LDG)</span></div>
               <div class="metric-value mono" id="calc-trip-burn">--</div>
-              <div class="metric-sub mono" id="calc-trip-sub">Takeoff minus On-Chocks</div>
+              <div class="metric-sub mono" id="calc-trip-sub">Takeoff minus Landing</div>
+            </div>
+
+            <div class="metric-tile is-highlight" id="tile-taxi-in-fuel">
+              <div class="metric-label"><span>Taxi-In Fuel (LDG &minus; IN)</span></div>
+              <div class="metric-value mono" id="calc-taxi-in-fuel">--</div>
+              <div class="metric-sub mono" id="calc-taxi-in-sub">Landing minus On-Chocks</div>
             </div>
 
             <div class="metric-tile is-highlight" id="tile-block-used">
@@ -736,13 +778,8 @@
           <div class="fuel-grid-planned">
             <div class="field-group" id="group-plannedBlockFuel">
               <div class="field-label-row">
-                <label class="field-label" for="fuel-planned-block">OFP Planned Block Fuel (Optional)</label>
-                <div style="display:flex; align-items:center; gap:0.35rem;">
-                  <button type="button" class="btn btn-sm" id="btn-apply-planned-block" hidden style="min-height:24px; padding:0.1rem 0.45rem; font-size:0.68rem;">
-                    Copy to Block
-                  </button>
-                  <span class="field-source-badge" id="badge-plannedBlockFuel" hidden></span>
-                </div>
+                <label class="field-label" for="fuel-planned-block">OFP Block Fuel</label>
+                <span class="field-source-badge" id="badge-plannedBlockFuel" hidden></span>
               </div>
               <div class="input-with-unit">
                 <input
@@ -760,13 +797,32 @@
 
             <div class="field-group" id="group-plannedTripFuel">
               <div class="field-label-row">
-                <label class="field-label" for="fuel-planned-trip">OFP Planned Trip Fuel (Optional)</label>
+                <label class="field-label" for="fuel-planned-trip">OFP Trip Fuel</label>
                 <span class="field-source-badge" id="badge-plannedTripFuel" hidden></span>
               </div>
               <div class="input-with-unit">
                 <input
                   type="number"
                   id="fuel-planned-trip"
+                  class="input-control mono"
+                  inputmode="numeric"
+                  min="0"
+                  step="1"
+                  placeholder="Optional OFP ref"
+                >
+                <span class="input-unit-tag mono" data-fuel-unit-label>KG</span>
+              </div>
+            </div>
+
+            <div class="field-group" id="group-plannedTaxiFuel">
+              <div class="field-label-row">
+                <label class="field-label" for="fuel-planned-taxi">OFP Taxi Fuel</label>
+                <span class="field-source-badge" id="badge-plannedTaxiFuel" hidden></span>
+              </div>
+              <div class="input-with-unit">
+                <input
+                  type="number"
+                  id="fuel-planned-taxi"
                   class="input-control mono"
                   inputmode="numeric"
                   min="0"
@@ -882,23 +938,29 @@
           </div>
 
           <h3 class="settings-subtitle">Standard Taxi Fuel</h3>
+          <div class="settings-unit-row">
+            <span class="field-hint">Unit for taxi fuel settings</span>
+            <div class="segmented-toggle" role="group" aria-label="Taxi fuel unit">
+              <button type="button" class="seg-btn mono" id="set-taxi-fuel-kg" data-unit="kg" aria-pressed="true">KG</button>
+              <button type="button" class="seg-btn mono" id="set-taxi-fuel-lbs" data-unit="lbs" aria-pressed="false">LBS</button>
+            </div>
+          </div>
           <div class="settings-grid">
             <div class="field-group">
-              <div class="field-label-row">
-                <label class="field-label" for="set-taxi-fuel">Taxi Fuel</label>
-                <div class="segmented-toggle" role="group" aria-label="Taxi fuel unit">
-                  <button type="button" class="seg-btn mono" id="set-taxi-fuel-kg" data-unit="kg" aria-pressed="true">KG</button>
-                  <button type="button" class="seg-btn mono" id="set-taxi-fuel-lbs" data-unit="lbs" aria-pressed="false">LBS</button>
-                </div>
-              </div>
-              <input type="number" id="set-taxi-fuel" class="input-control mono" inputmode="numeric" min="0" step="1" placeholder="Not set">
+              <label class="field-label" for="set-taxi-out-fuel">Taxi-Out Fuel</label>
+              <input type="number" id="set-taxi-out-fuel" class="input-control mono" inputmode="numeric" min="0" step="1" placeholder="Not set (uses OFP taxi)">
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="set-taxi-in-fuel">Taxi-In Fuel</label>
+              <input type="number" id="set-taxi-in-fuel" class="input-control mono" inputmode="numeric" min="0" step="1" placeholder="Not set">
             </div>
           </div>
 
           <ul class="settings-notes">
-            <li><strong>Block Time</strong> &mdash; when the OFP has no block time, the app estimates it as Flight Time + Taxi-Out + Taxi-In.</li>
-            <li><strong>Est. Landing</strong> on the PA card, before you're airborne, is STD + Taxi-Out + Flight Time.</li>
-            <li><strong>OOOI &amp; Fuel</strong> &mdash; actual taxi times and taxi fuel are compared against these standards; <em>Block &minus; Std Taxi</em> offers an estimated Takeoff Fuel when that field is empty.</li>
+            <li><strong>Planned OOOI (grey PLAN boxes)</strong> &mdash; OUT = STD; OFF = OUT + Taxi-Out; ON = OFF + Flight Time; IN = ON + Taxi-In.</li>
+            <li><strong>Planned fuel (grey PLAN boxes)</strong> &mdash; Off-Chocks = OFP Block; Takeoff = Off-Chocks &minus; Taxi-Out Fuel (OFP taxi if not set); Landing = Takeoff &minus; OFP Trip; On-Chocks = Landing &minus; Taxi-In Fuel.</li>
+            <li>Each PLAN box updates from the box before it. Type the actual to replace it, or tap <strong>PLAN &#10003;</strong> to confirm the planned figure as actual.</li>
+            <li><strong>Block Time</strong> &mdash; when the OFP has none, it is estimated as Flight Time + Taxi-Out + Taxi-In.</li>
           </ul>
 
           <div class="settings-actions">
