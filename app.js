@@ -818,14 +818,6 @@
     if (scroll) window.scrollTo({ top: 0 });
   }
 
-  /** Pin the tab bar directly under the sticky header (header is static on phones). */
-  function syncHeaderOffset() {
-    const header = document.querySelector('.efb-header');
-    if (!header) return;
-    const sticky = getComputedStyle(header).position === 'sticky';
-    document.documentElement.style.setProperty('--header-h', sticky ? `${header.offsetHeight}px` : '0px');
-  }
-
   function restoreActiveTab() {
     let saved = null;
     try {
@@ -851,6 +843,34 @@
     }
     el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     el.focus({ preventScroll: true });
+    const target = el.closest('.field-group') || el;
+    target.classList.remove('jump-flash');
+    void target.offsetWidth; // restart animation
+    target.classList.add('jump-flash');
+    setTimeout(() => target.classList.remove('jump-flash'), 1500);
+  }
+
+  const PLAN_INPUT_IDS = {
+    out: 'oooi-out',
+    off: 'oooi-off',
+    on: 'oooi-on',
+    in: 'oooi-in',
+    fuelOffChocks: 'fuel-off-chocks',
+    fuelTakeoff: 'fuel-takeoff',
+    fuelLanding: 'fuel-landing',
+    fuelOnChocks: 'fuel-on-chocks'
+  };
+
+  /** Tappable rows that jump to the field each item refers to. */
+  function outstandingListHtml(items, cls) {
+    const rows = items
+      .map((e) => {
+        const id = e.el && e.el.id ? e.el.id : '';
+        const go = id ? `<span class="oi-go">${escapeHtml(tabLabelFor(e.el))} \u203A</span>` : '';
+        return `<li><button type="button" class="outstanding-item ${cls}" ${id ? `data-jump-id="${escapeHtml(id)}"` : 'disabled'}><span>${escapeHtml(e.message)}</span>${go}</button></li>`;
+      })
+      .join('');
+    return `<ul class="outstanding-list">${rows}</ul>`;
   }
 
   function renderReportFlags() {
@@ -988,6 +1008,9 @@
     // Readiness (dry-run validation, no field highlighting)
     const pill = dom.summaryReadinessPill;
     pill.classList.remove('is-ready', 'is-pending');
+    pill.removeAttribute('data-jump-id');
+    pill.removeAttribute('role');
+    pill.removeAttribute('tabindex');
     if (state.isClosed) {
       pill.textContent = 'CLOSED & LOCKED';
       pill.classList.add('is-ready');
@@ -1002,24 +1025,22 @@
       dom.validationBanner.hidden = true; // clear stale Close Flight errors once resolved
       pill.textContent = 'READY TO CLOSE';
       pill.classList.add('is-ready');
-      const planList = PLAN_KEYS.filter((k) => isPlan(k)).map((k) => PLAN_LABELS[k]);
-      dom.summaryReadiness.innerHTML = planList.length
-        ? `All required items have a value. <strong>Still planned (grey):</strong> ${escapeHtml(planList.join(', '))} \u2014 enter actuals or tap PLAN &#10003; on each box.`
+      const planItems = PLAN_KEYS.filter((k) => isPlan(k)).map((k) => ({
+        el: document.getElementById(PLAN_INPUT_IDS[k]),
+        message: `${PLAN_LABELS[k]} is still planned (grey) \u2014 enter actual or tap PLAN \u2713`
+      }));
+      dom.summaryReadiness.innerHTML = planItems.length
+        ? `All required items have a value. <strong>Still planned &mdash; tap to review:</strong>${outstandingListHtml(planItems, 'is-plan')}`
         : 'All required items complete. Review the figures above, then Close Flight.';
       dom.tabSummaryDot.hidden = false;
       dom.tabSummaryDot.classList.remove('is-pending');
     } else {
-      pill.textContent = `${errors.length} OUTSTANDING`;
+      pill.textContent = `${errors.length} OUTSTANDING \u203A`;
       pill.classList.add('is-pending');
-      const items = errors
-        .map((e) => {
-          const jump = e.el && e.el.id
-            ? `<button type="button" class="summary-jump" data-jump-id="${escapeHtml(e.el.id)}">Go to ${escapeHtml(tabLabelFor(e.el))}</button>`
-            : '';
-          return `<li>${escapeHtml(e.message)}${jump}</li>`;
-        })
-        .join('');
-      dom.summaryReadiness.innerHTML = `<strong>Required before Close Flight:</strong><ul>${items}</ul>`;
+      pill.setAttribute('role', 'button');
+      pill.setAttribute('tabindex', '0');
+      dom.summaryReadiness.innerHTML = `<strong>Required before Close Flight &mdash; tap an item to go to it:</strong>${outstandingListHtml(errors, 'is-error')}`;
+      pill.setAttribute('data-jump-id', errors[0].el && errors[0].el.id ? errors[0].el.id : '');
       dom.tabSummaryDot.hidden = true;
     }
   }
@@ -1557,9 +1578,7 @@
 
     if (errors.length > 0) {
       dom.validationBanner.hidden = false;
-      dom.validationList.innerHTML = errors
-        .map((e) => `<li><strong>[${escapeHtml(tabLabelFor(e.el))}]</strong> ${escapeHtml(e.message)}</li>`)
-        .join('');
+      dom.validationList.innerHTML = outstandingListHtml(errors, 'is-error').replace(/^<ul class="outstanding-list">|<\/ul>$/g, '');
       jumpToField(errors[0].el);
       return;
     }
@@ -2691,9 +2710,22 @@
         switchTab(next, { focusTab: true });
       }
     });
-    dom.summaryReadiness.addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-jump-id]');
-      if (btn) jumpToField(document.getElementById(btn.getAttribute('data-jump-id')));
+    [dom.summaryReadiness, dom.validationList].forEach((container) => {
+      container.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-jump-id]');
+        if (btn) jumpToField(document.getElementById(btn.getAttribute('data-jump-id')));
+      });
+    });
+    const jumpFromPill = () => {
+      const id = dom.summaryReadinessPill.getAttribute('data-jump-id');
+      if (id) jumpToField(document.getElementById(id));
+    };
+    dom.summaryReadinessPill.addEventListener('click', jumpFromPill);
+    dom.summaryReadinessPill.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        jumpFromPill();
+      }
     });
 
     // Settings
@@ -2790,9 +2822,6 @@
     loadActiveFlight();
     syncInputsFromState();
     restoreActiveTab();
-    syncHeaderOffset();
-    window.addEventListener('resize', syncHeaderOffset);
-    if (window.ResizeObserver) new ResizeObserver(syncHeaderOffset).observe(document.querySelector('.efb-header'));
     renderHistoryDrawer();
     bindEvents();
     updateClockAndNetwork();
