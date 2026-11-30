@@ -25,6 +25,8 @@
   --accent-primary-bg: hsla(199, 89%, 56%, 0.12);
   --accent-on-primary: hsl(216, 45%, 7%);
 
+  --highlight-pink: hsl(330, 92%, 66%);
+
   --status-ok: hsl(158, 72%, 44%);
   --status-ok-bg: hsla(158, 72%, 44%, 0.12);
   --status-ok-border: hsla(158, 72%, 44%, 0.38);
@@ -62,6 +64,8 @@
   --accent-primary-hover: hsl(201, 92%, 30%);
   --accent-primary-bg: hsla(201, 90%, 36%, 0.1);
   --accent-on-primary: hsl(0, 0%, 100%);
+
+  --highlight-pink: hsl(330, 81%, 46%);
 
   --status-ok: hsl(160, 84%, 29%);
   --status-ok-bg: hsla(160, 84%, 29%, 0.1);
@@ -639,7 +643,7 @@ summary:focus-visible {
 }
 
 .field-grid-id {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .field-group {
@@ -723,7 +727,7 @@ summary:focus-visible {
 
 /* Highlight borders when parsed or invalid */
 .field-group.is-autofilled .input-control {
-  border-color: var(--status-ok-border);
+  border-color: var(--highlight-pink);
 }
 
 .field-group.is-manual-needed .input-control {

@@ -154,6 +154,7 @@
       arrIcao: '',
       std: '',
       sta: '',
+      plannedFlightTime: '',
       out: '',
       off: '',
       on: '',
@@ -224,6 +225,7 @@
     dom.fltArr = document.getElementById('flt-arr');
     dom.fltStd = document.getElementById('flt-std');
     dom.fltSta = document.getElementById('flt-sta');
+    dom.fltPlannedFlightTime = document.getElementById('flt-planned-flight-time');
 
     // OOOI
     dom.oooiOut = document.getElementById('oooi-out');
@@ -583,6 +585,7 @@
     dom.fltArr.value = state.arrIcao || '';
     dom.fltStd.value = state.std || '';
     dom.fltSta.value = state.sta || '';
+    dom.fltPlannedFlightTime.value = state.plannedFlightTime || '';
 
     dom.oooiOut.value = state.out || '';
     dom.oooiOff.value = state.off || '';
@@ -644,6 +647,7 @@
     setSingleBadge(document.getElementById('badge-registration'), document.getElementById('group-registration'), fs.registration);
     setSingleBadge(document.getElementById('badge-std'), document.getElementById('group-std'), fs.std);
     setSingleBadge(document.getElementById('badge-sta'), document.getElementById('group-sta'), fs.sta);
+    setSingleBadge(document.getElementById('badge-plannedFlightTime'), document.getElementById('group-plannedFlightTime'), fs.plannedFlightTime);
     setSingleBadge(document.getElementById('badge-plannedBlockFuel'), document.getElementById('group-plannedBlockFuel'), fs.plannedBlockFuel);
     setSingleBadge(document.getElementById('badge-plannedTripFuel'), document.getElementById('group-plannedTripFuel'), fs.plannedTripFuel);
 
@@ -669,6 +673,7 @@
       dom.fltArr,
       dom.fltStd,
       dom.fltSta,
+      dom.fltPlannedFlightTime,
       dom.oooiOut,
       dom.oooiOff,
       dom.oooiOn,
@@ -734,7 +739,16 @@
         m.taxiOutMins !== null && m.taxiInMins !== null
           ? `Taxi ${m.taxiOutMins}m out / ${m.taxiInMins}m in`
           : `${m.flightMins} mins (${decHrs} hrs)`;
-      dom.calcFlightSub.textContent = taxiSummary;
+      const plannedFltMins = isValidHHMM(state.plannedFlightTime) ? hhmmToMinutes(state.plannedFlightTime) : null;
+      if (plannedFltMins !== null) {
+        const delta = m.flightMins - plannedFltMins;
+        const sign = delta > 0 ? '+' : delta < 0 ? '-' : '\u00B1';
+        dom.calcFlightSub.textContent = `OFP ${state.plannedFlightTime} \u2022 ${sign}${Math.abs(delta)}m vs plan`;
+      } else {
+        dom.calcFlightSub.textContent = taxiSummary;
+      }
+    } else if (isValidHHMM(state.plannedFlightTime)) {
+      dom.calcFlightSub.textContent = `OFP plan ${state.plannedFlightTime} \u2022 Awaiting OFF & ON`;
     } else {
       dom.calcFlightSub.textContent = 'Awaiting OFF & ON';
     }
@@ -1173,6 +1187,7 @@
     registration: 'Aircraft Reg',
     std: 'STD',
     sta: 'STA',
+    plannedFlightTime: 'Flight Time (OFP)',
     plannedBlockFuel: 'Planned Block Fuel',
     plannedTripFuel: 'Planned Trip Fuel'
   };
@@ -1209,6 +1224,7 @@
     applyField('registration', ext.registration);
     applyField('std', ext.std);
     applyField('sta', ext.sta);
+    applyField('plannedFlightTime', ext.plannedFlightTime);
     applyField('plannedBlockFuel', ext.plannedBlockFuel);
     applyField('plannedTripFuel', ext.plannedTripFuel);
 
@@ -1228,7 +1244,7 @@
     dom.ofpFeedback.hidden = false;
     if (filledNames.length > 0 && missingNames.length === 0) {
       dom.ofpFeedback.className = 'ofp-parse-feedback is-ok';
-      dom.ofpFeedback.innerHTML = `<strong>OFP Parsed (${filledNames.length}/9 fields auto-filled):</strong> ${escapeHtml(filledNames.join(', '))}. Review &amp; edit any field freely.`;
+      dom.ofpFeedback.innerHTML = `<strong>OFP Parsed (${filledNames.length}/${filledNames.length + missingNames.length} fields auto-filled):</strong> ${escapeHtml(filledNames.join(', '))}. Review &amp; edit any field freely.`;
     } else if (filledNames.length > 0) {
       dom.ofpFeedback.className = 'ofp-parse-feedback is-partial';
       dom.ofpFeedback.innerHTML = `<strong>Auto-filled (${filledNames.length}):</strong> ${escapeHtml(filledNames.join(', '))}.<br><strong>Manual entry needed:</strong> ${escapeHtml(missingNames.join(', '))}.`;
@@ -1344,7 +1360,7 @@
           </tr>
           <tr>
             <th>Total Block Time</th><td><strong>${formatMinutesHHMM(m.blockMins)}</strong> (${m.blockMins ?? '--'} mins)${m.blockRollover ? ' [+1d 00:00Z]' : ''}</td>
-            <th>Total Flight Time</th><td><strong>${formatMinutesHHMM(m.flightMins)}</strong> (${m.flightMins ?? '--'} mins)${m.flightRollover ? ' [+1d 00:00Z]' : ''}</td>
+            <th>Total Flight Time</th><td><strong>${formatMinutesHHMM(m.flightMins)}</strong> (${m.flightMins ?? '--'} mins)${m.flightRollover ? ' [+1d 00:00Z]' : ''}${rec.plannedFlightTime ? ` &bull; OFP ${escapeHtml(rec.plannedFlightTime)}` : ''}</td>
           </tr>
           <tr>
             <th>Taxi-Out Time</th><td>${m.taxiOutMins !== null ? `${m.taxiOutMins} mins` : '--'}</td>
@@ -1553,7 +1569,7 @@
       'Block Time (IN - OUT)',
       `${formatMinutesHHMM(m.blockMins)} (${m.blockMins ?? '--'}m)${m.blockRollover ? ' +1d' : ''}`,
       'Flight Time (ON - OFF)',
-      `${formatMinutesHHMM(m.flightMins)} (${m.flightMins ?? '--'}m)${m.flightRollover ? ' +1d' : ''}`,
+      `${formatMinutesHHMM(m.flightMins)} (${m.flightMins ?? '--'}m)${m.flightRollover ? ' +1d' : ''}${rec.plannedFlightTime ? ` / OFP ${rec.plannedFlightTime}` : ''}`,
       true
     );
     drawDualRow(
@@ -1902,6 +1918,7 @@
 
     bindTimeInput(dom.fltStd, 'std', 'std');
     bindTimeInput(dom.fltSta, 'sta', 'sta');
+    bindTimeInput(dom.fltPlannedFlightTime, 'plannedFlightTime', 'plannedFlightTime');
     bindTimeInput(dom.oooiOut, 'out', null);
     bindTimeInput(dom.oooiOff, 'off', null);
     bindTimeInput(dom.oooiOn, 'on', null);
