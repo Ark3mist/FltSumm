@@ -10,7 +10,7 @@
 - **Offline-First PWA (`manifest.json` + `sw.js`):** Precaches the core application shell and opportunistically caches `pdf.js` and `jsPDF` so the app runs seamlessly in flight Deck Airplane Mode.
 - **Instant Keystroke Persistence:** Every keystroke, unit toggle, and delay selection auto-saves to `localStorage` so accidental page refreshes never lose cockpit data.
 - **Flexible OFP Parser (`parser.js`):**
-  - Supports **Paste Raw Text** and **Client-Side PDF Upload** (LIDO, Jeppesen, Sabre, and ICAO ATS `(FPL-...` strips).
+  - Supports **Paste Raw Text** and **Client-Side PDF Upload** (LIDO, Jeppesen, Sabre, ICAO ATS `(FPL-...` strips, and LIDO-style company OFPs with a `MH 180/27Nov26/1340/KUL-MAA` page header and `WMKK/KUL 1340 UTC` DEP/DEST block).
   - Extracts Date (UTC), Flight Number, Departure/Arrival ICAO, Aircraft Registration, STD, STA, and Planned Block/Trip Fuel.
   - Visually distinguishes `OFP Auto` vs `Manual Req` fields while keeping every field unlocked for pilot edits.
 - **Strict 24h UTC OOOI & Midnight (`00:00Z`) Rollover:**
