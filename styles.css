@@ -858,16 +858,6 @@ body {
   max-width: 640px;
 }
 
-.settings-notes {
-  margin: 1.3rem 0 0;
-  padding: 0.85rem 1rem 0.85rem 2rem;
-  border-radius: 10px;
-  background-color: var(--bg-subtle);
-  font-size: 0.82rem;
-  color: var(--text-secondary);
-  line-height: 1.5;
-}
-
 .settings-actions {
   margin-top: 1rem;
   display: flex;
