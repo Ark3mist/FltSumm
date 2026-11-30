@@ -13,7 +13,7 @@
     TAB: 'fltsumm_active_tab_v1'
   };
 
-  const TAB_ORDER = ['ofp', 'crew', 'flight', 'oooi', 'summary', 'settings'];
+  const TAB_ORDER = ['ofp', 'flight', 'oooi', 'summary', 'settings'];
   /** Crew identity fields offered for carry-over when a new sector starts. */
   const CREW_KEEP_KEYS = ['picName', 'picStaffNo', 'picLicence', 'foName', 'foStaffNo', 'iccName'];
   const KG_PER_LB = 0.45359237;
@@ -902,6 +902,7 @@
     } catch (err) {
       saved = null;
     }
+    if (saved === 'crew') saved = 'flight'; // crew details now live on the Flight tab
     switchTab(saved || 'ofp', { persist: false, scroll: false });
   }
 

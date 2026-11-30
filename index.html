@@ -87,20 +87,17 @@
       <button type="button" class="tab-btn" role="tab" id="tabbtn-ofp" data-tab="ofp" aria-controls="tab-ofp" aria-selected="true">
         <span class="tab-num mono">1</span><span class="tab-label">OFP</span>
       </button>
-      <button type="button" class="tab-btn" role="tab" id="tabbtn-crew" data-tab="crew" aria-controls="tab-crew" aria-selected="false" tabindex="-1">
-        <span class="tab-num mono">2</span><span class="tab-label">Crew</span>
-      </button>
       <button type="button" class="tab-btn" role="tab" id="tabbtn-flight" data-tab="flight" aria-controls="tab-flight" aria-selected="false" tabindex="-1">
-        <span class="tab-num mono">3</span><span class="tab-label">Flight</span>
+        <span class="tab-num mono">2</span><span class="tab-label">Flight</span>
       </button>
       <button type="button" class="tab-btn" role="tab" id="tabbtn-oooi" data-tab="oooi" aria-controls="tab-oooi" aria-selected="false" tabindex="-1">
-        <span class="tab-num mono">4</span><span class="tab-label">OOOI &amp; Fuel</span>
+        <span class="tab-num mono">3</span><span class="tab-label">OOOI &amp; Fuel</span>
       </button>
       <button type="button" class="tab-btn" role="tab" id="tabbtn-summary" data-tab="summary" aria-controls="tab-summary" aria-selected="false" tabindex="-1">
-        <span class="tab-num mono">5</span><span class="tab-label">Summary</span><span class="tab-dot" id="tab-summary-dot" hidden></span>
+        <span class="tab-num mono">4</span><span class="tab-label">Summary</span><span class="tab-dot" id="tab-summary-dot" hidden></span>
       </button>
       <button type="button" class="tab-btn" role="tab" id="tabbtn-settings" data-tab="settings" aria-controls="tab-settings" aria-selected="false" tabindex="-1">
-        <span class="tab-num mono">6</span><span class="tab-label">Settings</span>
+        <span class="tab-num mono">5</span><span class="tab-label">Settings</span>
       </button>
     </div>
   </nav>
@@ -205,14 +202,56 @@
          SECTION B: Flight Identification & Schedule
          ================================================================== -->
     <form id="flight-log-form" novalidate style="display:contents;">
-      <!-- ================================================================
-           TAB 2: Crew & Persons on Board
-           ================================================================ -->
-      <div class="tab-pane" id="tab-crew" role="tabpanel" aria-labelledby="tabbtn-crew" data-tab-label="Crew" hidden>
+      <div class="tab-pane" id="tab-flight" role="tabpanel" aria-labelledby="tabbtn-flight" data-tab-label="Flight" hidden>
+      <!-- Flight Time PA Reference Card -->
+      <section class="pa-card" id="pa-card" aria-labelledby="pa-title">
+        <div class="pa-head">
+          <span class="pa-tag mono">PA</span>
+          <h2 class="pa-title" id="pa-title">Flight Time &mdash; PA Reference</h2>
+          <span class="pa-source mono" id="pa-source"></span>
+        </div>
+        <div class="pa-main">
+          <div class="pa-time mono" id="pa-flight-time">--:--</div>
+          <div class="pa-words" id="pa-flight-words">Parse an OFP or enter Flight Time (OFP) below</div>
+        </div>
+        <div class="pa-airports">
+          <div class="pa-apt">
+            <span class="pa-fact-label">From</span>
+            <span class="pa-apt-name" id="pa-dep-name">--</span>
+            <span class="pa-apt-code mono" id="pa-dep-code"></span>
+          </div>
+          <span class="pa-apt-arrow" aria-hidden="true">&rarr;</span>
+          <div class="pa-apt">
+            <span class="pa-fact-label">To</span>
+            <span class="pa-apt-name" id="pa-arr-name">--</span>
+            <span class="pa-apt-code mono" id="pa-arr-code"></span>
+          </div>
+        </div>
+        <div class="pa-facts">
+          <div class="pa-fact">
+            <span class="pa-fact-label">Route</span>
+            <span class="pa-fact-value mono" id="pa-route">---- &rarr; ----</span>
+          </div>
+          <div class="pa-fact">
+            <span class="pa-fact-label">Block Time</span>
+            <span class="pa-fact-value mono" id="pa-block">--:--</span>
+          </div>
+          <div class="pa-fact">
+            <span class="pa-fact-label">STD / STA</span>
+            <span class="pa-fact-value mono" id="pa-sched">--:--Z / --:--Z</span>
+          </div>
+          <div class="pa-fact">
+            <span class="pa-fact-label" id="pa-eta-label">Est. Landing</span>
+            <span class="pa-fact-value mono" id="pa-eta">--:--Z</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Crew & Persons on Board -->
       <section class="panel" aria-labelledby="heading-crew">
         <div class="panel-header">
           <div class="panel-heading-group">
-            <span class="section-tag mono">2</span>
+            <span class="section-tag mono">2A</span>
             <h2 class="panel-title" id="heading-crew">Crew &amp; Persons on Board</h2>
           </div>
           <span class="field-hint">Crew names can be kept when you start the next sector</span>
@@ -274,57 +313,11 @@
           </div>
         </div>
       </section>
-      </div>
-
-      <div class="tab-pane" id="tab-flight" role="tabpanel" aria-labelledby="tabbtn-flight" data-tab-label="Flight" hidden>
-      <!-- Flight Time PA Reference Card -->
-      <section class="pa-card" id="pa-card" aria-labelledby="pa-title">
-        <div class="pa-head">
-          <span class="pa-tag mono">PA</span>
-          <h2 class="pa-title" id="pa-title">Flight Time &mdash; PA Reference</h2>
-          <span class="pa-source mono" id="pa-source"></span>
-        </div>
-        <div class="pa-main">
-          <div class="pa-time mono" id="pa-flight-time">--:--</div>
-          <div class="pa-words" id="pa-flight-words">Parse an OFP or enter Flight Time (OFP) below</div>
-        </div>
-        <div class="pa-airports">
-          <div class="pa-apt">
-            <span class="pa-fact-label">From</span>
-            <span class="pa-apt-name" id="pa-dep-name">--</span>
-            <span class="pa-apt-code mono" id="pa-dep-code"></span>
-          </div>
-          <span class="pa-apt-arrow" aria-hidden="true">&rarr;</span>
-          <div class="pa-apt">
-            <span class="pa-fact-label">To</span>
-            <span class="pa-apt-name" id="pa-arr-name">--</span>
-            <span class="pa-apt-code mono" id="pa-arr-code"></span>
-          </div>
-        </div>
-        <div class="pa-facts">
-          <div class="pa-fact">
-            <span class="pa-fact-label">Route</span>
-            <span class="pa-fact-value mono" id="pa-route">---- &rarr; ----</span>
-          </div>
-          <div class="pa-fact">
-            <span class="pa-fact-label">Block Time</span>
-            <span class="pa-fact-value mono" id="pa-block">--:--</span>
-          </div>
-          <div class="pa-fact">
-            <span class="pa-fact-label">STD / STA</span>
-            <span class="pa-fact-value mono" id="pa-sched">--:--Z / --:--Z</span>
-          </div>
-          <div class="pa-fact">
-            <span class="pa-fact-label" id="pa-eta-label">Est. Landing</span>
-            <span class="pa-fact-value mono" id="pa-eta">--:--Z</span>
-          </div>
-        </div>
-      </section>
 
       <section class="panel" aria-labelledby="heading-ident">
         <div class="panel-header">
           <div class="panel-heading-group">
-            <span class="section-tag mono">3</span>
+            <span class="section-tag mono">2B</span>
             <h2 class="panel-title" id="heading-ident">Flight Identification &amp; Schedule (UTC)</h2>
           </div>
           <span class="field-hint">All parsed fields remain unlocked for pilot amendment</span>
@@ -496,7 +489,7 @@
       <section class="panel" aria-labelledby="heading-oooi">
         <div class="panel-header">
           <div class="panel-heading-group">
-            <span class="section-tag mono">4A</span>
+            <span class="section-tag mono">3A</span>
             <h2 class="panel-title" id="heading-oooi">OOOI Times &amp; Delay Reporting (24h UTC)</h2>
           </div>
           <div class="panel-header-actions">
@@ -728,7 +721,7 @@
       <section class="panel" aria-labelledby="heading-fuel">
         <div class="panel-header">
           <div class="panel-heading-group">
-            <span class="section-tag mono">4B</span>
+            <span class="section-tag mono">3B</span>
             <h2 class="panel-title" id="heading-fuel">Fuel Recording &amp; Burn Reconciliation</h2>
           </div>
           <button type="button" class="btn btn-sm" data-plan-reset="fuel" title="Replace the four fuel figures with planned values">&#8634; Reset fuel to plan</button>
@@ -935,7 +928,7 @@
       <section class="panel" aria-labelledby="heading-summary">
         <div class="panel-header">
           <div class="panel-heading-group">
-            <span class="section-tag mono">5</span>
+            <span class="section-tag mono">4</span>
             <h2 class="panel-title" id="heading-summary">Sector Summary</h2>
           </div>
           <span class="readiness-pill mono" id="summary-readiness-pill">--</span>
@@ -1029,7 +1022,7 @@
       <section class="panel" aria-labelledby="heading-settings">
         <div class="panel-header">
           <div class="panel-heading-group">
-            <span class="section-tag mono">6</span>
+            <span class="section-tag mono">5</span>
             <h2 class="panel-title" id="heading-settings">Settings</h2>
           </div>
           <span class="field-hint">Saved on this device &bull; applies to every sector</span>
