@@ -1525,6 +1525,17 @@ body {
   display: none;
 }
 
+.panel-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+[data-plan-reset] {
+  white-space: nowrap;
+}
+
 .settings-unit-row {
   display: flex;
   align-items: center;
@@ -1841,6 +1852,30 @@ body {
    Responsive Breakpoints (iPad Portrait/Landscape & Mobile)
    ========================================================================== */
 @media (max-width: 960px) {
+  /* Keep the pinned header to one row: icon-only buttons */
+  .efb-header-inner {
+    flex-wrap: nowrap;
+    gap: 0.6rem;
+  }
+
+  .header-controls {
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+  }
+
+  .header-controls .btn {
+    padding-left: 0.6rem;
+    padding-right: 0.6rem;
+  }
+
+  .header-controls .btn > span:not(.badge-count) {
+    display: none;
+  }
+
+  .brand-group {
+    min-width: 0;
+  }
+
   .field-grid-id {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1882,9 +1917,30 @@ body {
     padding-right: 0.95rem;
   }
 
-  /* Phone: let the tall header scroll away; the bottom tab bar stays fixed */
-  .efb-header {
-    position: static;
+  /* Phone: compact single-row header (stays pinned at the top) */
+  .brand-mark,
+  .brand-subtitle {
+    display: none;
+  }
+
+  .brand-title {
+    font-size: 1rem;
+  }
+
+  .header-controls {
+    gap: 0.35rem;
+  }
+
+  .utc-clock-box {
+    padding: 0.25rem 0.5rem;
+  }
+
+  .utc-clock-time {
+    font-size: 0.95rem;
+  }
+
+  .utc-clock-date {
+    font-size: 0.6rem;
   }
 
   .tab-bar-inner {
@@ -1923,6 +1979,18 @@ body {
 
   .action-buttons .btn {
     flex: 1 1 auto;
+  }
+}
+
+/* Narrow phones: header is just the UTC clock + controls */
+@media (max-width: 420px) {
+  .brand-group {
+    display: none;
+  }
+
+  .header-controls {
+    width: 100%;
+    justify-content: space-between;
   }
 }
 

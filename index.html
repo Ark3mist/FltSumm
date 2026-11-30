@@ -51,14 +51,14 @@
           <span class="utc-clock-date mono" id="live-utc-date">---- -- -- UTC</span>
         </div>
 
-        <button type="button" class="btn" id="btn-new-flight" title="Start a new blank flight sector">
+        <button type="button" class="btn" id="btn-new-flight" title="Start a new blank flight sector" aria-label="New Sector">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M12 5v14M5 12h14"/>
           </svg>
           <span>New Sector</span>
         </button>
 
-        <button type="button" class="btn" id="btn-open-history" aria-controls="history-drawer" aria-expanded="false">
+        <button type="button" class="btn" id="btn-open-history" aria-controls="history-drawer" aria-expanded="false" aria-label="Flight History" title="Flight History">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
             <path d="M3 3v5h5"/>
@@ -411,7 +411,10 @@
             <span class="section-tag mono">3A</span>
             <h2 class="panel-title" id="heading-oooi">OOOI Times &amp; Delay Reporting (24h UTC)</h2>
           </div>
-          <span class="field-hint">Type HHMM or HH:MM &bull; Automatic 00:00Z midnight rollover</span>
+          <div class="panel-header-actions">
+            <span class="field-hint">Type HHMM or HH:MM &bull; Automatic 00:00Z midnight rollover</span>
+            <button type="button" class="btn btn-sm" data-plan-reset="times" title="Replace OUT / OFF / ON / IN with planned values">&#8634; Reset times to plan</button>
+          </div>
         </div>
 
         <div class="panel-body">
@@ -640,6 +643,7 @@
             <span class="section-tag mono">3B</span>
             <h2 class="panel-title" id="heading-fuel">Fuel Recording &amp; Burn Reconciliation</h2>
           </div>
+          <button type="button" class="btn btn-sm" data-plan-reset="fuel" title="Replace the four fuel figures with planned values">&#8634; Reset fuel to plan</button>
 
           <div class="segmented-toggle" role="group" aria-label="Fuel Weight Unit">
             <button type="button" class="seg-btn mono" id="btn-unit-kg" data-unit="kg" aria-pressed="true">KG</button>

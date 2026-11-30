@@ -9,6 +9,7 @@
 - **Five-Tab EFB Workflow:** `1 OFP` (parse) → `2 Flight` (parsed details + pink **Flight Time PA card** with block time and est. landing) → `3 OOOI & Fuel` → `4 Summary` (readiness check, Close Flight, Export) → `5 Settings` (standard taxi-out/in time and taxi fuel, saved on-device).
 - **Planned OOOI & Fuel (grey PLAN boxes):** after an OFP parse, OUT = STD, OFF = OUT + taxi-out, ON = OFF + flight time, IN = ON + taxi-in; Off-Chocks fuel = OFP block, Takeoff = block − taxi-out fuel, Landing = takeoff − OFP trip, On-Chocks = landing − taxi-in fuel. Planned values ripple forward as actuals are typed; tap **PLAN ✓** to confirm one as flown.
 - **Delay Highlighting:** a late OUT (vs STD) or IN (vs STA) turns the box pink; tap it to pick the IATA delay reason. On-time or early actuals turn green.
+- **Settings Recalculate the Plan:** changing taxi time or fuel recalculates every grey PLAN box; boxes holding entered/confirmed values are kept and the Settings status says so. **↺ Reset times / fuel to plan** returns a section to PLAN mode; unlocking a closed sector restores values that were still planned at close.
 - **Bottom Tab Bar & Jump-to-Item:** tabs sit at the bottom of the screen for thumb reach; every outstanding item on the Summary tab (and in the Close Flight error banner) is a tappable row that jumps to and flashes the field.
 - **ASR / FTL Commander's Discretion:** tick boxes (with optional reference) on the Summary tab; printed on the PDF log only when raised.
 

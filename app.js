@@ -742,6 +742,54 @@
     saveActiveFlight();
   }
 
+  const TIME_PLAN_KEYS = ['out', 'off', 'on', 'in'];
+  const FUEL_PLAN_KEYS = ['fuelOffChocks', 'fuelTakeoff', 'fuelLanding', 'fuelOnChocks'];
+
+  /** Put a group of boxes back into PLAN mode (asks first if any hold entered values). */
+  function resetToPlan(keys, label) {
+    if (state.isClosed) return;
+    const entered = keys.filter((k) => !isPlan(k) && state[k] !== '' && state[k] !== null && state[k] !== undefined);
+    if (entered.length) {
+      const ok = window.confirm(
+        `Replace your entered ${entered.map((k) => PLAN_LABELS[k]).join(', ')} with planned values?`
+      );
+      if (!ok) return;
+    }
+    keys.forEach((k) => {
+      state[k] = '';
+      if (state.planFilled) state.planFilled[k] = false;
+    });
+    recalculateAndRender();
+    saveActiveFlight();
+    const filled = keys.filter((k) => isPlan(k)).length;
+    showToast(filled ? `${label} reset to plan.` : `${label}: no plan available yet (parse an OFP / check Settings).`);
+  }
+
+  /** After a Settings change, report which planned boxes moved (or why none could). */
+  function reportPlanRecalc(keys, before) {
+    let msg;
+    let toast = false;
+    if (state.isClosed) {
+      msg = 'Saved. This sector is closed \u2014 unlock it to recalculate its plan.';
+      toast = true;
+    } else {
+      const changed = keys.filter((k) => isPlan(k) && state[k] !== before[k]).map((k) => PLAN_LABELS[k]);
+      const entered = keys
+        .filter((k) => !isPlan(k) && state[k] !== '' && state[k] !== null && state[k] !== undefined)
+        .map((k) => PLAN_LABELS[k]);
+      if (changed.length) {
+        msg = `Saved. Plan recalculated: ${changed.join(', ')}.`;
+      } else if (entered.length) {
+        msg = `Saved. ${entered.join(', ')} ${entered.length === 1 ? 'holds an entered value' : 'hold entered values'} \u2014 use \u21BA Reset to plan on OOOI & Fuel to recalculate.`;
+        toast = true;
+      } else {
+        msg = `Saved on this device (${getCurrentUTCHHMM()}Z)`;
+      }
+    }
+    if (dom.settingsStatus) dom.settingsStatus.textContent = msg;
+    if (toast) showToast(msg);
+  }
+
   function markActual(key) {
     if (state.planFilled && state.planFilled[key]) state.planFilled[key] = false;
   }
@@ -1264,7 +1312,7 @@
       if (el) el.disabled = locked;
     });
 
-    document.querySelectorAll('[data-now-target], [data-sample]').forEach((btn) => {
+    document.querySelectorAll('[data-now-target], [data-sample], [data-plan-reset]').forEach((btn) => {
       btn.disabled = locked;
     });
 
@@ -1593,6 +1641,8 @@
         state.planFilled[k] = false;
       });
     }
+    // Remembered so Unlock can put these back into PLAN mode
+    state.planAcceptedAtClose = stillPlan;
 
     if (metrics.chronoWarnings.length > 0) {
       const proceed = window.confirm(
@@ -1633,6 +1683,11 @@
 
   function handleUnlockFlight() {
     state.isClosed = false;
+    // Values that were still planned when the flight was closed go back to PLAN mode
+    (state.planAcceptedAtClose || []).forEach((k) => {
+      if (PLAN_KEYS.includes(k)) state.planFilled[k] = true;
+    });
+    state.planAcceptedAtClose = [];
     saveActiveFlight();
     updateLockUI();
     recalculateAndRender();
@@ -1875,6 +1930,11 @@
     } else {
       dom.ofpFeedback.className = 'ofp-parse-feedback is-partial';
       dom.ofpFeedback.innerHTML = `No standard OFP patterns matched. Please enter Flight Identification fields manually in the Flight tab.`;
+    }
+
+    const keptEntered = PLAN_KEYS.filter((k) => !isPlan(k) && state[k] !== '' && state[k] !== null && state[k] !== undefined);
+    if (keptEntered.length) {
+      dom.ofpFeedback.innerHTML += `<br><strong>Kept your entered values:</strong> ${escapeHtml(keptEntered.map((k) => PLAN_LABELS[k]).join(', '))} \u2014 use \u21BA Reset to plan on OOOI &amp; Fuel to replace them with the new plan.`;
     }
 
     if (filledNames.length > 0) {
@@ -2693,6 +2753,13 @@
       if (e.key === 'Escape') closeDelayModal();
     });
 
+    document.querySelectorAll('[data-plan-reset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (btn.getAttribute('data-plan-reset') === 'fuel') resetToPlan(FUEL_PLAN_KEYS, 'Fuel');
+        else resetToPlan(TIME_PLAN_KEYS, 'OOOI times');
+      });
+    });
+
     // Tabs
     dom.tabList.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-tab]');
@@ -2734,21 +2801,26 @@
         const raw = inputEl.value.trim();
         const n = Number(raw);
         settings[key] = raw === '' || !Number.isFinite(n) || n < 0 ? '' : Math.round(n);
+        const before = snapshot(TIME_PLAN_KEYS);
         saveSettings();
         recalculateAndRender();
         saveActiveFlight();
+        reportPlanRecalc(TIME_PLAN_KEYS, before);
       });
     };
     bindMinutesSetting(dom.setTaxiOut, 'taxiOutMins');
     bindMinutesSetting(dom.setTaxiIn, 'taxiInMins');
+    const snapshot = (keys) => keys.reduce((o, k) => ((o[k] = state[k]), o), {});
     const bindFuelSetting = (inputEl, key) => {
       inputEl.addEventListener('input', () => {
         const raw = inputEl.value.trim();
         const n = Number(raw);
         settings[key] = raw === '' || !Number.isFinite(n) || n < 0 ? '' : Math.round(n);
+        const before = snapshot(FUEL_PLAN_KEYS);
         saveSettings();
         recalculateAndRender();
         saveActiveFlight();
+        reportPlanRecalc(FUEL_PLAN_KEYS, before);
       });
     };
     bindFuelSetting(dom.setTaxiOutFuel, 'taxiOutFuel');
