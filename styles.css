@@ -1308,6 +1308,81 @@ summary:focus-visible {
   display: none;
 }
 
+/* On-time / early OUT / IN boxes (green) */
+.field-group.is-ontime .input-control {
+  border-color: var(--status-ok);
+  background-color: var(--status-ok-bg);
+}
+
+.metric-tile.is-ontime {
+  border-color: var(--status-ok);
+  background-color: var(--status-ok-bg);
+}
+
+.metric-tile.is-ontime .metric-value {
+  color: var(--status-ok);
+}
+
+/* Summary: ASR / FTL commander's discretion flags */
+.report-flags {
+  margin-top: 1.1rem;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.9rem;
+}
+
+.report-flag {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0.8rem 0.95rem;
+  border: 1px solid var(--border-default);
+  border-radius: 10px;
+  background-color: var(--bg-input);
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.report-flag.is-raised {
+  border-color: var(--status-caution);
+  background-color: var(--status-caution-bg);
+}
+
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.check-row input[type="checkbox"] {
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  accent-color: var(--status-caution);
+  cursor: pointer;
+}
+
+.check-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.check-text strong {
+  font-size: 0.95rem;
+  color: var(--text-primary);
+}
+
+.check-text small {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.report-flag .input-control[hidden] {
+  display: none;
+}
+
 /* Delayed OUT / IN boxes (pink) */
 .field-group.is-delayed .input-control {
   border-color: var(--highlight-delay);
@@ -1717,7 +1792,8 @@ summary:focus-visible {
     min-height: 56px;
   }
 
-  .settings-grid {
+  .settings-grid,
+  .report-flags {
     grid-template-columns: 1fr;
   }
 

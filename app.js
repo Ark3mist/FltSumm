@@ -199,6 +199,10 @@
       plannedTaxiFuel: '',
       planFilled: {}, // PLAN_KEYS currently showing a planned (greyed) value
       remarks: '',
+      asrRaised: false,
+      asrRef: '',
+      ftlDiscretion: false,
+      ftlRef: '',
       ofpRawText: '',
       fieldSources: {}, // 'auto' | 'manual' | 'edited'
       isClosed: false,
@@ -341,6 +345,10 @@
     dom.calcTaxiInFuel = document.getElementById('calc-taxi-in-fuel');
     dom.calcTaxiInSub = document.getElementById('calc-taxi-in-sub');
     dom.fltRemarks = document.getElementById('flt-remarks');
+    dom.flagAsr = document.getElementById('flag-asr');
+    dom.flagAsrRef = document.getElementById('flag-asr-ref');
+    dom.flagFtl = document.getElementById('flag-ftl');
+    dom.flagFtlRef = document.getElementById('flag-ftl-ref');
 
     dom.fuelErrorBanner = document.getElementById('fuel-error-banner');
     dom.fuelErrorList = document.getElementById('fuel-error-list');
@@ -845,6 +853,23 @@
     el.focus({ preventScroll: true });
   }
 
+  function renderReportFlags() {
+    const asr = Boolean(state.asrRaised);
+    const ftl = Boolean(state.ftlDiscretion);
+    document.getElementById('group-flag-asr').classList.toggle('is-raised', asr);
+    document.getElementById('group-flag-ftl').classList.toggle('is-raised', ftl);
+    dom.flagAsrRef.hidden = !asr;
+    dom.flagFtlRef.hidden = !ftl;
+  }
+
+  /** Text lines for raised reports (used by Summary, print sheet and PDF). */
+  function reportFlagLines(rec) {
+    const lines = [];
+    if (rec.asrRaised) lines.push(['Air Safety Report (ASR)', `RAISED${rec.asrRef ? ` \u2014 ${rec.asrRef}` : ''}`]);
+    if (rec.ftlDiscretion) lines.push(["FTL Cmdr's Discretion", `EXERCISED${rec.ftlRef ? ` \u2014 ${rec.ftlRef}` : ''}`]);
+    return lines;
+  }
+
   function renderDelayChip(chip, group, delayed, variance, code) {
     group.classList.toggle('is-delayed', delayed);
     chip.hidden = !delayed;
@@ -1107,6 +1132,10 @@
     dom.fuelPlannedBlock.value = state.plannedBlockFuel || '';
     dom.fuelPlannedTrip.value = state.plannedTripFuel || '';
     dom.fltRemarks.value = state.remarks || '';
+    dom.flagAsr.checked = Boolean(state.asrRaised);
+    dom.flagAsrRef.value = state.asrRef || '';
+    dom.flagFtl.checked = Boolean(state.ftlDiscretion);
+    dom.flagFtlRef.value = state.ftlRef || '';
     dom.ofpRawText.value = state.ofpRawText || '';
 
     updateFuelUnitUI();
@@ -1199,6 +1228,10 @@
       dom.fuelPlannedTrip,
       dom.fuelPlannedTaxi,
       dom.fltRemarks,
+      dom.flagAsr,
+      dom.flagAsrRef,
+      dom.flagFtl,
+      dom.flagFtlRef,
       dom.ofpRawText,
       dom.ofpFileInput,
       dom.btnUploadOfp,
@@ -1296,6 +1329,9 @@
       dom.depDelayPill.textContent = formatDelayDuration(m.depVariance);
     }
     renderDelayChip(dom.depDelayChip, dom.groupOut, m.isDepDelayed, m.depVariance, state.depDelayCode);
+    const depOnTime = m.depVariance !== null && m.depVariance <= 0 && !isPlan('out');
+    dom.groupOut.classList.toggle('is-ontime', depOnTime);
+    dom.tileDepVariance.classList.toggle('is-ontime', depOnTime);
 
     // 4. Arrival Schedule Variance & Dynamic Delay Card
     dom.tileArrVariance.classList.toggle('is-delayed', m.isArrDelayed);
@@ -1320,6 +1356,11 @@
       dom.arrDelayPill.textContent = formatDelayDuration(m.arrVariance);
     }
     renderDelayChip(dom.arrDelayChip, dom.groupIn, m.isArrDelayed, m.arrVariance, state.arrDelayCode);
+    const arrOnTime = m.arrVariance !== null && m.arrVariance <= 0 && !isPlan('in');
+    dom.groupIn.classList.toggle('is-ontime', arrOnTime);
+    dom.tileArrVariance.classList.toggle('is-ontime', arrOnTime);
+
+    renderReportFlags();
 
     // 5. Fuel Errors & Calculated Burns
     const hasFuelErr = m.fuelErrors.length > 0;
@@ -1626,7 +1667,10 @@
           rec.summary && rec.summary.blockFuelUsed !== null
             ? `${formatNumber(rec.summary.blockFuelUsed)} ${unit}`
             : '--';
-        const regTag = rec.registration ? ` &bull; ${escapeHtml(rec.registration)}` : '';
+        const regTag =
+          (rec.registration ? ` &bull; ${escapeHtml(rec.registration)}` : '') +
+          (rec.asrRaised ? ' &bull; ASR' : '') +
+          (rec.ftlDiscretion ? ' &bull; CD' : '');
 
         return `
           <article class="history-item ${isCurrent ? 'is-active' : ''}" data-record-id="${escapeHtml(rec.recordId)}">
@@ -1973,7 +2017,10 @@
       </div>
 
       <div class="print-section">
-        <div class="print-section-title">5. Operational Remarks</div>
+        <div class="print-section-title">5. Reports &amp; Operational Remarks</div>
+        ${reportFlagLines(rec).length ? `<table class="print-table">${reportFlagLines(rec)
+          .map(([k, v]) => `<tr><th>${escapeHtml(k)}</th><td><strong>${escapeHtml(v)}</strong></td></tr>`)
+          .join('')}</table>` : ''}
         <div style="padding:8px 10px; font-size:9.5pt;">
           ${escapeHtml(rec.remarks || 'Nil operational remarks recorded.')}
         </div>
@@ -2208,7 +2255,8 @@
     y += 5;
 
     // 5. Remarks & Sign-off Box
-    drawSectionHeader('5. Operational Remarks & Closure Certification');
+    drawSectionHeader('5. Reports, Remarks & Closure Certification');
+    reportFlagLines(rec).forEach(([label, text]) => drawFullRow(label, text, true));
     drawFullRow('PIC / Ops Remarks', rec.remarks ? rec.remarks : 'Nil remarks.', false);
     drawFullRow('Flight Closed (UTC)', formatClosedTimestamp(rec.closedAt), false);
 
@@ -2695,6 +2743,22 @@
       recalculateAndRender();
       showToast('Settings reset to defaults.');
     });
+
+    const bindFlag = (box, ref, flagKey, refKey) => {
+      box.addEventListener('change', () => {
+        state[flagKey] = box.checked;
+        recalculateAndRender();
+        saveActiveFlight();
+        if (box.checked) ref.focus();
+      });
+      ref.addEventListener('input', () => {
+        state[refKey] = ref.value;
+        recalculateAndRender();
+        saveActiveFlight();
+      });
+    };
+    bindFlag(dom.flagAsr, dom.flagAsrRef, 'asrRaised', 'asrRef');
+    bindFlag(dom.flagFtl, dom.flagFtlRef, 'ftlDiscretion', 'ftlRef');
 
     dom.fltRemarks.addEventListener('input', () => {
       state.remarks = dom.fltRemarks.value;

@@ -852,6 +852,30 @@
           <div class="summary-readiness" id="summary-readiness" role="status" aria-live="polite"></div>
           <div class="summary-grid" id="summary-grid"></div>
 
+          <!-- Safety / FTL reports raised this sector -->
+          <div class="report-flags" role="group" aria-label="Reports raised this sector">
+            <div class="report-flag" id="group-flag-asr">
+              <label class="check-row" for="flag-asr">
+                <input type="checkbox" id="flag-asr">
+                <span class="check-text">
+                  <strong>ASR raised</strong>
+                  <small>Air Safety Report filed for this sector</small>
+                </span>
+              </label>
+              <input type="text" id="flag-asr-ref" class="input-control" placeholder="ASR reference / brief (optional)" maxlength="100" hidden>
+            </div>
+            <div class="report-flag" id="group-flag-ftl">
+              <label class="check-row" for="flag-ftl">
+                <input type="checkbox" id="flag-ftl">
+                <span class="check-text">
+                  <strong>FTL Commander&rsquo;s Discretion</strong>
+                  <small>Duty / FDP extended under commander&rsquo;s discretion</small>
+                </span>
+              </label>
+              <input type="text" id="flag-ftl-ref" class="input-control" placeholder="Extension used / reason (optional)" maxlength="100" hidden>
+            </div>
+          </div>
+
           <div class="field-group" style="margin-top:1.1rem;">
             <label class="field-label" for="flt-remarks">Operational / Tech Log Remarks (Optional)</label>
             <input
