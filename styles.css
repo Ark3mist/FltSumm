@@ -1578,54 +1578,81 @@ body {
   white-space: nowrap;
 }
 
-.crew-grid {
-  display: grid;
-  gap: 0.95rem;
-  margin-bottom: 1.2rem;
-}
-
-.crew-grid-3 {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.crew-grid-4 {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
-.crew-span-2 {
-  grid-column: span 2;
-}
-
-.pob-grid {
-  align-items: end;
-  margin-bottom: 0;
-}
-
 .pob-tile {
   display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 0.15rem;
-  min-height: 50px;
-  padding: 0.45rem 0.9rem;
+  align-items: baseline;
+  min-width: 0;
+  overflow: hidden;
+  gap: 0.5rem;
+  min-height: 44px;
+  padding: 0.3rem 0.8rem;
   border-radius: 8px;
   border: 1px solid var(--highlight-ofp);
   background-color: var(--highlight-ofp-bg);
 }
 
 .pob-label {
-  font-size: 0.72rem;
+  font-size: 0.62rem;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.04em;
   color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
 }
 
 .pob-value {
-  font-size: 1.5rem;
+  font-size: 1.45rem;
   font-weight: 800;
   color: var(--highlight-ofp);
-  line-height: 1.1;
+  line-height: 1.25;
+}
+
+/* Compact crew panel: two dense rows on wide screens */
+.crew-compact {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0.6rem 0.75rem;
+}
+
+.crew-compact .cc-name {
+  grid-column: span 2;
+}
+
+.crew-compact .field-group {
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.crew-compact .field-label-row {
+  min-height: 18px;
+}
+
+.crew-compact .field-label {
+  font-size: 0.7rem;
+}
+
+.crew-compact .input-control {
+  min-height: 44px;
+  padding: 0.4rem 0.7rem;
+  font-size: 0.95rem;
+}
+
+.crew-compact .field-source-badge {
+  padding: 0 0.35rem;
+  font-size: 0.6rem;
+}
+
+.crew-panel .panel-header {
+  padding-top: 0.6rem;
+  padding-bottom: 0.6rem;
+}
+
+.crew-panel .panel-body {
+  padding-top: 0.75rem;
+  padding-bottom: 0.85rem;
 }
 
 /* Generic choice dialog (New Sector: keep / clear crew) */
@@ -2076,9 +2103,20 @@ body {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .crew-grid-4 {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .crew-compact {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
+
+  /* Portrait / phone reading order: PIC row, FO row (+POB), ICC + Crew + Pax */
+  .crew-compact > :nth-child(1) { order: 1; }
+  .crew-compact > :nth-child(2) { order: 2; }
+  .crew-compact > :nth-child(3) { order: 3; }
+  .crew-compact > :nth-child(6) { order: 4; }
+  .crew-compact > :nth-child(7) { order: 5; }
+  .crew-compact > :nth-child(9) { order: 6; }
+  .crew-compact > :nth-child(8) { order: 7; }
+  .crew-compact > :nth-child(4) { order: 8; }
+  .crew-compact > :nth-child(5) { order: 9; }
 
   .summary-grid {
     grid-template-columns: 1fr;
@@ -2145,14 +2183,12 @@ body {
   }
 
   .settings-grid,
-  .report-flags,
-  .crew-grid-3,
-  .crew-grid-4 {
+  .report-flags {
     grid-template-columns: 1fr;
   }
 
-  .crew-span-2 {
-    grid-column: span 1;
+  .crew-compact {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .tab-num {
@@ -2183,6 +2219,46 @@ body {
 
   .action-buttons .btn {
     flex: 1 1 auto;
+  }
+}
+
+/* Landscape tablets / short screens: tighten the PA card so it and the crew panel fit together */
+@media (min-width: 961px) and (max-height: 900px) {
+  .efb-main {
+    padding-top: 0.8rem;
+    gap: 0.8rem;
+  }
+
+  .tab-pane {
+    gap: 0.8rem;
+  }
+
+  .pa-card {
+    padding: 0.75rem 1.2rem 0.85rem;
+  }
+
+  .pa-main {
+    margin: 0.3rem 0 0.5rem;
+  }
+
+  .pa-time {
+    font-size: 3.4rem;
+  }
+
+  .pa-airports {
+    padding: 0.55rem 0 0.6rem;
+  }
+
+  .pa-apt-name {
+    font-size: 1.25rem;
+  }
+
+  .pa-facts {
+    padding-top: 0.55rem;
+  }
+
+  .pa-fact-value {
+    font-size: 1rem;
   }
 }
 

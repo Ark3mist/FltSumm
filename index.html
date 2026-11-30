@@ -248,18 +248,17 @@
       </section>
 
       <!-- Crew & Persons on Board -->
-      <section class="panel" aria-labelledby="heading-crew">
+      <section class="panel crew-panel" aria-labelledby="heading-crew">
         <div class="panel-header">
           <div class="panel-heading-group">
             <span class="section-tag mono">2A</span>
             <h2 class="panel-title" id="heading-crew">Crew &amp; Persons on Board</h2>
           </div>
-          <span class="field-hint">Crew names can be kept when you start the next sector</span>
+          <span class="field-hint">Names can be kept for the next sector</span>
         </div>
         <div class="panel-body">
-          <h3 class="settings-subtitle">Pilot in Command</h3>
-          <div class="crew-grid crew-grid-4">
-            <div class="field-group crew-span-2" id="group-picName">
+          <div class="crew-compact">
+            <div class="field-group cc-name" id="group-picName">
               <div class="field-label-row">
                 <label class="field-label" for="crew-pic-name">PIC Name</label>
                 <span class="field-source-badge" id="badge-picName" hidden></span>
@@ -267,48 +266,40 @@
               <input type="text" id="crew-pic-name" class="input-control uppercase-input" placeholder="Full name" maxlength="60" autocomplete="off" spellcheck="false">
             </div>
             <div class="field-group">
-              <label class="field-label" for="crew-pic-sn">PIC Staff No (S/N)</label>
+              <label class="field-label" for="crew-pic-sn">PIC S/N</label>
               <input type="text" id="crew-pic-sn" class="input-control mono uppercase-input" placeholder="S/N" maxlength="20" autocomplete="off" spellcheck="false">
             </div>
             <div class="field-group">
               <label class="field-label" for="crew-pic-lic">PIC Licence No</label>
-              <input type="text" id="crew-pic-lic" class="input-control mono uppercase-input" placeholder="Licence No" maxlength="30" autocomplete="off" spellcheck="false">
+              <input type="text" id="crew-pic-lic" class="input-control mono uppercase-input" placeholder="Licence" maxlength="30" autocomplete="off" spellcheck="false">
             </div>
-          </div>
+            <div class="field-group">
+              <label class="field-label" for="crew-count">Crew</label>
+              <input type="number" id="crew-count" class="input-control mono" inputmode="numeric" min="0" max="99" step="1" placeholder="0">
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="pax-count">Pax</label>
+              <input type="number" id="pax-count" class="input-control mono" inputmode="numeric" min="0" max="999" step="1" placeholder="0">
+            </div>
 
-          <h3 class="settings-subtitle">First Officer</h3>
-          <div class="crew-grid crew-grid-4">
-            <div class="field-group crew-span-2">
+            <div class="field-group cc-name">
               <label class="field-label" for="crew-fo-name">FO Name</label>
               <input type="text" id="crew-fo-name" class="input-control uppercase-input" placeholder="Full name" maxlength="60" autocomplete="off" spellcheck="false">
             </div>
             <div class="field-group">
-              <label class="field-label" for="crew-fo-sn">FO Staff No (S/N)</label>
+              <label class="field-label" for="crew-fo-sn">FO S/N</label>
               <input type="text" id="crew-fo-sn" class="input-control mono uppercase-input" placeholder="S/N" maxlength="20" autocomplete="off" spellcheck="false">
             </div>
-          </div>
-
-          <h3 class="settings-subtitle">Cabin</h3>
-          <div class="crew-grid crew-grid-4">
-            <div class="field-group crew-span-2">
-              <label class="field-label" for="crew-icc-name">ICC Name (In-Charge Cabin Crew)</label>
-              <input type="text" id="crew-icc-name" class="input-control uppercase-input" placeholder="Full name" maxlength="60" autocomplete="off" spellcheck="false">
-            </div>
-          </div>
-
-          <h3 class="settings-subtitle">Persons on Board</h3>
-          <div class="crew-grid crew-grid-3 pob-grid">
-            <div class="field-group">
-              <label class="field-label" for="crew-count">Crew Onboard</label>
-              <input type="number" id="crew-count" class="input-control mono" inputmode="numeric" min="0" max="99" step="1" placeholder="0">
+            <div class="field-group cc-name">
+              <label class="field-label" for="crew-icc-name">ICC Name</label>
+              <input type="text" id="crew-icc-name" class="input-control uppercase-input" placeholder="In-charge cabin crew" maxlength="60" autocomplete="off" spellcheck="false">
             </div>
             <div class="field-group">
-              <label class="field-label" for="pax-count">Pax Onboard</label>
-              <input type="number" id="pax-count" class="input-control mono" inputmode="numeric" min="0" max="999" step="1" placeholder="0">
-            </div>
-            <div class="pob-tile" aria-live="polite">
-              <span class="pob-label">POB (Crew + Pax)</span>
-              <output class="pob-value mono" id="crew-pob" for="crew-count pax-count">--</output>
+              <span class="field-label">POB</span>
+              <div class="pob-tile" aria-live="polite">
+                <output class="pob-value mono" id="crew-pob" for="crew-count pax-count">--</output>
+                <span class="pob-label">Crew + Pax</span>
+              </div>
             </div>
           </div>
         </div>
