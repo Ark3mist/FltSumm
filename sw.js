@@ -2,7 +2,7 @@
  * FltSumm Service Worker (sw.js)
  * Offline-first precaching of core app shell + opportunistic caching of CDN libraries (pdf.js & jsPDF).
  */
-const CACHE_NAME = 'fltsumm-efb-v11';
+const CACHE_NAME = 'fltsumm-efb-v12';
 
 const CORE_ASSETS = [
   './',
@@ -51,28 +51,46 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
+const NETWORK_TIMEOUT_MS = 4000;
+
+/**
+ * App shell (same-origin): network-first so every file comes from the same deployed
+ * version while online; falls back to the cache offline or on a slow network.
+ */
+async function networkFirst(request) {
+  const cache = await caches.open(CACHE_NAME);
+  try {
+    const fresh = fetch(new Request(request.url, { cache: 'no-cache', credentials: 'same-origin' }));
+    const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), NETWORK_TIMEOUT_MS));
+    const response = await Promise.race([fresh, timeout]);
+    if (response && response.ok) {
+      cache.put(request, response.clone());
+      return response;
+    }
+    throw new Error(`HTTP ${response && response.status}`);
+  } catch (err) {
+    const cached = (await cache.match(request, { ignoreSearch: true })) ||
+      (request.mode === 'navigate' ? await cache.match('./index.html') : null);
+    if (cached) return cached;
+    throw err;
+  }
+}
+
+/** Versioned CDN libraries (pdf.js, jsPDF): cache-first, they never change at a pinned URL. */
+async function cacheFirst(request) {
+  const cached = await caches.match(request);
+  if (cached) return cached;
+  const response = await fetch(request);
+  if (response && response.ok && (response.type === 'basic' || response.type === 'cors')) {
+    const cache = await caches.open(CACHE_NAME);
+    cache.put(request, response.clone());
+  }
+  return response;
+}
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
-
-  event.respondWith(
-    caches.match(request).then((cachedResponse) => {
-      const networkFetch = fetch(request)
-        .then((networkResponse) => {
-          if (
-            networkResponse &&
-            networkResponse.status === 200 &&
-            (networkResponse.type === 'basic' || networkResponse.type === 'cors')
-          ) {
-            const responseClone = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, responseClone));
-          }
-          return networkResponse;
-        })
-        .catch(() => cachedResponse);
-
-      // Cache-first for offline reliability with background stale-while-revalidate update
-      return cachedResponse || networkFetch;
-    })
-  );
+  const sameOrigin = new URL(request.url).origin === self.location.origin;
+  event.respondWith(sameOrigin ? networkFirst(request) : cacheFirst(request));
 });

@@ -407,8 +407,10 @@ body {
   max-width: 1120px;
   margin: 0 auto;
   padding: 0 0.75rem;
+  /* Equal-width columns for however many tabs exist, always one centred row */
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 0.25rem;
 }
 

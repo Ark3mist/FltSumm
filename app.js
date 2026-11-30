@@ -2569,6 +2569,16 @@
 
   function registerServiceWorker() {
     if ('serviceWorker' in navigator && window.location.protocol !== 'file:') {
+      // When an updated service worker takes over, reload once so HTML, CSS and JS
+      // all come from the same version (inputs are already saved per keystroke).
+      const hadController = Boolean(navigator.serviceWorker.controller);
+      let reloading = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!hadController || reloading) return;
+        reloading = true;
+        saveActiveFlight();
+        window.location.reload();
+      });
       window.addEventListener('load', () => {
         navigator.serviceWorker.register('./sw.js').catch((err) => {
           console.warn('Service worker registration skipped:', err);
