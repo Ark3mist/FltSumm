@@ -547,10 +547,38 @@ body {
 
 .pa-main {
   display: flex;
-  align-items: baseline;
-  gap: 1.1rem;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.6rem 1.5rem;
   flex-wrap: wrap;
   margin: 0.6rem 0 0.9rem;
+}
+
+.pa-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.pa-block-flight {
+  align-items: flex-end;
+  text-align: right;
+}
+
+/* Flight number: same size and colour as the flight time for the PA */
+.pa-flightno {
+  font-size: clamp(3rem, 9vw, 4.6rem);
+  font-weight: 800;
+  line-height: 1;
+  color: var(--highlight-ofp);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.pa-flight-sub {
+  color: var(--text-secondary);
+  letter-spacing: 0.04em;
 }
 
 .pa-time {
@@ -2231,8 +2259,13 @@ body {
     margin: 0.3rem 0 0.5rem;
   }
 
-  .pa-time {
+  .pa-time,
+  .pa-flightno {
     font-size: 3.4rem;
+  }
+
+  .pa-words {
+    font-size: 1.2rem;
   }
 
   .pa-airports {
@@ -2249,6 +2282,14 @@ body {
 
   .pa-fact-value {
     font-size: 1rem;
+  }
+}
+
+/* Phones: flight number drops under the time if both cannot share a row */
+@media (max-width: 640px) {
+  .pa-block-flight {
+    align-items: flex-start;
+    text-align: left;
   }
 }
 

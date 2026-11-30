@@ -294,6 +294,8 @@
     // PA Card
     dom.paFlightTime = document.getElementById('pa-flight-time');
     dom.paFlightWords = document.getElementById('pa-flight-words');
+    dom.paFlightNo = document.getElementById('pa-flight-no');
+    dom.paFlightSub = document.getElementById('pa-flight-sub');
     dom.paSource = document.getElementById('pa-source');
     dom.paRoute = document.getElementById('pa-route');
     dom.paDepName = document.getElementById('pa-dep-name');
@@ -1035,7 +1037,18 @@
     }
   }
 
+  /** "MH180" -> "MH 180", "BAW117" -> "BAW 117" (display only). */
+  function formatFlightNoForPA(fn) {
+    const v = String(fn || '').toUpperCase().replace(/\s+/g, '');
+    const m = v.match(/^([A-Z0-9]{2}[A-Z]?)(\d{1,4}[A-Z]?)$/);
+    return m ? `${m[1]} ${m[2]}` : v;
+  }
+
   function renderPACard() {
+    dom.paFlightNo.textContent = state.flightNumber ? formatFlightNoForPA(state.flightNumber) : '----';
+    const depIata = (airportInfo(state.depIcao) || {}).iata || state.depIcao || '';
+    const arrIata = (airportInfo(state.arrIcao) || {}).iata || state.arrIcao || '';
+    dom.paFlightSub.textContent = depIata && arrIata ? `${depIata} \u2192 ${arrIata}` : 'Flight';
     renderAirportName(dom.paDepName, dom.paDepCode, state.depIcao);
     renderAirportName(dom.paArrName, dom.paArrCode, state.arrIcao);
     const fMins = isValidHHMM(state.plannedFlightTime) ? hhmmToMinutes(state.plannedFlightTime) : null;
