@@ -87,17 +87,20 @@
       <button type="button" class="tab-btn" role="tab" id="tabbtn-ofp" data-tab="ofp" aria-controls="tab-ofp" aria-selected="true">
         <span class="tab-num mono">1</span><span class="tab-label">OFP</span>
       </button>
+      <button type="button" class="tab-btn" role="tab" id="tabbtn-crew" data-tab="crew" aria-controls="tab-crew" aria-selected="false" tabindex="-1">
+        <span class="tab-num mono">2</span><span class="tab-label">Crew</span>
+      </button>
       <button type="button" class="tab-btn" role="tab" id="tabbtn-flight" data-tab="flight" aria-controls="tab-flight" aria-selected="false" tabindex="-1">
-        <span class="tab-num mono">2</span><span class="tab-label">Flight</span>
+        <span class="tab-num mono">3</span><span class="tab-label">Flight</span>
       </button>
       <button type="button" class="tab-btn" role="tab" id="tabbtn-oooi" data-tab="oooi" aria-controls="tab-oooi" aria-selected="false" tabindex="-1">
-        <span class="tab-num mono">3</span><span class="tab-label">OOOI &amp; Fuel</span>
+        <span class="tab-num mono">4</span><span class="tab-label">OOOI &amp; Fuel</span>
       </button>
       <button type="button" class="tab-btn" role="tab" id="tabbtn-summary" data-tab="summary" aria-controls="tab-summary" aria-selected="false" tabindex="-1">
-        <span class="tab-num mono">4</span><span class="tab-label">Summary</span><span class="tab-dot" id="tab-summary-dot" hidden></span>
+        <span class="tab-num mono">5</span><span class="tab-label">Summary</span><span class="tab-dot" id="tab-summary-dot" hidden></span>
       </button>
       <button type="button" class="tab-btn" role="tab" id="tabbtn-settings" data-tab="settings" aria-controls="tab-settings" aria-selected="false" tabindex="-1">
-        <span class="tab-num mono">5</span><span class="tab-label">Settings</span>
+        <span class="tab-num mono">6</span><span class="tab-label">Settings</span>
       </button>
     </div>
   </nav>
@@ -202,6 +205,77 @@
          SECTION B: Flight Identification & Schedule
          ================================================================== -->
     <form id="flight-log-form" novalidate style="display:contents;">
+      <!-- ================================================================
+           TAB 2: Crew & Persons on Board
+           ================================================================ -->
+      <div class="tab-pane" id="tab-crew" role="tabpanel" aria-labelledby="tabbtn-crew" data-tab-label="Crew" hidden>
+      <section class="panel" aria-labelledby="heading-crew">
+        <div class="panel-header">
+          <div class="panel-heading-group">
+            <span class="section-tag mono">2</span>
+            <h2 class="panel-title" id="heading-crew">Crew &amp; Persons on Board</h2>
+          </div>
+          <span class="field-hint">Crew names can be kept when you start the next sector</span>
+        </div>
+        <div class="panel-body">
+          <h3 class="settings-subtitle">Pilot in Command</h3>
+          <div class="crew-grid crew-grid-4">
+            <div class="field-group crew-span-2" id="group-picName">
+              <div class="field-label-row">
+                <label class="field-label" for="crew-pic-name">PIC Name</label>
+                <span class="field-source-badge" id="badge-picName" hidden></span>
+              </div>
+              <input type="text" id="crew-pic-name" class="input-control uppercase-input" placeholder="Full name" maxlength="60" autocomplete="off" spellcheck="false">
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="crew-pic-sn">PIC Staff No (S/N)</label>
+              <input type="text" id="crew-pic-sn" class="input-control mono uppercase-input" placeholder="S/N" maxlength="20" autocomplete="off" spellcheck="false">
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="crew-pic-lic">PIC Licence No</label>
+              <input type="text" id="crew-pic-lic" class="input-control mono uppercase-input" placeholder="Licence No" maxlength="30" autocomplete="off" spellcheck="false">
+            </div>
+          </div>
+
+          <h3 class="settings-subtitle">First Officer</h3>
+          <div class="crew-grid crew-grid-4">
+            <div class="field-group crew-span-2">
+              <label class="field-label" for="crew-fo-name">FO Name</label>
+              <input type="text" id="crew-fo-name" class="input-control uppercase-input" placeholder="Full name" maxlength="60" autocomplete="off" spellcheck="false">
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="crew-fo-sn">FO Staff No (S/N)</label>
+              <input type="text" id="crew-fo-sn" class="input-control mono uppercase-input" placeholder="S/N" maxlength="20" autocomplete="off" spellcheck="false">
+            </div>
+          </div>
+
+          <h3 class="settings-subtitle">Cabin</h3>
+          <div class="crew-grid crew-grid-4">
+            <div class="field-group crew-span-2">
+              <label class="field-label" for="crew-icc-name">ICC Name (In-Charge Cabin Crew)</label>
+              <input type="text" id="crew-icc-name" class="input-control uppercase-input" placeholder="Full name" maxlength="60" autocomplete="off" spellcheck="false">
+            </div>
+          </div>
+
+          <h3 class="settings-subtitle">Persons on Board</h3>
+          <div class="crew-grid crew-grid-3 pob-grid">
+            <div class="field-group">
+              <label class="field-label" for="crew-count">Crew Onboard</label>
+              <input type="number" id="crew-count" class="input-control mono" inputmode="numeric" min="0" max="99" step="1" placeholder="0">
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="pax-count">Pax Onboard</label>
+              <input type="number" id="pax-count" class="input-control mono" inputmode="numeric" min="0" max="999" step="1" placeholder="0">
+            </div>
+            <div class="pob-tile" aria-live="polite">
+              <span class="pob-label">POB (Crew + Pax)</span>
+              <output class="pob-value mono" id="crew-pob" for="crew-count pax-count">--</output>
+            </div>
+          </div>
+        </div>
+      </section>
+      </div>
+
       <div class="tab-pane" id="tab-flight" role="tabpanel" aria-labelledby="tabbtn-flight" data-tab-label="Flight" hidden>
       <!-- Flight Time PA Reference Card -->
       <section class="pa-card" id="pa-card" aria-labelledby="pa-title">
@@ -250,7 +324,7 @@
       <section class="panel" aria-labelledby="heading-ident">
         <div class="panel-header">
           <div class="panel-heading-group">
-            <span class="section-tag mono">2</span>
+            <span class="section-tag mono">3</span>
             <h2 class="panel-title" id="heading-ident">Flight Identification &amp; Schedule (UTC)</h2>
           </div>
           <span class="field-hint">All parsed fields remain unlocked for pilot amendment</span>
@@ -422,7 +496,7 @@
       <section class="panel" aria-labelledby="heading-oooi">
         <div class="panel-header">
           <div class="panel-heading-group">
-            <span class="section-tag mono">3A</span>
+            <span class="section-tag mono">4A</span>
             <h2 class="panel-title" id="heading-oooi">OOOI Times &amp; Delay Reporting (24h UTC)</h2>
           </div>
           <div class="panel-header-actions">
@@ -654,7 +728,7 @@
       <section class="panel" aria-labelledby="heading-fuel">
         <div class="panel-header">
           <div class="panel-heading-group">
-            <span class="section-tag mono">3B</span>
+            <span class="section-tag mono">4B</span>
             <h2 class="panel-title" id="heading-fuel">Fuel Recording &amp; Burn Reconciliation</h2>
           </div>
           <button type="button" class="btn btn-sm" data-plan-reset="fuel" title="Replace the four fuel figures with planned values">&#8634; Reset fuel to plan</button>
@@ -861,7 +935,7 @@
       <section class="panel" aria-labelledby="heading-summary">
         <div class="panel-header">
           <div class="panel-heading-group">
-            <span class="section-tag mono">4</span>
+            <span class="section-tag mono">5</span>
             <h2 class="panel-title" id="heading-summary">Sector Summary</h2>
           </div>
           <span class="readiness-pill mono" id="summary-readiness-pill">--</span>
@@ -955,7 +1029,7 @@
       <section class="panel" aria-labelledby="heading-settings">
         <div class="panel-header">
           <div class="panel-heading-group">
-            <span class="section-tag mono">5</span>
+            <span class="section-tag mono">6</span>
             <h2 class="panel-title" id="heading-settings">Settings</h2>
           </div>
           <span class="field-hint">Saved on this device &bull; applies to every sector</span>
@@ -1038,6 +1112,20 @@
 
     <div class="drawer-body" id="history-list"></div>
   </aside>
+
+  <!-- New Sector dialog: keep or clear crew names -->
+  <div class="choice-modal" id="new-sector-modal" hidden>
+    <div class="choice-modal-backdrop" data-choice="cancel"></div>
+    <div class="choice-modal-panel" role="dialog" aria-modal="true" aria-labelledby="new-sector-title" aria-describedby="new-sector-msg">
+      <h3 class="choice-modal-title" id="new-sector-title">Start New Sector</h3>
+      <p class="choice-modal-msg" id="new-sector-msg"></p>
+      <div class="choice-modal-actions">
+        <button type="button" class="btn btn-lg btn-primary" data-choice="keep" id="btn-new-keep-crew">Keep Crew</button>
+        <button type="button" class="btn btn-lg" data-choice="clear" id="btn-new-clear-crew">Clear Crew</button>
+        <button type="button" class="btn btn-lg" data-choice="cancel">Cancel</button>
+      </div>
+    </div>
+  </div>
 
   <!-- Subtle Toast Feedback -->
   <div class="toast" id="app-toast" role="status" aria-live="polite"></div>

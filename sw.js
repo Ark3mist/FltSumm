@@ -2,7 +2,7 @@
  * FltSumm Service Worker (sw.js)
  * Offline-first precaching of core app shell + opportunistic caching of CDN libraries (pdf.js & jsPDF).
  */
-const CACHE_NAME = 'fltsumm-efb-v9';
+const CACHE_NAME = 'fltsumm-efb-v10';
 
 const CORE_ASSETS = [
   './',

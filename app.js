@@ -13,7 +13,9 @@
     TAB: 'fltsumm_active_tab_v1'
   };
 
-  const TAB_ORDER = ['ofp', 'flight', 'oooi', 'summary', 'settings'];
+  const TAB_ORDER = ['ofp', 'crew', 'flight', 'oooi', 'summary', 'settings'];
+  /** Crew identity fields offered for carry-over when a new sector starts. */
+  const CREW_KEEP_KEYS = ['picName', 'picStaffNo', 'picLicence', 'foName', 'foStaffNo', 'iccName'];
   const KG_PER_LB = 0.45359237;
   const DEFAULT_SETTINGS = {
     taxiOutMins: 15,
@@ -175,6 +177,14 @@
       date: getTodayUTC(),
       flightNumber: '',
       registration: '',
+      picName: '',
+      picStaffNo: '',
+      picLicence: '',
+      foName: '',
+      foStaffNo: '',
+      iccName: '',
+      crewCount: '',
+      paxCount: '',
       depIcao: '',
       arrIcao: '',
       std: '',
@@ -260,6 +270,21 @@
     dom.fltStd = document.getElementById('flt-std');
     dom.fltSta = document.getElementById('flt-sta');
     dom.fltPlannedFlightTime = document.getElementById('flt-planned-flight-time');
+
+    // Crew & POB
+    dom.crewInputs = {
+      picName: document.getElementById('crew-pic-name'),
+      picStaffNo: document.getElementById('crew-pic-sn'),
+      picLicence: document.getElementById('crew-pic-lic'),
+      foName: document.getElementById('crew-fo-name'),
+      foStaffNo: document.getElementById('crew-fo-sn'),
+      iccName: document.getElementById('crew-icc-name')
+    };
+    dom.crewCount = document.getElementById('crew-count');
+    dom.paxCount = document.getElementById('pax-count');
+    dom.crewPob = document.getElementById('crew-pob');
+    dom.newSectorModal = document.getElementById('new-sector-modal');
+    dom.newSectorMsg = document.getElementById('new-sector-msg');
     dom.fltPlannedBlockTime = document.getElementById('flt-planned-block-time');
 
     // Tabs
@@ -925,6 +950,34 @@
     return `<ul class="outstanding-list">${rows}</ul>`;
   }
 
+  function intOrNull(v) {
+    if (v === '' || v === null || v === undefined) return null;
+    const n = Number(v);
+    return Number.isFinite(n) && n >= 0 ? Math.round(n) : null;
+  }
+
+  function pobInfo(rec) {
+    const crew = intOrNull(rec.crewCount);
+    const pax = intOrNull(rec.paxCount);
+    return { crew, pax, pob: crew !== null && pax !== null ? crew + pax : null };
+  }
+
+  function renderPob() {
+    const { crew, pax, pob } = pobInfo(state);
+    dom.crewPob.textContent = pob !== null ? String(pob) : crew === null && pax === null ? '--' : 'Enter both';
+  }
+
+  /** "NAME (S/N 123, Lic ABC)" with empty parts omitted. */
+  function crewLine(name, sn, lic) {
+    const extras = [sn ? `S/N ${sn}` : '', lic ? `Lic ${lic}` : ''].filter(Boolean).join(', ');
+    if (!name && !extras) return '';
+    return `${name || '--'}${extras ? ` (${extras})` : ''}`;
+  }
+
+  function hasCrewNames(rec) {
+    return CREW_KEEP_KEYS.some((k) => String(rec[k] || '').trim() !== '');
+  }
+
   function renderReportFlags() {
     const asr = Boolean(state.asrRaised);
     const ftl = Boolean(state.ftlDiscretion);
@@ -1049,6 +1102,16 @@
       ${row('STD / STA', `${t(state.std)} / ${t(state.sta)}`)}
       ${row('Flight Time (OFP)', plannedFlt !== null ? formatMinutesHHMM(plannedFlt) : dash, 'is-ofp')}
       ${row(`Block Time (${plannedBlk && plannedBlk.est ? 'Est' : 'OFP'})`, plannedBlk ? formatMinutesHHMM(plannedBlk.mins) : dash)}
+    </dl></div>`);
+
+    const pobS = pobInfo(state);
+    const crewTxt = (v) => (v ? escapeHtml(v) : dash);
+    cards.push(`<div class="summary-card"><div class="summary-card-title">Crew &amp; Load</div><dl class="summary-rows">
+      ${row('PIC', crewTxt(crewLine(state.picName, state.picStaffNo, state.picLicence)))}
+      ${row('First Officer', crewTxt(crewLine(state.foName, state.foStaffNo, '')))}
+      ${row('ICC', crewTxt(state.iccName))}
+      ${row('Crew / Pax', `${pobS.crew !== null ? pobS.crew : '--'} / ${pobS.pax !== null ? pobS.pax : '--'}`)}
+      ${row('POB', pobS.pob !== null ? String(pobS.pob) : dash, 'is-ofp')}
     </dl></div>`);
 
     cards.push(`<div class="summary-card"><div class="summary-card-title">OOOI Times</div><dl class="summary-rows">
@@ -1212,6 +1275,11 @@
     dom.fltStd.value = state.std || '';
     dom.fltSta.value = state.sta || '';
     dom.fltPlannedFlightTime.value = state.plannedFlightTime || '';
+    Object.entries(dom.crewInputs).forEach(([k, el]) => {
+      el.value = state[k] || '';
+    });
+    dom.crewCount.value = state.crewCount === '' || state.crewCount === undefined ? '' : String(state.crewCount);
+    dom.paxCount.value = state.paxCount === '' || state.paxCount === undefined ? '' : String(state.paxCount);
     dom.fltPlannedBlockTime.value = state.plannedBlockTime || '';
 
     dom.oooiOut.value = state.out || '';
@@ -1281,6 +1349,7 @@
     setSingleBadge(document.getElementById('badge-std'), document.getElementById('group-std'), fs.std);
     setSingleBadge(document.getElementById('badge-sta'), document.getElementById('group-sta'), fs.sta);
     setSingleBadge(document.getElementById('badge-plannedFlightTime'), document.getElementById('group-plannedFlightTime'), fs.plannedFlightTime);
+    setSingleBadge(document.getElementById('badge-picName'), document.getElementById('group-picName'), fs.picName);
     setSingleBadge(document.getElementById('badge-plannedBlockTime'), document.getElementById('group-plannedBlockTime'), fs.plannedBlockTime);
     setSingleBadge(document.getElementById('badge-plannedBlockFuel'), document.getElementById('group-plannedBlockFuel'), fs.plannedBlockFuel);
     setSingleBadge(document.getElementById('badge-plannedTripFuel'), document.getElementById('group-plannedTripFuel'), fs.plannedTripFuel);
@@ -1310,6 +1379,9 @@
       dom.fltSta,
       dom.fltPlannedFlightTime,
       dom.fltPlannedBlockTime,
+      ...Object.values(dom.crewInputs),
+      dom.crewCount,
+      dom.paxCount,
       dom.oooiOut,
       dom.oooiOff,
       dom.oooiOn,
@@ -1513,6 +1585,7 @@
       dom.calcBlockUsedSub.textContent = 'Off-Chocks minus On-Chocks';
     }
 
+    renderPob();
     renderPACard();
     renderSummary(m);
     renderPrintSheet(m);
@@ -1725,28 +1798,69 @@
     showToast('Flight unlocked for editing. Re-close when amendments are complete.');
   }
 
-  function handleNewSector() {
+  /** Show the New Sector dialog; resolves 'keep' | 'clear' | 'cancel'. */
+  function askNewSectorChoice(message) {
+    return new Promise((resolve) => {
+      dom.newSectorMsg.textContent = message;
+      dom.newSectorModal.hidden = false;
+      const done = (choice) => {
+        dom.newSectorModal.hidden = true;
+        dom.newSectorModal.removeEventListener('click', onClick);
+        document.removeEventListener('keydown', onKey, true);
+        resolve(choice);
+      };
+      const onClick = (e) => {
+        const btn = e.target.closest('[data-choice]');
+        if (btn) done(btn.getAttribute('data-choice'));
+      };
+      const onKey = (e) => {
+        if (e.key === 'Escape') {
+          e.stopPropagation();
+          done('cancel');
+        }
+      };
+      dom.newSectorModal.addEventListener('click', onClick);
+      document.addEventListener('keydown', onKey, true);
+      setTimeout(() => document.getElementById('btn-new-keep-crew').focus(), 0);
+    });
+  }
+
+  function startNewSector(keepCrew) {
+    const kept = {};
+    if (keepCrew) CREW_KEEP_KEYS.forEach((k) => (kept[k] = state[k] || ''));
+    clearValidationHighlights();
+    dom.ofpFeedback.hidden = true;
+    state = Object.assign(createBlankFlightState(), kept);
+    saveActiveFlight();
+    syncInputsFromState();
+    switchTab('ofp');
+    showToast(keepCrew ? 'New sector initialized \u2014 crew kept.' : 'New sector initialized.');
+  }
+
+  async function handleNewSector() {
     const hasData =
       state.flightNumber ||
       state.depIcao ||
       state.arrIcao ||
       state.out ||
       state.fuelOffChocks;
+    const unclosedWarning = hasData && !state.isClosed;
 
-    if (hasData && !state.isClosed) {
-      const ok = window.confirm(
-        'Clear current unclosed flight inputs and start a new blank sector?'
-      );
-      if (!ok) return;
+    if (!hasCrewNames(state)) {
+      if (unclosedWarning && !window.confirm('Clear current unclosed flight inputs and start a new blank sector?')) return;
+      startNewSector(false);
+      return;
     }
 
-    clearValidationHighlights();
-    dom.ofpFeedback.hidden = true;
-    state = createBlankFlightState();
-    saveActiveFlight();
-    syncInputsFromState();
-    switchTab('ofp');
-    showToast('New sector initialized.');
+    const msg =
+      (unclosedWarning ? 'This sector is NOT closed \u2014 its flight inputs will be cleared.\n\n' : '') +
+      'Keep the same crew for the next sector?\n' +
+      `PIC: ${crewLine(state.picName, state.picStaffNo, state.picLicence) || '--'}\n` +
+      `FO: ${crewLine(state.foName, state.foStaffNo, '') || '--'}\n` +
+      `ICC: ${state.iccName || '--'}`;
+    const choice = await askNewSectorChoice(msg);
+    if (choice === 'cancel') return;
+    startNewSector(choice === 'keep');
   }
 
   function renderHistoryDrawer() {
@@ -1896,6 +2010,7 @@
     plannedFlightTime: 'Flight Time (OFP)',
     plannedBlockTime: 'Block Time (OFP)',
     plannedTaxiFuel: 'Taxi Fuel (OFP)',
+    picName: 'PIC Name',
     plannedBlockFuel: 'Planned Block Fuel',
     plannedTripFuel: 'Planned Trip Fuel'
   };
@@ -1937,6 +2052,9 @@
     applyField('plannedBlockFuel', ext.plannedBlockFuel);
     applyField('plannedTripFuel', ext.plannedTripFuel);
     applyField('plannedTaxiFuel', ext.plannedTaxiFuel);
+    const prevPic = String(state.picName || '').trim().toUpperCase();
+    applyField('picName', ext.picName);
+    const picChanged = Boolean(ext.picName && prevPic && prevPic !== String(ext.picName).toUpperCase());
 
     if (ext.fuelUnit === 'kg' || ext.fuelUnit === 'lbs') {
       state.fuelUnit = ext.fuelUnit;
@@ -1963,6 +2081,9 @@
       dom.ofpFeedback.innerHTML = `No standard OFP patterns matched. Please enter Flight Identification fields manually in the Flight tab.`;
     }
 
+    if (picChanged) {
+      dom.ofpFeedback.innerHTML += `<br><strong>PIC name changed to the OFP's (${escapeHtml(ext.picName)})</strong> \u2014 check PIC S/N and licence on the Crew tab.`;
+    }
     const keptEntered = PLAN_KEYS.filter((k) => !isPlan(k) && state[k] !== '' && state[k] !== null && state[k] !== undefined);
     if (keptEntered.length) {
       dom.ofpFeedback.innerHTML += `<br><strong>Kept your entered values:</strong> ${escapeHtml(keptEntered.map((k) => PLAN_LABELS[k]).join(', '))} \u2014 use \u21BA Reset to plan on OOOI &amp; Fuel to replace them with the new plan.`;
@@ -2062,6 +2183,14 @@
           <tr>
             <th>Scheduled Off-Chocks (STD)</th><td>${escapeHtml(rec.std || '--:--')} Z</td>
             <th>Scheduled On-Chocks (STA)</th><td>${escapeHtml(rec.sta || '--:--')} Z</td>
+          </tr>
+          <tr>
+            <th>Pilot in Command</th><td>${escapeHtml(crewLine(rec.picName, rec.picStaffNo, rec.picLicence) || '--')}</td>
+            <th>First Officer</th><td>${escapeHtml(crewLine(rec.foName, rec.foStaffNo, '') || '--')}</td>
+          </tr>
+          <tr>
+            <th>ICC</th><td>${escapeHtml(rec.iccName || '--')}</td>
+            <th>POB (Crew + Pax)</th><td>${pobInfo(rec).pob !== null ? `<strong>${pobInfo(rec).pob}</strong> (${pobInfo(rec).crew} + ${pobInfo(rec).pax})` : '--'}</td>
           </tr>
         </table>
       </div>
@@ -2282,6 +2411,17 @@
       `${rec.std || '--:--'} UTC`,
       'Scheduled On-Chocks (STA)',
       `${rec.sta || '--:--'} UTC`,
+      false
+    );
+    const pobP = pobInfo(rec);
+    drawFullRow(
+      'Flight Crew',
+      `PIC: ${crewLine(rec.picName, rec.picStaffNo, rec.picLicence) || '--'}   |   FO: ${crewLine(rec.foName, rec.foStaffNo, '') || '--'}`,
+      false
+    );
+    drawFullRow(
+      'Cabin / POB',
+      `ICC: ${rec.iccName || '--'}   |   POB: ${pobP.pob !== null ? `${pobP.pob} (Crew ${pobP.crew} + Pax ${pobP.pax})` : '--'}`,
       false
     );
 
@@ -2600,6 +2740,29 @@
       markFieldEdited('registration');
       recalculateAndRender();
       saveActiveFlight();
+    });
+
+    Object.entries(dom.crewInputs).forEach(([key, el]) => {
+      el.addEventListener('input', () => {
+        const pos = el.selectionStart;
+        el.value = el.value.toUpperCase();
+        if (pos !== null) el.setSelectionRange(pos, pos);
+        state[key] = el.value;
+        if (key === 'picName') markFieldEdited('picName');
+        recalculateAndRender();
+        saveActiveFlight();
+      });
+    });
+    [
+      [dom.crewCount, 'crewCount'],
+      [dom.paxCount, 'paxCount']
+    ].forEach(([el, key]) => {
+      el.addEventListener('input', () => {
+        const n = intOrNull(el.value.trim());
+        state[key] = n === null ? '' : n;
+        recalculateAndRender();
+        saveActiveFlight();
+      });
     });
 
     const bindIcaoInput = (inputEl, stateKey) => {

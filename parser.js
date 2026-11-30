@@ -137,6 +137,11 @@
       /\bTAXI(?:\s*FUEL)?\s*[:./-]?\s*(?:[A-Z]{3,4}\s+)?(\d{1,3}(?:,\d{3})+|\d{2,6})\b/i
     ],
 
+    // 10. Pilot in Command name (e.g., "PIC: FARUQ HASYIM BIN NOR", "CAPTAIN: J SMITH")
+    picName: [
+      /^[^\S\n]*(?:PIC|CAPT(?:AIN)?|COMMANDER|CMDR)(?:[^\S\n]+NAME)?[^\S\n]*:[^\S\n]*([A-Z][A-Z'.\-]*(?:[^\S\n]+[A-Z][A-Z'.\-]*){0,6})[^\S\n]*$/m
+    ],
+
     // 7. Fuel Unit Detection (KG vs LBS)
     fuelUnit: [
       { regex: /\b(?:WEIGHTS?\s+IN\s+(?:LBS?|POUNDS)|FUEL\s+IN\s+(?:LBS?|POUNDS)|UNITS?\s*[:=-]?\s*LBS?)\b/i, unit: 'lbs' },
@@ -281,6 +286,7 @@
       plannedBlockFuel: null,
       plannedTripFuel: null,
       plannedTaxiFuel: null,
+      picName: null,
       fuelUnit: null
     };
 
@@ -288,7 +294,7 @@
       return {
         extracted,
         autoFilledFields: [],
-        missingFields: ['date', 'flightNumber', 'depIcao', 'arrIcao', 'registration', 'std', 'sta', 'plannedFlightTime', 'plannedBlockTime', 'plannedBlockFuel', 'plannedTripFuel', 'plannedTaxiFuel']
+        missingFields: ['date', 'flightNumber', 'depIcao', 'arrIcao', 'registration', 'std', 'sta', 'plannedFlightTime', 'plannedBlockTime', 'plannedBlockFuel', 'plannedTripFuel', 'plannedTaxiFuel', 'picName']
       };
     }
 
@@ -483,6 +489,15 @@
       }
     }
 
+    // 10. PIC name
+    for (const pattern of OFP_PATTERNS.picName) {
+      const m = text.match(pattern);
+      if (m && m[1] && m[1].trim().length >= 3) {
+        extracted.picName = m[1].replace(/\s+/g, ' ').trim().toUpperCase();
+        break;
+      }
+    }
+
     const trackableKeys = [
       'date',
       'flightNumber',
@@ -495,7 +510,8 @@
       'plannedBlockTime',
       'plannedBlockFuel',
       'plannedTripFuel',
-      'plannedTaxiFuel'
+      'plannedTaxiFuel',
+      'picName'
     ];
 
     const autoFilledFields = trackableKeys.filter((k) => Boolean(extracted[k]));
