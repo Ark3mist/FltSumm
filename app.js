@@ -271,6 +271,10 @@
     dom.paFlightWords = document.getElementById('pa-flight-words');
     dom.paSource = document.getElementById('pa-source');
     dom.paRoute = document.getElementById('pa-route');
+    dom.paDepName = document.getElementById('pa-dep-name');
+    dom.paDepCode = document.getElementById('pa-dep-code');
+    dom.paArrName = document.getElementById('pa-arr-name');
+    dom.paArrCode = document.getElementById('pa-arr-code');
     dom.paBlock = document.getElementById('pa-block');
     dom.paSched = document.getElementById('pa-sched');
     dom.paEta = document.getElementById('pa-eta');
@@ -952,7 +956,32 @@
     }
   }
 
+  /** ICAO -> { name, city, iata, country } from the bundled OurAirports table (airports.js). */
+  function airportInfo(icao) {
+    const a = icao && window.AIRPORTS ? window.AIRPORTS[String(icao).toUpperCase()] : null;
+    return a ? { name: a[0], city: a[1], iata: a[2], country: a[3] } : null;
+  }
+
+  function renderAirportName(nameEl, codeEl, icao) {
+    const info = airportInfo(icao);
+    if (!/^[A-Z]{4}$/.test(icao || '')) {
+      nameEl.textContent = '--';
+      nameEl.classList.add('is-unknown');
+      codeEl.textContent = '';
+    } else if (info) {
+      nameEl.textContent = info.name;
+      nameEl.classList.remove('is-unknown');
+      codeEl.textContent = [icao, info.iata].filter(Boolean).join(' / ');
+    } else {
+      nameEl.textContent = 'Airport name not in database';
+      nameEl.classList.add('is-unknown');
+      codeEl.textContent = icao;
+    }
+  }
+
   function renderPACard() {
+    renderAirportName(dom.paDepName, dom.paDepCode, state.depIcao);
+    renderAirportName(dom.paArrName, dom.paArrCode, state.arrIcao);
     const fMins = isValidHHMM(state.plannedFlightTime) ? hhmmToMinutes(state.plannedFlightTime) : null;
     const src = (state.fieldSources || {}).plannedFlightTime;
 
@@ -1015,6 +1044,8 @@
       ${row('Flight No', escapeHtml(state.flightNumber || '--'))}
       ${row('Aircraft Reg', escapeHtml(state.registration || '--'))}
       ${row('Route', `${escapeHtml(state.depIcao || '----')} \u2192 ${escapeHtml(state.arrIcao || '----')}`)}
+      ${row('Departure', escapeHtml((airportInfo(state.depIcao) || {}).name || '--'), 'is-ofp')}
+      ${row('Arrival', escapeHtml((airportInfo(state.arrIcao) || {}).name || '--'), 'is-ofp')}
       ${row('STD / STA', `${t(state.std)} / ${t(state.sta)}`)}
       ${row('Flight Time (OFP)', plannedFlt !== null ? formatMinutesHHMM(plannedFlt) : dash, 'is-ofp')}
       ${row(`Block Time (${plannedBlk && plannedBlk.est ? 'Est' : 'OFP'})`, plannedBlk ? formatMinutesHHMM(plannedBlk.mins) : dash)}

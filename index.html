@@ -18,6 +18,7 @@
   <!-- Client-side PDF parsing (pdf.js) & PDF generation (jsPDF) via CDN with graceful offline fallbacks -->
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script defer src="./airports.js"></script>
   <script defer src="./parser.js"></script>
   <script defer src="./app.js"></script>
 </head>
@@ -212,6 +213,19 @@
         <div class="pa-main">
           <div class="pa-time mono" id="pa-flight-time">--:--</div>
           <div class="pa-words" id="pa-flight-words">Parse an OFP or enter Flight Time (OFP) below</div>
+        </div>
+        <div class="pa-airports">
+          <div class="pa-apt">
+            <span class="pa-fact-label">From</span>
+            <span class="pa-apt-name" id="pa-dep-name">--</span>
+            <span class="pa-apt-code mono" id="pa-dep-code"></span>
+          </div>
+          <span class="pa-apt-arrow" aria-hidden="true">&rarr;</span>
+          <div class="pa-apt">
+            <span class="pa-fact-label">To</span>
+            <span class="pa-apt-name" id="pa-arr-name">--</span>
+            <span class="pa-apt-code mono" id="pa-arr-code"></span>
+          </div>
         </div>
         <div class="pa-facts">
           <div class="pa-fact">

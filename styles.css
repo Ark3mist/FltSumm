@@ -565,6 +565,46 @@ body {
   color: var(--text-primary);
 }
 
+.pa-airports {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: start;
+  gap: 0.9rem;
+  padding: 0.85rem 0 0.9rem;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.pa-apt {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.pa-apt-name {
+  font-size: clamp(1.1rem, 2.6vw, 1.45rem);
+  font-weight: 800;
+  line-height: 1.2;
+  color: var(--highlight-ofp);
+}
+
+.pa-apt-name.is-unknown {
+  color: var(--text-muted);
+  font-weight: 600;
+  font-size: 0.95rem;
+}
+
+.pa-apt-code {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.pa-apt-arrow {
+  align-self: center;
+  font-size: 1.5rem;
+  color: var(--text-muted);
+}
+
 .pa-facts {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1882,6 +1922,15 @@ body {
 
   .pa-facts {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .pa-airports {
+    grid-template-columns: 1fr;
+    gap: 0.6rem;
+  }
+
+  .pa-apt-arrow {
+    display: none;
   }
 
   .fuel-grid-actual,

@@ -10,6 +10,7 @@
 - **Planned OOOI & Fuel (grey PLAN boxes):** after an OFP parse, OUT = STD, OFF = OUT + taxi-out, ON = OFF + flight time, IN = ON + taxi-in; Off-Chocks fuel = OFP block, Takeoff = block − taxi-out fuel, Landing = takeoff − OFP trip, On-Chocks = landing − taxi-in fuel. Planned values ripple forward as actuals are typed; tap **PLAN ✓** to confirm one as flown.
 - **Delay Highlighting:** a late OUT (vs STD) or IN (vs STA) turns the box pink; tap it to pick the IATA delay reason. On-time or early actuals turn green.
 - **Settings Recalculate the Plan:** changing taxi time or fuel recalculates every grey PLAN box; boxes holding entered/confirmed values are kept and the Settings status says so. **↺ Reset times / fuel to plan** returns a section to PLAN mode; unlocking a closed sector restores values that were still planned at close.
+- **Airport Names for the PA:** departure / arrival ICAO codes resolve to full airport names (e.g. WMKK → Kuala Lumpur International Airport) on the Flight tab, from a bundled offline table of ~5,800 airports built from [OurAirports](https://ourairports.com/data/) public-domain data. Regenerate with `tools/build_airports.py`.
 - **Bottom Tab Bar & Jump-to-Item:** tabs sit at the bottom of the screen for thumb reach; every outstanding item on the Summary tab (and in the Close Flight error banner) is a tappable row that jumps to and flashes the field.
 - **ASR / FTL Commander's Discretion:** tick boxes (with optional reference) on the Summary tab; printed on the PDF log only when raised.
 
@@ -38,6 +39,7 @@ FltSumm/
 ├── index.html      # Semantic EFB UI layout & @media print fallback sheet
 ├── styles.css      # High-contrast Cockpit Dark Mode (default) + Day Mode CSS
 ├── app.js          # Core state, tabs, settings, auto-save, OOOI/delay/fuel validation, History & PDF export
+├── airports.js     # Offline ICAO → airport name table (OurAirports, public domain)
 ├── parser.js       # Isolated OFP regex rules (LIDO, Jeppesen, Sabre, ICAO FPL) + PDF reader
 ├── manifest.json   # Web App Manifest for iPad/EFB Home Screen installation
 ├── sw.js           # Offline-first Service Worker cache
