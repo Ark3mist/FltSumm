@@ -1688,6 +1688,32 @@ body {
   flex: 1 1 130px;
 }
 
+.cache-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--border-default);
+  border-radius: 10px;
+  background-color: var(--bg-input);
+}
+
+.cache-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+  flex: 1 1 260px;
+}
+
+.cache-version {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
 .settings-unit-row {
   display: flex;
   align-items: center;

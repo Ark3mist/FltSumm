@@ -319,6 +319,8 @@
     dom.setTaxiFuelLbs = document.getElementById('set-taxi-fuel-lbs');
     dom.btnResetSettings = document.getElementById('btn-reset-settings');
     dom.settingsStatus = document.getElementById('settings-status');
+    dom.cacheVersion = document.getElementById('cache-version');
+    dom.btnClearCache = document.getElementById('btn-clear-cache');
 
     // OOOI
     dom.oooiOut = document.getElementById('oooi-out');
@@ -2567,6 +2569,56 @@
     }
   }
 
+  /** App shell files re-downloaded (bypassing the HTTP cache) when the cache is cleared. */
+  const APP_SHELL_FILES = ['./', './index.html', './styles.css', './airports.js', './parser.js', './app.js', './manifest.json', './icon.svg', './sw.js'];
+
+  async function renderCacheInfo() {
+    if (!dom.cacheVersion) return;
+    if (!('caches' in window) || !('serviceWorker' in navigator) || window.location.protocol === 'file:') {
+      dom.cacheVersion.textContent = 'Offline cache not available here (open the app from its web address)';
+      dom.btnClearCache.disabled = true;
+      return;
+    }
+    try {
+      const keys = (await caches.keys()).filter((k) => k.startsWith('fltsumm'));
+      const reg = await navigator.serviceWorker.getRegistration();
+      const sw = reg && reg.active ? 'offline mode active' : 'offline mode not installed yet';
+      dom.cacheVersion.textContent = `${keys.length ? keys.join(', ') : 'No cached copy'} \u2022 ${sw}`;
+    } catch (err) {
+      dom.cacheVersion.textContent = 'Cache status unavailable';
+    }
+  }
+
+  async function clearAppCache() {
+    const offline = !navigator.onLine;
+    const ok = window.confirm(
+      offline
+        ? 'You appear to be OFFLINE.\n\nAfter clearing, the app cannot load again until you are back online.\n\nClear the cache anyway?'
+        : 'Clear the app cache and reload the latest version?\n\nYour current sector, flight history and settings are kept.'
+    );
+    if (!ok) return;
+    saveActiveFlight();
+    dom.btnClearCache.disabled = true;
+    dom.btnClearCache.textContent = 'Clearing\u2026';
+    try {
+      const keys = await caches.keys();
+      await Promise.all(keys.map((k) => caches.delete(k)));
+    } catch (err) {
+      console.warn('Cache clear failed:', err);
+    }
+    try {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map((r) => r.unregister()));
+    } catch (err) {
+      console.warn('Service worker unregister failed:', err);
+    }
+    if (!offline) {
+      // Refresh the browser's own HTTP cache too, so the reload gets the newest files
+      await Promise.allSettled(APP_SHELL_FILES.map((u) => fetch(u, { cache: 'reload' })));
+    }
+    window.location.reload();
+  }
+
   function registerServiceWorker() {
     if ('serviceWorker' in navigator && window.location.protocol !== 'file:') {
       // When an updated service worker takes over, reload once so HTML, CSS and JS
@@ -2580,6 +2632,7 @@
         window.location.reload();
       });
       window.addEventListener('load', () => {
+        navigator.serviceWorker.ready.then(() => renderCacheInfo()).catch(() => {});
         navigator.serviceWorker.register('./sw.js').catch((err) => {
           console.warn('Service worker registration skipped:', err);
         });
@@ -3045,6 +3098,12 @@
         recalculateAndRender();
       });
     });
+    dom.btnClearCache.addEventListener('click', clearAppCache);
+    dom.tabList.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-tab="settings"]');
+      if (btn) renderCacheInfo();
+    });
+
     dom.btnResetSettings.addEventListener('click', () => {
       settings = Object.assign({}, DEFAULT_SETTINGS);
       saveSettings();
@@ -3099,6 +3158,7 @@
     loadActiveFlight();
     syncInputsFromState();
     restoreActiveTab();
+    renderCacheInfo();
     renderHistoryDrawer();
     bindEvents();
     updateClockAndNetwork();

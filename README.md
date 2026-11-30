@@ -11,6 +11,7 @@
 - **Delay Highlighting:** a late OUT (vs STD) or IN (vs STA) turns the box pink; tap it to pick the IATA delay reason. On-time or early actuals turn green.
 - **Settings Recalculate the Plan:** changing taxi time or fuel recalculates every grey PLAN box; boxes holding entered/confirmed values are kept and the Settings status says so. **↺ Reset times / fuel to plan** returns a section to PLAN mode; unlocking a closed sector restores values that were still planned at close.
 - **Airport Names for the PA:** departure / arrival ICAO codes resolve to full airport names (e.g. WMKK → Kuala Lumpur International Airport) on the Flight tab, from a bundled offline table of ~5,800 airports built from [OurAirports](https://ourairports.com/data/) public-domain data. Regenerate with `tools/build_airports.py`.
+- **Clear Cache (Settings):** shows the cached app version and clears the offline copy of the app, then reloads the latest version from the web. Sector data, history and settings are kept; warns when offline.
 - **Bottom Tab Bar & Jump-to-Item:** tabs sit at the bottom of the screen for thumb reach; every outstanding item on the Summary tab (and in the Close Flight error banner) is a tappable row that jumps to and flashes the field.
 - **ASR / FTL Commander's Discretion:** tick boxes (with optional reference) on the Summary tab; printed on the PDF log only when raised.
 
