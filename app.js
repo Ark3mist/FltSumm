@@ -8,7 +8,18 @@
   const STORAGE_KEYS = {
     ACTIVE_FLIGHT: 'fltsumm_active_flight_v1',
     HISTORY: 'fltsumm_flight_history_v1',
-    THEME: 'fltsumm_theme_v1'
+    THEME: 'fltsumm_theme_v1',
+    SETTINGS: 'fltsumm_settings_v1',
+    TAB: 'fltsumm_active_tab_v1'
+  };
+
+  const TAB_ORDER = ['ofp', 'flight', 'oooi', 'summary', 'settings'];
+  const KG_PER_LB = 0.45359237;
+  const DEFAULT_SETTINGS = {
+    taxiOutMins: 15,
+    taxiInMins: 5,
+    taxiFuel: '',
+    taxiFuelUnit: 'kg'
   };
 
   /**
@@ -155,6 +166,7 @@
       std: '',
       sta: '',
       plannedFlightTime: '',
+      plannedBlockTime: '',
       out: '',
       off: '',
       on: '',
@@ -179,6 +191,8 @@
 
   let state = createBlankFlightState();
   let historyRecords = [];
+  let settings = Object.assign({}, DEFAULT_SETTINGS);
+  let activeTab = 'ofp';
   let toastTimer = null;
 
   // DOM References
@@ -207,7 +221,6 @@
     dom.validationList = document.getElementById('form-validation-list');
 
     // OFP Parser
-    dom.ofpDetails = document.getElementById('ofp-details');
     dom.ofpRawText = document.getElementById('ofp-raw-text');
     dom.ofpDropzone = document.getElementById('ofp-dropzone');
     dom.ofpFileInput = document.getElementById('ofp-file-input');
@@ -226,6 +239,35 @@
     dom.fltStd = document.getElementById('flt-std');
     dom.fltSta = document.getElementById('flt-sta');
     dom.fltPlannedFlightTime = document.getElementById('flt-planned-flight-time');
+    dom.fltPlannedBlockTime = document.getElementById('flt-planned-block-time');
+
+    // Tabs
+    dom.tabList = document.getElementById('tab-list');
+    dom.tabSummaryDot = document.getElementById('tab-summary-dot');
+
+    // PA Card
+    dom.paFlightTime = document.getElementById('pa-flight-time');
+    dom.paFlightWords = document.getElementById('pa-flight-words');
+    dom.paSource = document.getElementById('pa-source');
+    dom.paRoute = document.getElementById('pa-route');
+    dom.paBlock = document.getElementById('pa-block');
+    dom.paSched = document.getElementById('pa-sched');
+    dom.paEta = document.getElementById('pa-eta');
+    dom.paEtaLabel = document.getElementById('pa-eta-label');
+
+    // Summary
+    dom.summaryReadiness = document.getElementById('summary-readiness');
+    dom.summaryReadinessPill = document.getElementById('summary-readiness-pill');
+    dom.summaryGrid = document.getElementById('summary-grid');
+
+    // Settings
+    dom.setTaxiOut = document.getElementById('set-taxi-out');
+    dom.setTaxiIn = document.getElementById('set-taxi-in');
+    dom.setTaxiFuel = document.getElementById('set-taxi-fuel');
+    dom.setTaxiFuelKg = document.getElementById('set-taxi-fuel-kg');
+    dom.setTaxiFuelLbs = document.getElementById('set-taxi-fuel-lbs');
+    dom.btnResetSettings = document.getElementById('btn-reset-settings');
+    dom.settingsStatus = document.getElementById('settings-status');
 
     // OOOI
     dom.oooiOut = document.getElementById('oooi-out');
@@ -271,6 +313,7 @@
     dom.fuelPlannedBlock = document.getElementById('fuel-planned-block');
     dom.fuelPlannedTrip = document.getElementById('fuel-planned-trip');
     dom.btnApplyPlannedBlock = document.getElementById('btn-apply-planned-block');
+    dom.btnApplyEstTakeoff = document.getElementById('btn-apply-est-takeoff');
     dom.fltRemarks = document.getElementById('flt-remarks');
 
     dom.fuelErrorBanner = document.getElementById('fuel-error-banner');
@@ -499,6 +542,275 @@
   }
 
   /* ========================================================================
+     Settings, Planned Times & Tab Helpers
+     ======================================================================== */
+  function loadSettings() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.SETTINGS);
+      if (raw) settings = Object.assign({}, DEFAULT_SETTINGS, JSON.parse(raw));
+    } catch (err) {
+      settings = Object.assign({}, DEFAULT_SETTINGS);
+    }
+  }
+
+  function saveSettings() {
+    try {
+      localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(settings));
+      if (dom.settingsStatus) dom.settingsStatus.textContent = `Saved on this device (${getCurrentUTCHHMM()}Z)`;
+    } catch (err) {
+      if (dom.settingsStatus) dom.settingsStatus.textContent = 'Could not save settings on this device';
+    }
+  }
+
+  function syncSettingsUI() {
+    dom.setTaxiOut.value = settings.taxiOutMins === '' ? '' : String(settings.taxiOutMins);
+    dom.setTaxiIn.value = settings.taxiInMins === '' ? '' : String(settings.taxiInMins);
+    dom.setTaxiFuel.value = settings.taxiFuel === '' ? '' : String(settings.taxiFuel);
+    const isKg = settings.taxiFuelUnit !== 'lbs';
+    dom.setTaxiFuelKg.setAttribute('aria-pressed', String(isKg));
+    dom.setTaxiFuelLbs.setAttribute('aria-pressed', String(!isKg));
+  }
+
+  function settingMins(key) {
+    const v = settings[key];
+    if (v === '' || v === null || v === undefined) return null;
+    const n = Number(v);
+    return Number.isFinite(n) && n >= 0 ? Math.round(n) : null;
+  }
+
+  function stdTaxiFuelIn(unit) {
+    const v = parseFuelValue(settings.taxiFuel);
+    if (v === null || v < 0) return null;
+    if ((settings.taxiFuelUnit || 'kg') === unit) return v;
+    return unit === 'lbs' ? Math.round(v / KG_PER_LB) : Math.round(v * KG_PER_LB);
+  }
+
+  function estimatedTakeoffFuel() {
+    const off = parseFuelValue(state.fuelOffChocks);
+    const std = stdTaxiFuelIn(state.fuelUnit);
+    if (off === null || std === null || off - std < 0) return null;
+    return off - std;
+  }
+
+  /** OFP block time if present, else Flight Time + std Taxi-Out + std Taxi-In (flagged est). */
+  function resolvePlannedBlock(s) {
+    if (isValidHHMM(s.plannedBlockTime)) return { mins: hhmmToMinutes(s.plannedBlockTime), est: false };
+    const f = isValidHHMM(s.plannedFlightTime) ? hhmmToMinutes(s.plannedFlightTime) : null;
+    const tOut = settingMins('taxiOutMins');
+    const tIn = settingMins('taxiInMins');
+    if (f !== null && tOut !== null && tIn !== null) return { mins: f + tOut + tIn, est: true };
+    return null;
+  }
+
+  function signedMins(delta) {
+    if (delta === 0) return '\u00B10m';
+    return `${delta > 0 ? '+' : '-'}${Math.abs(delta)}m`;
+  }
+
+  function durationWords(mins) {
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    const parts = [];
+    if (h) parts.push(`${h} hour${h === 1 ? '' : 's'}`);
+    if (m || !h) parts.push(`${m} minute${m === 1 ? '' : 's'}`);
+    return parts.join(' ');
+  }
+
+  function clockPlus(hhmm, deltaMins) {
+    const total = hhmmToMinutes(hhmm) + deltaMins;
+    const wrapped = ((total % 1440) + 1440) % 1440;
+    return { hhmm: formatMinutesHHMM(wrapped), nextDay: total >= 1440 };
+  }
+
+  function switchTab(name, { focusTab = false, persist = true, scroll = true } = {}) {
+    if (!TAB_ORDER.includes(name)) name = 'ofp';
+    TAB_ORDER.forEach((t) => {
+      const btn = document.getElementById(`tabbtn-${t}`);
+      const pane = document.getElementById(`tab-${t}`);
+      const on = t === name;
+      if (btn) {
+        btn.setAttribute('aria-selected', String(on));
+        btn.tabIndex = on ? 0 : -1;
+        if (on && focusTab) btn.focus();
+      }
+      if (pane) pane.hidden = !on;
+    });
+    activeTab = name;
+    if (persist) {
+      try {
+        localStorage.setItem(STORAGE_KEYS.TAB, name);
+      } catch (err) {
+        /* per-viewer convenience only */
+      }
+    }
+    if (scroll) window.scrollTo({ top: 0 });
+  }
+
+  /** Pin the tab bar directly under the sticky header (header is static on phones). */
+  function syncHeaderOffset() {
+    const header = document.querySelector('.efb-header');
+    if (!header) return;
+    const sticky = getComputedStyle(header).position === 'sticky';
+    document.documentElement.style.setProperty('--header-h', sticky ? `${header.offsetHeight}px` : '0px');
+  }
+
+  function restoreActiveTab() {
+    let saved = null;
+    try {
+      saved = localStorage.getItem(STORAGE_KEYS.TAB);
+    } catch (err) {
+      saved = null;
+    }
+    switchTab(saved || 'ofp', { persist: false, scroll: false });
+  }
+
+  function tabLabelFor(el) {
+    const pane = el && el.closest ? el.closest('.tab-pane') : null;
+    return pane ? pane.getAttribute('data-tab-label') : 'Form';
+  }
+
+  function jumpToField(el) {
+    if (!el) return;
+    const pane = el.closest('.tab-pane');
+    if (pane) switchTab(pane.id.replace('tab-', ''), { scroll: false });
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.focus({ preventScroll: true });
+  }
+
+  function renderPACard() {
+    const fMins = isValidHHMM(state.plannedFlightTime) ? hhmmToMinutes(state.plannedFlightTime) : null;
+    const src = (state.fieldSources || {}).plannedFlightTime;
+
+    dom.paFlightTime.textContent = fMins !== null ? formatMinutesHHMM(fMins) : '--:--';
+    dom.paFlightWords.textContent =
+      fMins !== null ? durationWords(fMins) : 'Parse an OFP or enter Flight Time (OFP) below';
+    dom.paSource.textContent = fMins === null ? '' : src === 'auto' ? 'FROM OFP' : 'PILOT ENTRY';
+
+    dom.paRoute.textContent = `${state.depIcao || '----'} \u2192 ${state.arrIcao || '----'}`;
+
+    const blk = resolvePlannedBlock(state);
+    dom.paBlock.innerHTML = blk
+      ? `${formatMinutesHHMM(blk.mins)}${blk.est ? '<span class="pa-est">EST</span>' : ''}`
+      : '--:--';
+
+    dom.paSched.textContent = `${state.std || '--:--'}Z / ${state.sta || '--:--'}Z`;
+
+    const tOut = settingMins('taxiOutMins');
+    if (fMins !== null && isValidHHMM(state.off)) {
+      const eta = clockPlus(state.off, fMins);
+      dom.paEtaLabel.textContent = 'Est. Landing (OFF + FLT)';
+      dom.paEta.textContent = `${eta.hhmm}Z${eta.nextDay ? ' +1d' : ''}`;
+    } else if (fMins !== null && isValidHHMM(state.std) && tOut !== null) {
+      const eta = clockPlus(state.std, tOut + fMins);
+      dom.paEtaLabel.textContent = 'Est. Landing (STD + Taxi + FLT)';
+      dom.paEta.textContent = `${eta.hhmm}Z${eta.nextDay ? ' +1d' : ''}`;
+    } else {
+      dom.paEtaLabel.textContent = 'Est. Landing';
+      dom.paEta.textContent = '--:--Z';
+    }
+  }
+
+  function renderSummary(m) {
+    const unit = state.fuelUnit === 'lbs' ? 'LBS' : 'KG';
+    const t = (v) => (v ? `${escapeHtml(v)}Z` : '<span class="is-muted">--:--</span>');
+    const dash = '<span class="is-muted">--</span>';
+    const delta = (d, suffix, label) => {
+      if (d === null || d === undefined) return '';
+      const cls = d > 0 ? 'is-over' : d < 0 ? 'is-under' : 'is-muted';
+      const txt = suffix === 'm' ? signedMins(d) : `${d > 0 ? '+' : ''}${formatNumber(d)}`;
+      return ` <span class="${cls}">(${txt} ${label})</span>`;
+    };
+    const fuel = (v) => (v !== null && v !== undefined ? `${formatNumber(v)} ${unit}` : dash);
+    const row = (label, value, cls) => `<dt>${label}</dt><dd${cls ? ` class="${cls}"` : ''}>${value}</dd>`;
+
+    const plannedFlt = isValidHHMM(state.plannedFlightTime) ? hhmmToMinutes(state.plannedFlightTime) : null;
+    const plannedBlk = resolvePlannedBlock(state);
+    const tOutStd = settingMins('taxiOutMins');
+    const tInStd = settingMins('taxiInMins');
+    const stdTaxiFuel = stdTaxiFuelIn(state.fuelUnit);
+    const fPlannedBlock = parseFuelValue(state.plannedBlockFuel);
+    const fPlannedTrip = parseFuelValue(state.plannedTripFuel);
+    const fOff = parseFuelValue(state.fuelOffChocks);
+
+    const cards = [];
+    cards.push(`<div class="summary-card"><div class="summary-card-title">Flight</div><dl class="summary-rows">
+      ${row('Date (UTC)', escapeHtml(state.date || '--'))}
+      ${row('Flight No', escapeHtml(state.flightNumber || '--'))}
+      ${row('Aircraft Reg', escapeHtml(state.registration || '--'))}
+      ${row('Route', `${escapeHtml(state.depIcao || '----')} \u2192 ${escapeHtml(state.arrIcao || '----')}`)}
+      ${row('STD / STA', `${t(state.std)} / ${t(state.sta)}`)}
+      ${row('Flight Time (OFP)', plannedFlt !== null ? formatMinutesHHMM(plannedFlt) : dash, 'is-pink')}
+      ${row(`Block Time (${plannedBlk && plannedBlk.est ? 'Est' : 'OFP'})`, plannedBlk ? formatMinutesHHMM(plannedBlk.mins) : dash)}
+    </dl></div>`);
+
+    cards.push(`<div class="summary-card"><div class="summary-card-title">OOOI Times</div><dl class="summary-rows">
+      ${row('OUT / OFF', `${t(state.out)} / ${t(state.off)}`)}
+      ${row('ON / IN', `${t(state.on)} / ${t(state.in)}`)}
+      ${row('Block Time', m.blockMins !== null ? `${formatMinutesHHMM(m.blockMins)}${plannedBlk ? delta(m.blockMins - plannedBlk.mins, 'm', 'vs plan') : ''}` : dash)}
+      ${row('Flight Time', m.flightMins !== null ? `${formatMinutesHHMM(m.flightMins)}${plannedFlt !== null ? delta(m.flightMins - plannedFlt, 'm', 'vs OFP') : ''}` : dash)}
+      ${row('Taxi-Out', m.taxiOutMins !== null ? `${m.taxiOutMins}m${tOutStd !== null ? delta(m.taxiOutMins - tOutStd, 'm', 'vs std') : ''}` : dash)}
+      ${row('Taxi-In', m.taxiInMins !== null ? `${m.taxiInMins}m${tInStd !== null ? delta(m.taxiInMins - tInStd, 'm', 'vs std') : ''}` : dash)}
+    </dl></div>`);
+
+    const delayText = (variance, delayed, code, remarks) => {
+      if (variance === null) return dash;
+      if (!delayed) return variance === 0 ? 'On time' : `<span class="is-under">${variance}m early</span>`;
+      const codeTxt = code ? ` \u2022 Code ${escapeHtml(code)}` : ' \u2022 <span class="is-over">code required</span>';
+      return `<span class="is-over">+${variance}m</span>${codeTxt}${remarks ? ` \u2022 ${escapeHtml(remarks)}` : ''}`;
+    };
+    cards.push(`<div class="summary-card"><div class="summary-card-title">Delays</div><dl class="summary-rows">
+      ${row('Departure vs STD', delayText(m.depVariance, m.isDepDelayed, state.depDelayCode, state.depDelayRemarks))}
+      ${row('Arrival vs STA', delayText(m.arrVariance, m.isArrDelayed, state.arrDelayCode, state.arrDelayRemarks))}
+    </dl></div>`);
+
+    cards.push(`<div class="summary-card"><div class="summary-card-title">Fuel (${unit})</div><dl class="summary-rows">
+      ${row('Off-Chocks (Block)', `${fuel(fOff)}${fOff !== null && fPlannedBlock !== null ? delta(fOff - fPlannedBlock, '', 'vs OFP') : ''}`)}
+      ${row('Takeoff', fuel(parseFuelValue(state.fuelTakeoff)))}
+      ${row('On-Chocks (Shutdown)', fuel(parseFuelValue(state.fuelOnChocks)))}
+      ${row('Taxi Fuel', `${fuel(m.taxiFuel)}${m.taxiFuel !== null && stdTaxiFuel !== null ? delta(m.taxiFuel - stdTaxiFuel, '', 'vs std') : ''}`)}
+      ${row('Trip Burn', `${fuel(m.tripBurn)}${m.tripBurn !== null && fPlannedTrip !== null ? delta(m.tripVsPlan, '', 'vs OFP') : ''}`)}
+      ${row('Block Fuel Used', fuel(m.blockFuelUsed))}
+    </dl></div>`);
+
+    dom.summaryGrid.innerHTML = cards.join('');
+
+    // Readiness (dry-run validation, no field highlighting)
+    const pill = dom.summaryReadinessPill;
+    pill.classList.remove('is-ready', 'is-pending');
+    if (state.isClosed) {
+      pill.textContent = 'CLOSED & LOCKED';
+      pill.classList.add('is-ready');
+      dom.summaryReadiness.innerHTML = `Sector closed ${escapeHtml(formatClosedTimestamp(state.closedAt))}. Export PDF or Print below.`;
+      dom.validationBanner.hidden = true;
+      dom.tabSummaryDot.hidden = false;
+      dom.tabSummaryDot.classList.remove('is-pending');
+      return;
+    }
+    const { errors } = validateForClose({ highlight: false });
+    if (errors.length === 0) {
+      dom.validationBanner.hidden = true; // clear stale Close Flight errors once resolved
+      pill.textContent = 'READY TO CLOSE';
+      pill.classList.add('is-ready');
+      dom.summaryReadiness.textContent = 'All required items complete. Review the figures above, then Close Flight.';
+      dom.tabSummaryDot.hidden = false;
+      dom.tabSummaryDot.classList.remove('is-pending');
+    } else {
+      pill.textContent = `${errors.length} OUTSTANDING`;
+      pill.classList.add('is-pending');
+      const items = errors
+        .map((e) => {
+          const jump = e.el && e.el.id
+            ? `<button type="button" class="summary-jump" data-jump-id="${escapeHtml(e.el.id)}">Go to ${escapeHtml(tabLabelFor(e.el))}</button>`
+            : '';
+          return `<li>${escapeHtml(e.message)}${jump}</li>`;
+        })
+        .join('');
+      dom.summaryReadiness.innerHTML = `<strong>Required before Close Flight:</strong><ul>${items}</ul>`;
+      dom.tabSummaryDot.hidden = true;
+    }
+  }
+
+  /* ========================================================================
      Persistence (localStorage)
      ======================================================================== */
   function saveActiveFlight() {
@@ -586,6 +898,7 @@
     dom.fltStd.value = state.std || '';
     dom.fltSta.value = state.sta || '';
     dom.fltPlannedFlightTime.value = state.plannedFlightTime || '';
+    dom.fltPlannedBlockTime.value = state.plannedBlockTime || '';
 
     dom.oooiOut.value = state.out || '';
     dom.oooiOff.value = state.off || '';
@@ -648,6 +961,7 @@
     setSingleBadge(document.getElementById('badge-std'), document.getElementById('group-std'), fs.std);
     setSingleBadge(document.getElementById('badge-sta'), document.getElementById('group-sta'), fs.sta);
     setSingleBadge(document.getElementById('badge-plannedFlightTime'), document.getElementById('group-plannedFlightTime'), fs.plannedFlightTime);
+    setSingleBadge(document.getElementById('badge-plannedBlockTime'), document.getElementById('group-plannedBlockTime'), fs.plannedBlockTime);
     setSingleBadge(document.getElementById('badge-plannedBlockFuel'), document.getElementById('group-plannedBlockFuel'), fs.plannedBlockFuel);
     setSingleBadge(document.getElementById('badge-plannedTripFuel'), document.getElementById('group-plannedTripFuel'), fs.plannedTripFuel);
 
@@ -674,6 +988,7 @@
       dom.fltStd,
       dom.fltSta,
       dom.fltPlannedFlightTime,
+      dom.fltPlannedBlockTime,
       dom.oooiOut,
       dom.oooiOff,
       dom.oooiOn,
@@ -724,7 +1039,10 @@
     // 1. Block & Flight Time Readouts
     dom.calcBlockTime.textContent = formatMinutesHHMM(m.blockMins);
     dom.badgeBlockRollover.hidden = !m.blockRollover;
-    if (m.blockMins !== null) {
+    const plannedBlk = resolvePlannedBlock(state);
+    if (m.blockMins !== null && plannedBlk) {
+      dom.calcBlockSub.textContent = `${plannedBlk.est ? 'Est' : 'OFP'} ${formatMinutesHHMM(plannedBlk.mins)} \u2022 ${signedMins(m.blockMins - plannedBlk.mins)} vs plan`;
+    } else if (m.blockMins !== null) {
       const decHrs = (m.blockMins / 60).toFixed(2);
       dom.calcBlockSub.textContent = `${m.blockMins} mins (${decHrs} hrs)`;
     } else {
@@ -815,8 +1133,14 @@
 
     dom.calcTaxiFuel.textContent =
       m.taxiFuel !== null ? `${formatNumber(m.taxiFuel)} ${unitUpper}` : '--';
-    dom.calcTaxiSub.textContent =
-      m.taxiFuel !== null && m.taxiFuel >= 0 ? 'Ground taxi burn' : 'Off-Chocks minus Takeoff';
+    const stdTaxiFuel = stdTaxiFuelIn(state.fuelUnit);
+    if (m.taxiFuel !== null && m.taxiFuel >= 0 && stdTaxiFuel !== null) {
+      const d = m.taxiFuel - stdTaxiFuel;
+      dom.calcTaxiSub.textContent = `Std ${formatNumber(stdTaxiFuel)} ${unitUpper} \u2022 ${d > 0 ? '+' : ''}${formatNumber(d)} vs std`;
+    } else {
+      dom.calcTaxiSub.textContent =
+        m.taxiFuel !== null && m.taxiFuel >= 0 ? 'Ground taxi burn' : 'Off-Chocks minus Takeoff';
+    }
 
     dom.calcTripBurn.textContent =
       m.tripBurn !== null ? `${formatNumber(m.tripBurn)} ${unitUpper}` : '--';
@@ -842,6 +1166,15 @@
     dom.btnApplyPlannedBlock.hidden =
       state.isClosed || !state.plannedBlockFuel || state.fuelOffChocks === state.plannedBlockFuel;
 
+    // Estimated Takeoff Fuel (Block - Std Taxi), offered only while Takeoff Fuel is empty
+    const estTo = estimatedTakeoffFuel();
+    dom.btnApplyEstTakeoff.hidden = state.isClosed || state.fuelTakeoff !== '' || estTo === null;
+    if (estTo !== null) {
+      dom.btnApplyEstTakeoff.textContent = `Block \u2212 Std Taxi = ${formatNumber(estTo)}`;
+    }
+
+    renderPACard();
+    renderSummary(m);
     renderPrintSheet(m);
   }
 
@@ -855,16 +1188,20 @@
     dom.validationList.innerHTML = '';
   }
 
-  function flagInvalid(inputEl, groupId, errors, message) {
+  function flagInvalidField(inputEl, groupId, errors, message) {
     if (inputEl) inputEl.classList.add('is-invalid');
     const grp = groupId ? document.getElementById(groupId) : null;
     if (grp) grp.classList.add('has-error');
     errors.push({ el: inputEl, message });
   }
 
-  function validateForClose() {
-    clearValidationHighlights();
+  function validateForClose({ highlight = true } = {}) {
+    if (highlight) clearValidationHighlights();
     const errors = [];
+    const flagInvalid = (inputEl, groupId, errs, message) => {
+      if (highlight) flagInvalidField(inputEl, groupId, errs, message);
+      else errs.push({ el: inputEl, message });
+    };
 
     if (!/^\d{4}-\d{2}-\d{2}$/.test(state.date)) {
       flagInvalid(dom.fltDate, 'group-date', errors, 'Enter a valid UTC Flight Date.');
@@ -973,9 +1310,10 @@
 
     if (errors.length > 0) {
       dom.validationBanner.hidden = false;
-      dom.validationList.innerHTML = errors.map((e) => `<li>${escapeHtml(e.message)}</li>`).join('');
-      dom.validationBanner.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      if (errors[0].el) errors[0].el.focus({ preventScroll: true });
+      dom.validationList.innerHTML = errors
+        .map((e) => `<li><strong>[${escapeHtml(tabLabelFor(e.el))}]</strong> ${escapeHtml(e.message)}</li>`)
+        .join('');
+      jumpToField(errors[0].el);
       return;
     }
 
@@ -1043,6 +1381,7 @@
     state = createBlankFlightState();
     saveActiveFlight();
     syncInputsFromState();
+    switchTab('ofp');
     showToast('New sector initialized.');
   }
 
@@ -1188,6 +1527,7 @@
     std: 'STD',
     sta: 'STA',
     plannedFlightTime: 'Flight Time (OFP)',
+    plannedBlockTime: 'Block Time (OFP)',
     plannedBlockFuel: 'Planned Block Fuel',
     plannedTripFuel: 'Planned Trip Fuel'
   };
@@ -1225,6 +1565,7 @@
     applyField('std', ext.std);
     applyField('sta', ext.sta);
     applyField('plannedFlightTime', ext.plannedFlightTime);
+    applyField('plannedBlockTime', ext.plannedBlockTime);
     applyField('plannedBlockFuel', ext.plannedBlockFuel);
     applyField('plannedTripFuel', ext.plannedTripFuel);
 
@@ -1250,7 +1591,12 @@
       dom.ofpFeedback.innerHTML = `<strong>Auto-filled (${filledNames.length}):</strong> ${escapeHtml(filledNames.join(', '))}.<br><strong>Manual entry needed:</strong> ${escapeHtml(missingNames.join(', '))}.`;
     } else {
       dom.ofpFeedback.className = 'ofp-parse-feedback is-partial';
-      dom.ofpFeedback.innerHTML = `No standard OFP patterns matched. Please enter Flight Identification fields manually below.`;
+      dom.ofpFeedback.innerHTML = `No standard OFP patterns matched. Please enter Flight Identification fields manually in the Flight tab.`;
+    }
+
+    if (filledNames.length > 0) {
+      switchTab('flight');
+      showToast(`OFP parsed: ${filledNames.length}/${filledNames.length + missingNames.length} fields \u2014 review Flight tab`);
     }
   }
 
@@ -1273,7 +1619,6 @@
       dom.ofpRawText.value = extractedText;
       state.ofpRawText = extractedText;
       runOFPParse();
-      showToast(`Parsed ${file.name}`);
     } catch (err) {
       dom.ofpFeedback.hidden = false;
       dom.ofpFeedback.className = 'ofp-parse-feedback is-partial';
@@ -1359,7 +1704,7 @@
             <th>On-Chocks (IN)</th><td><strong>${escapeHtml(rec.in || '--:--')} Z</strong></td>
           </tr>
           <tr>
-            <th>Total Block Time</th><td><strong>${formatMinutesHHMM(m.blockMins)}</strong> (${m.blockMins ?? '--'} mins)${m.blockRollover ? ' [+1d 00:00Z]' : ''}</td>
+            <th>Total Block Time</th><td><strong>${formatMinutesHHMM(m.blockMins)}</strong> (${m.blockMins ?? '--'} mins)${m.blockRollover ? ' [+1d 00:00Z]' : ''}${rec.plannedBlockTime ? ` &bull; OFP ${escapeHtml(rec.plannedBlockTime)}` : ''}</td>
             <th>Total Flight Time</th><td><strong>${formatMinutesHHMM(m.flightMins)}</strong> (${m.flightMins ?? '--'} mins)${m.flightRollover ? ' [+1d 00:00Z]' : ''}${rec.plannedFlightTime ? ` &bull; OFP ${escapeHtml(rec.plannedFlightTime)}` : ''}</td>
           </tr>
           <tr>
@@ -1567,7 +1912,7 @@
     drawDualRow('3. Landed (ON)', `${rec.on || '--:--'} UTC`, '4. On-Chocks (IN)', `${rec.in || '--:--'} UTC`, true);
     drawDualRow(
       'Block Time (IN - OUT)',
-      `${formatMinutesHHMM(m.blockMins)} (${m.blockMins ?? '--'}m)${m.blockRollover ? ' +1d' : ''}`,
+      `${formatMinutesHHMM(m.blockMins)} (${m.blockMins ?? '--'}m)${m.blockRollover ? ' +1d' : ''}${rec.plannedBlockTime ? ` / OFP ${rec.plannedBlockTime}` : ''}`,
       'Flight Time (ON - OFF)',
       `${formatMinutesHHMM(m.flightMins)} (${m.flightMins ?? '--'}m)${m.flightRollover ? ' +1d' : ''}${rec.plannedFlightTime ? ` / OFP ${rec.plannedFlightTime}` : ''}`,
       true
@@ -1772,6 +2117,7 @@
         syncInputsFromState();
         renderHistoryDrawer();
         closeHistoryDrawer();
+        switchTab('summary');
         showToast(`Loaded ${state.flightNumber} (${state.date}).`);
       } else if (action === 'pdf') {
         generateFlightLogPDF(targetRec);
@@ -1919,6 +2265,7 @@
     bindTimeInput(dom.fltStd, 'std', 'std');
     bindTimeInput(dom.fltSta, 'sta', 'sta');
     bindTimeInput(dom.fltPlannedFlightTime, 'plannedFlightTime', 'plannedFlightTime');
+    bindTimeInput(dom.fltPlannedBlockTime, 'plannedBlockTime', 'plannedBlockTime');
     bindTimeInput(dom.oooiOut, 'out', null);
     bindTimeInput(dom.oooiOff, 'off', null);
     bindTimeInput(dom.oooiOn, 'on', null);
@@ -2010,6 +2357,81 @@
       saveActiveFlight();
     });
 
+    dom.btnApplyEstTakeoff.addEventListener('click', () => {
+      const est = estimatedTakeoffFuel();
+      if (state.isClosed || est === null || state.fuelTakeoff !== '') return;
+      state.fuelTakeoff = String(est);
+      dom.fuelTakeoff.value = state.fuelTakeoff;
+      dom.fuelTakeoff.classList.remove('is-invalid');
+      recalculateAndRender();
+      saveActiveFlight();
+      showToast('Takeoff Fuel set to Block \u2212 Std Taxi estimate. Verify against actual.');
+    });
+
+    // Tabs
+    dom.tabList.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-tab]');
+      if (btn) switchTab(btn.getAttribute('data-tab'));
+    });
+    dom.tabList.addEventListener('keydown', (e) => {
+      const idx = TAB_ORDER.indexOf(activeTab);
+      let next = null;
+      if (e.key === 'ArrowRight') next = TAB_ORDER[(idx + 1) % TAB_ORDER.length];
+      else if (e.key === 'ArrowLeft') next = TAB_ORDER[(idx - 1 + TAB_ORDER.length) % TAB_ORDER.length];
+      else if (e.key === 'Home') next = TAB_ORDER[0];
+      else if (e.key === 'End') next = TAB_ORDER[TAB_ORDER.length - 1];
+      if (next) {
+        e.preventDefault();
+        switchTab(next, { focusTab: true });
+      }
+    });
+    dom.summaryReadiness.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-jump-id]');
+      if (btn) jumpToField(document.getElementById(btn.getAttribute('data-jump-id')));
+    });
+
+    // Settings
+    const bindMinutesSetting = (inputEl, key) => {
+      inputEl.addEventListener('input', () => {
+        const raw = inputEl.value.trim();
+        const n = Number(raw);
+        settings[key] = raw === '' || !Number.isFinite(n) || n < 0 ? '' : Math.round(n);
+        saveSettings();
+        recalculateAndRender();
+      });
+    };
+    bindMinutesSetting(dom.setTaxiOut, 'taxiOutMins');
+    bindMinutesSetting(dom.setTaxiIn, 'taxiInMins');
+    dom.setTaxiFuel.addEventListener('input', () => {
+      const raw = dom.setTaxiFuel.value.trim();
+      const n = Number(raw);
+      settings.taxiFuel = raw === '' || !Number.isFinite(n) || n < 0 ? '' : Math.round(n);
+      saveSettings();
+      recalculateAndRender();
+    });
+    [dom.setTaxiFuelKg, dom.setTaxiFuelLbs].forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const unit = btn.getAttribute('data-unit') === 'lbs' ? 'lbs' : 'kg';
+        if (unit === settings.taxiFuelUnit) return;
+        // Convert the stored quantity so the physical amount is unchanged
+        const v = parseFuelValue(settings.taxiFuel);
+        if (v !== null) {
+          settings.taxiFuel = unit === 'lbs' ? Math.round(v / KG_PER_LB) : Math.round(v * KG_PER_LB);
+        }
+        settings.taxiFuelUnit = unit;
+        saveSettings();
+        syncSettingsUI();
+        recalculateAndRender();
+      });
+    });
+    dom.btnResetSettings.addEventListener('click', () => {
+      settings = Object.assign({}, DEFAULT_SETTINGS);
+      saveSettings();
+      syncSettingsUI();
+      recalculateAndRender();
+      showToast('Settings reset to defaults.');
+    });
+
     dom.fltRemarks.addEventListener('input', () => {
       state.remarks = dom.fltRemarks.value;
       recalculateAndRender();
@@ -2034,9 +2456,15 @@
     cacheDom();
     initTheme();
     populateDelaySelects();
+    loadSettings();
+    syncSettingsUI();
     loadHistory();
     loadActiveFlight();
     syncInputsFromState();
+    restoreActiveTab();
+    syncHeaderOffset();
+    window.addEventListener('resize', syncHeaderOffset);
+    if (window.ResizeObserver) new ResizeObserver(syncHeaderOffset).observe(document.querySelector('.efb-header'));
     renderHistoryDrawer();
     bindEvents();
     updateClockAndNetwork();

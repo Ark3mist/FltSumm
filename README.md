@@ -6,6 +6,8 @@
 
 ## Key Capabilities
 
+- **Five-Tab EFB Workflow:** `1 OFP` (parse) → `2 Flight` (parsed details + pink **Flight Time PA card** with block time and est. landing) → `3 OOOI & Fuel` → `4 Summary` (readiness check, Close Flight, Export) → `5 Settings` (standard taxi-out/in time and taxi fuel, saved on-device).
+
 - **Zero Backend / Privacy-First:** Runs entirely on-device in the browser. All active inputs and archived flight logs remain in `localStorage` on your EFB.
 - **Offline-First PWA (`manifest.json` + `sw.js`):** Precaches the core application shell and opportunistically caches `pdf.js` and `jsPDF` so the app runs seamlessly in flight Deck Airplane Mode.
 - **Instant Keystroke Persistence:** Every keystroke, unit toggle, and delay selection auto-saves to `localStorage` so accidental page refreshes never lose cockpit data.
@@ -30,7 +32,7 @@
 FltSumm/
 ├── index.html      # Semantic EFB UI layout & @media print fallback sheet
 ├── styles.css      # High-contrast Cockpit Dark Mode (default) + Day Mode CSS
-├── app.js          # Core state, auto-save, OOOI/delay/fuel validation, History & PDF export
+├── app.js          # Core state, tabs, settings, auto-save, OOOI/delay/fuel validation, History & PDF export
 ├── parser.js       # Isolated OFP regex rules (LIDO, Jeppesen, Sabre, ICAO FPL) + PDF reader
 ├── manifest.json   # Web App Manifest for iPad/EFB Home Screen installation
 ├── sw.js           # Offline-first Service Worker cache

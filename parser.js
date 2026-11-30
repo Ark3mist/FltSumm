@@ -123,6 +123,14 @@
       /\b(?:FLT\s*TIME|FLIGHT\s*TIME|AIR\s*TIME|ETE)\s*[:./-]?\s*(\d{1,2}):?(\d{2})\b/i
     ],
 
+    // 6c. Planned Block Time (chocks-to-chocks duration) from OFP header
+    plannedBlockTime: [
+      // Column header pair "BLK TIME   FLT TIME" with values on the next line -> take the BLK value
+      /BLK\s*TIME\s+FLT\s*TIME\s+(\d{1,2}):(\d{2})\b/i,
+      // Labeled (e.g., "BLK TIME 3:47 HRS", "BLOCK TIME: 03:47")
+      /\b(?:BLK|BLOCK)\s*TIME\s*[:./-]?\s*(\d{1,2}):?(\d{2})\b/i
+    ],
+
     // 7. Fuel Unit Detection (KG vs LBS)
     fuelUnit: [
       { regex: /\b(?:WEIGHTS?\s+IN\s+(?:LBS?|POUNDS)|FUEL\s+IN\s+(?:LBS?|POUNDS)|UNITS?\s*[:=-]?\s*LBS?)\b/i, unit: 'lbs' },
@@ -263,6 +271,7 @@
       std: null,
       sta: null,
       plannedFlightTime: null,
+      plannedBlockTime: null,
       plannedBlockFuel: null,
       plannedTripFuel: null,
       fuelUnit: null
@@ -272,7 +281,7 @@
       return {
         extracted,
         autoFilledFields: [],
-        missingFields: ['date', 'flightNumber', 'depIcao', 'arrIcao', 'registration', 'std', 'sta', 'plannedFlightTime', 'plannedBlockFuel', 'plannedTripFuel']
+        missingFields: ['date', 'flightNumber', 'depIcao', 'arrIcao', 'registration', 'std', 'sta', 'plannedFlightTime', 'plannedBlockTime', 'plannedBlockFuel', 'plannedTripFuel']
       };
     }
 
@@ -396,6 +405,15 @@
         break;
       }
     }
+    // 6c. Planned Block Time (duration HH:MM)
+    for (const pattern of OFP_PATTERNS.plannedBlockTime) {
+      const m = text.match(pattern);
+      if (m && Number(m[1]) < 24 && Number(m[2]) < 60) {
+        extracted.plannedBlockTime = `${String(m[1]).padStart(2, '0')}:${m[2]}`;
+        break;
+      }
+    }
+
     // Fallback: ICAO FPL total EET (e.g., "-KJFK0722")
     if (!extracted.plannedFlightTime && fplMatch && fplMatch[4]) {
       const eetH = Number(fplMatch[4].slice(0, 2));
@@ -455,6 +473,7 @@
       'std',
       'sta',
       'plannedFlightTime',
+      'plannedBlockTime',
       'plannedBlockFuel',
       'plannedTripFuel'
     ];
