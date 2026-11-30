@@ -1,0 +1,20 @@
+{
+  "name": "FltSumm — EFB Post-Flight OOOI & Fuel Log",
+  "short_name": "FltSumm",
+  "description": "Offline-first EFB utility for airline pilots to parse OFPs, record & validate UTC OOOI times, IATA delays, and fuel burn, and export post-flight PDF logs.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0d131c",
+  "theme_color": "#0d131c",
+  "categories": ["utilities", "productivity", "navigation"],
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

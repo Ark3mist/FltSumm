@@ -1,0 +1,440 @@
+/**
+ * FltSumm — Operational Flight Plan (OFP) Parser
+ * Isolated module supporting LIDO, Jeppesen, Sabre, and ICAO ATS Flight Plan formats.
+ *
+ * Easily customize regex rules in `OFP_PATTERNS` below to match airline-specific OFP layouts.
+ */
+(function (global) {
+  'use strict';
+
+  const MONTHS = {
+    JAN: '01', FEB: '02', MAR: '03', APR: '04', MAY: '05', JUN: '06',
+    JUL: '07', AUG: '08', SEP: '09', OCT: '10', NOV: '11', DEC: '12'
+  };
+
+  /**
+   * Non-airport 4-letter aviation keywords to ignore when scanning bare ICAO route pairs.
+   */
+  const ICAO_STOPWORDS = new Set([
+    'DATE', 'TIME', 'FUEL', 'TRIP', 'RAMP', 'TAXI', 'BURN', 'CONT', 'ALTN',
+    'FINL', 'RESV', 'XTRA', 'TANK', 'PLAN', 'FROM', 'DEST', 'ORIG', 'ROUT',
+    'FLGT', 'TYPE', 'REGN', 'TAIL', 'COST', 'INDX', 'WIND', 'TEMP', 'ISA0',
+    'MACH', 'CI00', 'ZERO', 'MASS', 'LOAD', 'PAXX', 'CREW', 'CAPT', 'PAGE',
+    'LIDO', 'JEPP', 'SABR', 'ACFT', 'ETOP', 'RVSM', 'PBN1', 'NAV1', 'CODE',
+    'HOLD', 'MINS', 'MAXS', 'UNIT', 'KGS0', 'LBS0', 'AUTO', 'NONE', 'NULL'
+  ]);
+
+  /**
+   * Customizable Regex Dictionary for Airline OFP Formats
+   */
+  const OFP_PATTERNS = {
+    // 1. Flight Number (e.g., BAW117, LH 400, FLT NO: UAL901, (FPL-AFR006-IS)
+    flightNumber: [
+      /\(FPL-([A-Z0-9]{2,3}\d{1,4}[A-Z]?)-[ISVG]/i,
+      /(?:FLT\s*(?:NO|NBR|#)?|FLIGHT(?:\s*NO)?|CALLSIGN|CS)\s*[:./-]?\s*([A-Z]{2,3}\s?\d{1,4}[A-Z]?)\b/i,
+      /\b([A-Z]{3}\d{1,4}[A-Z]?)\s*\/\s*\d{2}[A-Z]{3}\d{2,4}\b/i,
+      /\bOFP\s+\d+\s+([A-Z]{2,3}\s?\d{1,4}[A-Z]?)\b/i
+    ],
+
+    // 2. UTC Date (e.g., 2026-11-30, 30NOV26, 30 NOV 2026, DOF/261130)
+    date: [
+      // ICAO Item 18 DOF/YYMMDD
+      {
+        regex: /\bDOF\/(\d{2})(\d{2})(\d{2})\b/i,
+        parse: (m) => `20${m[1]}-${m[2]}-${m[3]}`
+      },
+      // Labeled ISO YYYY-MM-DD
+      {
+        regex: /(?:DATE|DOF|FLT\s*DATE|UTC\s*DATE)\s*[:./-]?\s*(20\d{2})[-/.](\d{2})[-/.](\d{2})\b/i,
+        parse: (m) => `${m[1]}-${m[2]}-${m[3]}`
+      },
+      // Aviation DDMMMYYYY or DDMMMYY (e.g., 30NOV2026, 30-NOV-26, 30 NOV 26)
+      {
+        regex: /(?:DATE|DOF|STD|OFP|\/|\b)\s*(\d{1,2})[-\s]?(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[-\s]?(20\d{2}|\d{2})\b/i,
+        parse: (m) => {
+          const day = String(m[1]).padStart(2, '0');
+          const mon = MONTHS[m[2].toUpperCase()];
+          const yr = m[3].length === 2 ? `20${m[3]}` : m[3];
+          return mon ? `${yr}-${mon}-${day}` : null;
+        }
+      },
+      // Bare ISO YYYY-MM-DD
+      {
+        regex: /\b(20\d{2})-(\d{2})-(\d{2})\b/,
+        parse: (m) => `${m[1]}-${m[2]}-${m[3]}`
+      }
+    ],
+
+    // 3. Departure & Arrival ICAO Pair or Individual Labels
+    routePair: [
+      // Explicit FROM / TO or DEP / DEST
+      /(?:DEP(?:ARTURE)?|ORIG(?:IN)?|FROM)\s*[:./-]?\s*([A-Z]{4})\b[\s\S]{0,80}?(?:ARR(?:IVAL)?|DEST(?:INATION)?|TO)\s*[:./-]?\s*([A-Z]{4})\b/i,
+      // Route pair with separator: EGLL/KJFK, EGLL - KJFK, EGLL TO KJFK (optionally with IATA like EGLL/LHR - KJFK/JFK)
+      /\b([A-Z]{4})(?:\/[A-Z]{3})?\s*(?:-|\/|TO|->|>)\s*([A-Z]{4})(?:\/[A-Z]{3})?\b/
+    ],
+
+    // ICAO ATS Flight Plan strip: -(DEP)(EOBT) ... -(ARR)(EET)
+    fplStrip: /\(FPL-[A-Z0-9]+-[A-Z]+[\s\S]{0,160}?-\s*([A-Z]{4})(\d{4})\b[\s\S]{0,600}?-\s*([A-Z]{4})(\d{4})\b/i,
+
+    // 4. Aircraft Registration (e.g., G-STBC, N789UA, D-AIMA, VH-OQA, REG/GSTBC)
+    registration: [
+      /(?:A\/C\s*REG|ACFT\s*REG|REG(?:ISTRATION)?|TAIL(?:\s*NO)?|FIN\/REG)\s*[:./-]?\s*(?:\d+\s*\/\s*)?([A-Z0-9]{1,3}-[A-Z0-9]{2,5}|N[1-9]\d{0,4}[A-Z]{0,2}|JA\d{2,4}[A-Z0-9]{0,2}|HL\d{4})\b/i,
+      /\bREG\/([A-Z0-9-]{4,8})\b/i,
+      /\b([A-Z]{1,2}-[A-Z]{3,5}|N[1-9]\d{2,4}[A-Z]{1,2})\b/
+    ],
+
+    // 5. Scheduled Off-Chocks (STD / SCHED OUT / EOBT)
+    std: [
+      /(?:STD|SCHED(?:ULED)?\s*(?:OUT|DEP|OFF[\s-]*CHOCKS|OFF[\s-]*BLOCK)|EOBT|OUT\s*\(SCHED\)|ETD)\s*[:./-]?\s*([01]\d|2[0-3]):?([0-5]\d)\s*(?:Z|UTC)?\b/i,
+      /\b([A-Z]{4})\s+STD\s*[:./-]?\s*([01]\d|2[0-3]):?([0-5]\d)\s*(?:Z|UTC)?\b/i
+    ],
+
+    // 6. Scheduled On-Chocks (STA / SCHED IN / ETA)
+    sta: [
+      /(?:STA|SCHED(?:ULED)?\s*(?:IN|ARR|ON[\s-]*CHOCKS|ON[\s-]*BLOCK)|IN\s*\(SCHED\)|ETA)\s*[:./-]?\s*([01]\d|2[0-3]):?([0-5]\d)\s*(?:Z|UTC)?\b/i,
+      /\b([A-Z]{4})\s+STA\s*[:./-]?\s*([01]\d|2[0-3]):?([0-5]\d)\s*(?:Z|UTC)?\b/i
+    ],
+
+    // 7. Fuel Unit Detection (KG vs LBS)
+    fuelUnit: [
+      { regex: /\b(?:WEIGHTS?\s+IN\s+(?:LBS?|POUNDS)|FUEL\s+IN\s+(?:LBS?|POUNDS)|UNITS?\s*[:=-]?\s*LBS?)\b/i, unit: 'lbs' },
+      { regex: /\b(?:WEIGHTS?\s+IN\s+(?:KGS?|KILOS?|KILOGRAMS?)|FUEL\s+IN\s+(?:KGS?|KILOS?)|UNITS?\s*[:=-]?\s*KGS?)\b/i, unit: 'kg' },
+      { regex: /(?:BLOCK|RAMP|TRIP)\s*(?:FUEL)?[\s:./-]*\d[\d,]*\s*(LBS?|LB)\b/i, unit: 'lbs' },
+      { regex: /(?:BLOCK|RAMP|TRIP)\s*(?:FUEL)?[\s:./-]*\d[\d,]*\s*(KGS?|KG)\b/i, unit: 'kg' }
+    ],
+
+    // 8. Planned Block / Ramp / Gate Fuel (supports both FUEL-TIME and TIME-FUEL column orders)
+    plannedBlockFuel: [
+      /(?:PLN\s*BLK|PLANNED\s*BLOCK|MIN\s*BLOCK|BLOCK\s*FUEL|RAMP\s*FUEL|GATE\s*FUEL|TOTAL\s*BLOCK)\s*(?:FUEL)?\s*[:./-]?\s*(?:[A-Z]{4}\s+)?(?:\d{2}:\d{2}\s+)?(\d{1,3}(?:,\d{3})+|\d{3,6})(?:[^\S\n]+(\d{1,3}(?:,\d{3})+|\d{3,6}))?\b/i,
+      /^\s*(?:BLOCK|RAMP|GATE)\s+(?:[A-Z]{4}\s+)?(?:\d{2}:\d{2}\s+)?(\d{1,3}(?:,\d{3})+|\d{3,6})(?:[^\S\n]+(\d{1,3}(?:,\d{3})+|\d{3,6}))?\b/im
+    ],
+
+    // 9. Planned Trip / Enroute Burn Fuel (supports both FUEL-TIME and TIME-FUEL column orders)
+    plannedTripFuel: [
+      /(?:PLN\s*TRIP|PLANNED\s*TRIP|TRIP\s*FUEL|ENROUTE\s*BURN|FLT\s*BURN|BURN\s*\/\s*TRIP|DEST\s*BURN)\s*(?:FUEL)?\s*[:./-]?\s*(?:[A-Z]{4}\s+)?(?:\d{2}:\d{2}\s+)?(\d{1,3}(?:,\d{3})+|\d{3,6})(?:[^\S\n]+(\d{1,3}(?:,\d{3})+|\d{3,6}))?\b/i,
+      /^\s*(?:TRIP|BURN)\s+(?:[A-Z]{4}\s+)?(?:\d{2}:\d{2}\s+)?(\d{1,3}(?:,\d{3})+|\d{3,6})(?:[^\S\n]+(\d{1,3}(?:,\d{3})+|\d{3,6}))?\b/im
+    ]
+  };
+
+  /**
+   * Built-in sample OFPs (LIDO, Jeppesen, Sabre) for testing & demonstration.
+   */
+  const SAMPLE_OFPS = {
+    lido: [
+      'LIDO/FMS OPERATIONAL FLIGHT PLAN',
+      '--------------------------------------------------------------------',
+      'FLT NO: BAW117        DATE: 30NOV2026       A/C REG: G-STBC (B77W)',
+      'DEP: EGLL             ARR:  KJFK            COST INDEX: 80',
+      'STD: 14:20Z           STA:  22:05Z          DIST: 3042 NM',
+      '--------------------------------------------------------------------',
+      'WEIGHTS IN KGS',
+      'FUELCALC              TIME     FUEL',
+      'TRIP                  0722     52400',
+      'CONT 5%               0022      2620',
+      'ALTN KEWR             0028      3100',
+      'FINRES                0030      2980',
+      'EXTRA                 0015      1600',
+      'TAXI                            1500',
+      '------------------------------------',
+      'BLOCK FUEL                     64200',
+      '',
+      'ATS FLIGHT PLAN:',
+      '(FPL-BAW117-IS-B77W/H-SDE1E2E3FGHIJ2J3J4J5M1RWXY/LB1D1',
+      '-EGLL1420-N0486F340 CPT UL9 KENET UN14 BAKUR DCT 54N020W',
+      '-KJFK0722 KEWR',
+      '-PBN/A1B1C1D1L1O1S2 DOF/261130 REG/GSTBC SEL/FJKM)'
+    ].join('\n'),
+
+    jeppesen: [
+      'JEPPESEN JETPLAN OPERATIONAL FLIGHT PLAN',
+      'COMPUTED 1110Z FOR FLT: UAL901   30-NOV-2026',
+      'ORIGIN: KSFO   DESTINATION: EGLL   TAIL: N27958   EQP: B789',
+      'SCHED OUT: 1935Z   SCHED IN: 0555Z   ETE: 10:02',
+      'ALL WEIGHTS IN LBS',
+      '-------------------------------------------------------------',
+      'PLN TRIP FUEL       118,400 LBS    10:02',
+      'RESERVE / CONT        6,200 LBS    00:32',
+      'ALTN (EGKK)           7,800 LBS    00:38',
+      'HOLD / FINRES         5,600 LBS    00:30',
+      'TAXI FUEL             2,500 LBS',
+      'RAMP FUEL           140,500 LBS',
+      '-------------------------------------------------------------',
+      '(FPL-UAL901-IS-B789/H-KSFO1935-N0492F350-EGLL1002 EGKK-DOF/261130 REG/N27958)'
+    ].join('\n'),
+
+    sabre: [
+      'SABRE FLIGHT PLAN MANAGER - DISPATCH RELEASE',
+      'DAL412 / 30NOV26   KJFK - EHAM   REG: N832MH   A330-300',
+      'ETD 2250 UTC   ETA 0615 UTC   UNITS: KG',
+      '--------------------------------------------------------',
+      'ENROUTE BURN    38200 KG   07:02',
+      'CONTINGENCY      1910 KG   00:21',
+      'ALTERNATE EBRU   2450 KG   00:29',
+      'FINAL RESERVE    2340 KG   00:30',
+      'TAXI              900 KG',
+      'GATE FUEL       45800 KG',
+      '--------------------------------------------------------',
+      '(FPL-DAL412-IS-A333/H-KJFK2250-N0474F370-EHAM0702 EBRU-DOF/261130 REG/N832MH)'
+    ].join('\n')
+  };
+
+  function isValidDateISO(iso) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return false;
+    const [y, m, d] = iso.split('-').map(Number);
+    if (m < 1 || m > 12 || d < 1 || d > 31) return false;
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+  }
+
+  function isLikelyIcao(code) {
+    if (!code || !/^[A-Z]{4}$/.test(code)) return false;
+    return !ICAO_STOPWORDS.has(code);
+  }
+
+  function addMinutesHHMM(hhmm, deltaMinutes) {
+    const [h, m] = hhmm.split(':').map(Number);
+    const total = ((h * 60 + m + deltaMinutes) % 1440 + 1440) % 1440;
+    const nh = String(Math.floor(total / 60)).padStart(2, '0');
+    const nm = String(total % 60).padStart(2, '0');
+    return `${nh}:${nm}`;
+  }
+
+  /**
+   * Parse raw OFP text and return structured fields plus extraction metadata.
+   * @param {string} rawText
+   * @returns {object}
+   */
+  function parseOFPText(rawText) {
+    const text = String(rawText || '').replace(/\r\n/g, '\n');
+    const extracted = {
+      date: null,
+      flightNumber: null,
+      depIcao: null,
+      arrIcao: null,
+      registration: null,
+      std: null,
+      sta: null,
+      plannedBlockFuel: null,
+      plannedTripFuel: null,
+      fuelUnit: null
+    };
+
+    if (!text.trim()) {
+      return {
+        extracted,
+        autoFilledFields: [],
+        missingFields: ['date', 'flightNumber', 'depIcao', 'arrIcao', 'registration', 'std', 'sta', 'plannedBlockFuel', 'plannedTripFuel']
+      };
+    }
+
+    // 1. Flight Number
+    for (const pattern of OFP_PATTERNS.flightNumber) {
+      const m = text.match(pattern);
+      if (m && m[1]) {
+        extracted.flightNumber = m[1].replace(/\s+/g, '').toUpperCase();
+        break;
+      }
+    }
+
+    // 2. Date (UTC)
+    for (const rule of OFP_PATTERNS.date) {
+      const m = text.match(rule.regex);
+      if (m) {
+        const candidate = rule.parse(m);
+        if (candidate && isValidDateISO(candidate)) {
+          extracted.date = candidate;
+          break;
+        }
+      }
+    }
+
+    // 3. Route (DEP / ARR) - check ICAO ATS FPL strip and explicit route patterns
+    const fplMatch = text.match(OFP_PATTERNS.fplStrip);
+    for (const pattern of OFP_PATTERNS.routePair) {
+      const m = text.match(pattern);
+      if (m && m[1] && m[2]) {
+        const dep = m[1].toUpperCase();
+        const arr = m[2].toUpperCase();
+        if (isLikelyIcao(dep) && isLikelyIcao(arr) && dep !== arr) {
+          extracted.depIcao = dep;
+          extracted.arrIcao = arr;
+          break;
+        }
+      }
+    }
+    if ((!extracted.depIcao || !extracted.arrIcao) && fplMatch) {
+      const dep = fplMatch[1].toUpperCase();
+      const arr = fplMatch[3].toUpperCase();
+      if (isLikelyIcao(dep) && isLikelyIcao(arr)) {
+        extracted.depIcao = extracted.depIcao || dep;
+        extracted.arrIcao = extracted.arrIcao || arr;
+      }
+    }
+
+    // 4. Aircraft Registration
+    for (const pattern of OFP_PATTERNS.registration) {
+      const m = text.match(pattern);
+      if (m && m[1]) {
+        const reg = m[1].toUpperCase();
+        // Avoid accidentally matching flight numbers or airport pairs
+        if (reg !== extracted.flightNumber && reg !== `${extracted.depIcao}-${extracted.arrIcao}`) {
+          extracted.registration = reg;
+          break;
+        }
+      }
+    }
+
+    // 5. STD (Scheduled Off-Chocks)
+    for (const pattern of OFP_PATTERNS.std) {
+      const m = text.match(pattern);
+      if (m) {
+        const hh = m.length === 4 ? m[2] : m[1];
+        const mm = m.length === 4 ? m[3] : m[2];
+        extracted.std = `${hh}:${mm}`;
+        break;
+      }
+    }
+    if (!extracted.std && fplMatch && fplMatch[2]) {
+      const hh = fplMatch[2].slice(0, 2);
+      const mm = fplMatch[2].slice(2, 4);
+      if (Number(hh) < 24 && Number(mm) < 60) {
+        extracted.std = `${hh}:${mm}`;
+      }
+    }
+
+    // 6. STA (Scheduled On-Chocks)
+    for (const pattern of OFP_PATTERNS.sta) {
+      const m = text.match(pattern);
+      if (m) {
+        const hh = m.length === 4 ? m[2] : m[1];
+        const mm = m.length === 4 ? m[3] : m[2];
+        extracted.sta = `${hh}:${mm}`;
+        break;
+      }
+    }
+    // Fallback: if FPL strip gives EOBT + EET and STA wasn't explicitly printed, estimate STA = STD + EET + 15m taxi
+    if (!extracted.sta && extracted.std && fplMatch && fplMatch[4]) {
+      const eetH = Number(fplMatch[4].slice(0, 2));
+      const eetM = Number(fplMatch[4].slice(2, 4));
+      if (eetH < 24 && eetM < 60) {
+        extracted.sta = addMinutesHHMM(extracted.std, eetH * 60 + eetM + 15);
+      }
+    }
+
+    // 7. Fuel Unit
+    for (const rule of OFP_PATTERNS.fuelUnit) {
+      if (rule.regex.test(text)) {
+        extracted.fuelUnit = rule.unit;
+        break;
+      }
+    }
+
+    const pickFuelFromMatch = (m) => {
+      if (!m || !m[1]) return null;
+      const n1 = parseInt(m[1].replace(/,/g, ''), 10);
+      const n2 = m[2] ? parseInt(m[2].replace(/,/g, ''), 10) : 0;
+      const best = Math.max(Number.isFinite(n1) ? n1 : 0, Number.isFinite(n2) ? n2 : 0);
+      return best > 0 ? String(best) : null;
+    };
+
+    // 8. Planned Block Fuel
+    for (const pattern of OFP_PATTERNS.plannedBlockFuel) {
+      const val = pickFuelFromMatch(text.match(pattern));
+      if (val) {
+        extracted.plannedBlockFuel = val;
+        break;
+      }
+    }
+
+    // 9. Planned Trip Fuel
+    for (const pattern of OFP_PATTERNS.plannedTripFuel) {
+      const val = pickFuelFromMatch(text.match(pattern));
+      if (val) {
+        extracted.plannedTripFuel = val;
+        break;
+      }
+    }
+
+    const trackableKeys = [
+      'date',
+      'flightNumber',
+      'depIcao',
+      'arrIcao',
+      'registration',
+      'std',
+      'sta',
+      'plannedBlockFuel',
+      'plannedTripFuel'
+    ];
+
+    const autoFilledFields = trackableKeys.filter((k) => Boolean(extracted[k]));
+    const missingFields = trackableKeys.filter((k) => !extracted[k]);
+
+    return {
+      extracted,
+      autoFilledFields,
+      missingFields
+    };
+  }
+
+  /**
+   * Extract raw text from an uploaded PDF file using client-side pdf.js.
+   * Gracefully rejects with an actionable message if pdf.js is unavailable offline.
+   * @param {File} file
+   * @returns {Promise<string>}
+   */
+  async function extractTextFromPDF(file) {
+    const pdfjsLib = global.pdfjsLib;
+    if (!pdfjsLib) {
+      throw new Error(
+        'PDF parser library (pdf.js) is unavailable offline. Please paste raw OFP text or enter flight details manually.'
+      );
+    }
+
+    if (!pdfjsLib.GlobalWorkerOptions.workerSrc) {
+      pdfjsLib.GlobalWorkerOptions.workerSrc =
+        'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
+
+    const arrayBuffer = await file.arrayBuffer();
+    let pdfDoc;
+    try {
+      pdfDoc = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+    } catch (workerErr) {
+      // Fallback if Web Worker script could not be fetched while offline
+      pdfDoc = await pdfjsLib.getDocument({ data: arrayBuffer, disableWorker: true }).promise;
+    }
+
+    // Scan up to first 12 pages of the OFP (summary & ATS strip are always near the front)
+    const maxPages = Math.min(pdfDoc.numPages, 12);
+    const pageTexts = [];
+
+    for (let pageNum = 1; pageNum <= maxPages; pageNum++) {
+      const page = await pdfDoc.getPage(pageNum);
+      const content = await page.getTextContent();
+      let lastY = null;
+      let pageStr = '';
+
+      for (const item of content.items) {
+        const y = item.transform ? Math.round(item.transform[5]) : null;
+        if (lastY !== null && y !== null && Math.abs(y - lastY) > 4) {
+          pageStr += '\n';
+        } else if (pageStr && !pageStr.endsWith('\n') && !pageStr.endsWith(' ')) {
+          pageStr += ' ';
+        }
+        pageStr += item.str;
+        lastY = y;
+      }
+      pageTexts.push(pageStr);
+    }
+
+    return pageTexts.join('\n\n');
+  }
+
+  global.OFPParser = {
+    OFP_PATTERNS,
+    SAMPLE_OFPS,
+    parseOFPText,
+    extractTextFromPDF
+  };
+})(window);

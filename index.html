@@ -1,0 +1,779 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>FltSumm — EFB Post-Flight OOOI &amp; Fuel Log</title>
+  <meta name="description" content="Offline-capable EFB web application for airline pilots to parse OFPs, record and validate UTC OOOI times, IATA delays, and fuel burn, and export post-flight PDF logs.">
+  <meta name="theme-color" content="#0d131c" id="meta-theme-color">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="FltSumm">
+
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/svg+xml" href="./icon.svg">
+  <link rel="apple-touch-icon" href="./icon.svg">
+  <link rel="stylesheet" href="./styles.css">
+
+  <!-- Client-side PDF parsing (pdf.js) & PDF generation (jsPDF) via CDN with graceful offline fallbacks -->
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script defer src="./parser.js"></script>
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <!-- ====================================================================
+       EFB Top Navigation & Live UTC Bar
+       ==================================================================== -->
+  <header class="efb-header">
+    <div class="efb-header-inner">
+      <div class="brand-group">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-title">FltSumm</h1>
+          <div class="brand-subtitle">
+            <span>EFB Post-Flight Log</span>
+            <span class="net-indicator" id="net-status-badge" title="Application runs 100% locally offline">
+              <span class="net-dot"></span>
+              <span id="net-status-text">EFB Ready</span>
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div class="header-controls">
+        <div class="utc-clock-box" aria-label="Current UTC Time">
+          <span class="utc-clock-time mono" id="live-utc-time">--:--:-- Z</span>
+          <span class="utc-clock-date mono" id="live-utc-date">---- -- -- UTC</span>
+        </div>
+
+        <button type="button" class="btn" id="btn-new-flight" title="Start a new blank flight sector">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 5v14M5 12h14"/>
+          </svg>
+          <span>New Sector</span>
+        </button>
+
+        <button type="button" class="btn" id="btn-open-history" aria-controls="history-drawer" aria-expanded="false">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+            <path d="M3 3v5h5"/>
+            <path d="M12 7v5l4 2"/>
+          </svg>
+          <span>History</span>
+          <span class="badge-count mono" id="history-count-badge">0</span>
+        </button>
+
+        <button type="button" class="btn" id="btn-theme-toggle" aria-label="Toggle Light and Dark Cockpit Mode">
+          <svg id="theme-icon-sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+          </svg>
+          <span id="theme-toggle-label">Day Mode</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ====================================================================
+       Main EFB Workspace
+       ==================================================================== -->
+  <main class="efb-main">
+    <!-- Closed & Locked Flight Banner -->
+    <section class="status-strip" id="closed-status-strip" hidden aria-live="polite">
+      <div class="status-strip-info">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+          <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+        </svg>
+        <span id="closed-timestamp-display">Flight Closed &amp; Locked</span>
+      </div>
+      <button type="button" class="btn btn-sm btn-caution" id="btn-unlock-flight">
+        Unlock to Edit
+      </button>
+    </section>
+
+    <!-- Validation Summary Banner (shown if Close Flight is clicked with incomplete/invalid fields) -->
+    <section class="alert-banner" id="form-validation-banner" hidden role="alert">
+      <p class="alert-banner-title">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/>
+          <path d="M12 9v4M12 17h.01"/>
+        </svg>
+        <span>Unable to Close Flight — Action Required</span>
+      </p>
+      <ul class="alert-banner-list" id="form-validation-list"></ul>
+    </section>
+
+    <!-- ==================================================================
+         SECTION A: Operational Flight Plan (OFP) Parser
+         ================================================================== -->
+    <section class="panel" aria-labelledby="heading-ofp">
+      <details class="ofp-details" id="ofp-details">
+        <summary>
+          <div class="panel-heading-group">
+            <span class="section-tag mono">A</span>
+            <h2 class="panel-title" id="heading-ofp">Parse Operational Flight Plan (OFP)</h2>
+          </div>
+          <div class="ofp-summary-right">
+            <span id="ofp-summary-hint">Paste text or upload LIDO / Jeppesen / Sabre PDF</span>
+            <svg class="chevron-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m6 9 6 6 6-6"/>
+            </svg>
+          </div>
+        </summary>
+
+        <div class="panel-body">
+          <div class="ofp-grid">
+            <div>
+              <label for="ofp-raw-text" class="field-label" style="display:block; margin-bottom:0.4rem;">
+                Paste Raw OFP / Dispatch Briefing Text
+              </label>
+              <textarea
+                id="ofp-raw-text"
+                class="ofp-textarea mono"
+                placeholder="Paste LIDO, Jeppesen, Sabre, or ICAO ATS flight plan text here..."
+              ></textarea>
+            </div>
+
+            <div class="ofp-dropzone" id="ofp-dropzone">
+              <div class="ofp-dropzone-text">
+                <strong>Upload OFP PDF or Text File</strong>
+                Extracts flight ID, route, registration, STD/STA, and planned Block/Trip fuel entirely client-side on your device.
+              </div>
+              <div>
+                <input type="file" id="ofp-file-input" class="sr-only" accept=".pdf,.txt,application/pdf,text/plain">
+                <button type="button" class="btn" id="btn-upload-ofp" style="width:100%;">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                    <polyline points="17 8 12 3 7 8"/>
+                    <line x1="12" y1="3" x2="12" y2="15"/>
+                  </svg>
+                  <span id="upload-ofp-label">Select OFP PDF / TXT</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="ofp-toolbar">
+            <div class="ofp-samples">
+              <span class="ofp-samples-label">Test format:</span>
+              <button type="button" class="btn btn-sm" data-sample="lido" id="btn-sample-lido">LIDO Sample</button>
+              <button type="button" class="btn btn-sm" data-sample="jeppesen" id="btn-sample-jeppesen">Jeppesen Sample</button>
+              <button type="button" class="btn btn-sm" data-sample="sabre" id="btn-sample-sabre">Sabre Sample</button>
+            </div>
+
+            <div style="display:flex; gap:0.55rem; flex-wrap:wrap;">
+              <button type="button" class="btn btn-sm" id="btn-clear-ofp">Clear Parser</button>
+              <button type="button" class="btn btn-primary" id="btn-parse-ofp">
+                Parse &amp; Auto-Fill Fields
+              </button>
+            </div>
+          </div>
+
+          <div class="ofp-parse-feedback" id="ofp-parse-feedback" hidden role="status" aria-live="polite"></div>
+        </div>
+      </details>
+    </section>
+
+    <!-- ==================================================================
+         SECTION B: Flight Identification & Schedule
+         ================================================================== -->
+    <form id="flight-log-form" novalidate style="display:contents;">
+      <section class="panel" aria-labelledby="heading-ident">
+        <div class="panel-header">
+          <div class="panel-heading-group">
+            <span class="section-tag mono">B</span>
+            <h2 class="panel-title" id="heading-ident">Flight Identification &amp; Schedule (UTC)</h2>
+          </div>
+          <span class="field-hint">All parsed fields remain unlocked for pilot amendment</span>
+        </div>
+
+        <div class="panel-body">
+          <div class="field-grid field-grid-id">
+            <!-- Date (UTC) -->
+            <div class="field-group col-span-1" id="group-date">
+              <div class="field-label-row">
+                <label class="field-label" for="flt-date">Date (UTC)<span class="req-star">*</span></label>
+                <span class="field-source-badge" id="badge-date" hidden></span>
+              </div>
+              <input type="date" id="flt-date" class="input-control mono" required>
+            </div>
+
+            <!-- Flight Number -->
+            <div class="field-group col-span-1" id="group-flightNumber">
+              <div class="field-label-row">
+                <label class="field-label" for="flt-number">Flight No<span class="req-star">*</span></label>
+                <span class="field-source-badge" id="badge-flightNumber" hidden></span>
+              </div>
+              <input
+                type="text"
+                id="flt-number"
+                class="input-control mono uppercase-input"
+                placeholder="BAW117"
+                maxlength="10"
+                autocomplete="off"
+                spellcheck="false"
+                required
+              >
+            </div>
+
+            <!-- Aircraft Registration -->
+            <div class="field-group col-span-1" id="group-registration">
+              <div class="field-label-row">
+                <label class="field-label" for="flt-reg">Aircraft Reg</label>
+                <span class="field-source-badge" id="badge-registration" hidden></span>
+              </div>
+              <input
+                type="text"
+                id="flt-reg"
+                class="input-control mono uppercase-input"
+                placeholder="G-STBC"
+                maxlength="10"
+                autocomplete="off"
+                spellcheck="false"
+              >
+            </div>
+
+            <!-- Route DEP - ARR ICAO -->
+            <div class="field-group col-span-1 route-col" id="group-route">
+              <div class="field-label-row">
+                <label class="field-label" for="flt-dep">Route (ICAO)<span class="req-star">*</span></label>
+                <span class="field-source-badge" id="badge-route" hidden></span>
+              </div>
+              <div class="route-pair-wrap">
+                <input
+                  type="text"
+                  id="flt-dep"
+                  aria-label="Departure ICAO (4 letters)"
+                  class="input-control mono uppercase-input"
+                  placeholder="EGLL"
+                  maxlength="4"
+                  autocomplete="off"
+                  spellcheck="false"
+                  style="text-align:center;"
+                  required
+                >
+                <span class="route-arrow" aria-hidden="true">&rarr;</span>
+                <input
+                  type="text"
+                  id="flt-arr"
+                  aria-label="Arrival ICAO (4 letters)"
+                  class="input-control mono uppercase-input"
+                  placeholder="KJFK"
+                  maxlength="4"
+                  autocomplete="off"
+                  spellcheck="false"
+                  style="text-align:center;"
+                  required
+                >
+              </div>
+            </div>
+
+            <!-- Scheduled Off-Chocks (STD) -->
+            <div class="field-group col-span-1" id="group-std">
+              <div class="field-label-row">
+                <label class="field-label" for="flt-std">STD (Off-Chocks)<span class="req-star">*</span></label>
+                <span class="field-source-badge" id="badge-std" hidden></span>
+              </div>
+              <input
+                type="text"
+                id="flt-std"
+                class="input-control mono utc-time-input"
+                inputmode="numeric"
+                placeholder="HH:MM"
+                maxlength="5"
+                autocomplete="off"
+                style="text-align:center;"
+                required
+              >
+            </div>
+
+            <!-- Scheduled On-Chocks (STA) -->
+            <div class="field-group col-span-1" id="group-sta">
+              <div class="field-label-row">
+                <label class="field-label" for="flt-sta">STA (On-Chocks)<span class="req-star">*</span></label>
+                <span class="field-source-badge" id="badge-sta" hidden></span>
+              </div>
+              <input
+                type="text"
+                id="flt-sta"
+                class="input-control mono utc-time-input"
+                inputmode="numeric"
+                placeholder="HH:MM"
+                maxlength="5"
+                autocomplete="off"
+                style="text-align:center;"
+                required
+              >
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           SECTION C: OOOI Times & Dynamic Delay Logic
+           ================================================================ -->
+      <section class="panel" aria-labelledby="heading-oooi">
+        <div class="panel-header">
+          <div class="panel-heading-group">
+            <span class="section-tag mono">C</span>
+            <h2 class="panel-title" id="heading-oooi">OOOI Times &amp; Delay Reporting (24h UTC)</h2>
+          </div>
+          <span class="field-hint">Type HHMM or HH:MM &bull; Automatic 00:00Z midnight rollover</span>
+        </div>
+
+        <div class="panel-body">
+          <div class="oooi-grid">
+            <!-- 1. Off-Chocks (OUT) -->
+            <div class="field-group" id="group-out">
+              <div class="field-label-row">
+                <label class="field-label" for="oooi-out">1. Off-Chocks (OUT)<span class="req-star">*</span></label>
+              </div>
+              <div class="time-input-group">
+                <input
+                  type="text"
+                  id="oooi-out"
+                  class="input-control mono utc-time-input"
+                  inputmode="numeric"
+                  placeholder="HH:MM"
+                  maxlength="5"
+                  autocomplete="off"
+                  required
+                >
+                <button type="button" class="btn-now mono" data-now-target="oooi-out" id="btn-now-out" title="Insert current UTC time">
+                  NOW<span>UTC</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- 2. Airborne (OFF) -->
+            <div class="field-group" id="group-off">
+              <div class="field-label-row">
+                <label class="field-label" for="oooi-off">2. Airborne (OFF)<span class="req-star">*</span></label>
+              </div>
+              <div class="time-input-group">
+                <input
+                  type="text"
+                  id="oooi-off"
+                  class="input-control mono utc-time-input"
+                  inputmode="numeric"
+                  placeholder="HH:MM"
+                  maxlength="5"
+                  autocomplete="off"
+                  required
+                >
+                <button type="button" class="btn-now mono" data-now-target="oooi-off" id="btn-now-off" title="Insert current UTC time">
+                  NOW<span>UTC</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- 3. Landed (ON) -->
+            <div class="field-group" id="group-on">
+              <div class="field-label-row">
+                <label class="field-label" for="oooi-on">3. Landed (ON)<span class="req-star">*</span></label>
+              </div>
+              <div class="time-input-group">
+                <input
+                  type="text"
+                  id="oooi-on"
+                  class="input-control mono utc-time-input"
+                  inputmode="numeric"
+                  placeholder="HH:MM"
+                  maxlength="5"
+                  autocomplete="off"
+                  required
+                >
+                <button type="button" class="btn-now mono" data-now-target="oooi-on" id="btn-now-on" title="Insert current UTC time">
+                  NOW<span>UTC</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- 4. On-Chocks (IN) -->
+            <div class="field-group" id="group-in">
+              <div class="field-label-row">
+                <label class="field-label" for="oooi-in">4. On-Chocks (IN)<span class="req-star">*</span></label>
+              </div>
+              <div class="time-input-group">
+                <input
+                  type="text"
+                  id="oooi-in"
+                  class="input-control mono utc-time-input"
+                  inputmode="numeric"
+                  placeholder="HH:MM"
+                  maxlength="5"
+                  autocomplete="off"
+                  required
+                >
+                <button type="button" class="btn-now mono" data-now-target="oooi-in" id="btn-now-in" title="Insert current UTC time">
+                  NOW<span>UTC</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Chronological Sequence Warning Banner -->
+          <div class="alert-banner is-caution" id="chrono-warning-banner" hidden role="alert" style="margin-top:0.95rem;">
+            <p class="alert-banner-title">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="10"/>
+                <line x1="12" y1="8" x2="12" y2="12"/>
+                <line x1="12" y1="16" x2="12.01" y2="16"/>
+              </svg>
+              <span>OOOI Chronological Sequence Warning</span>
+            </p>
+            <ul class="alert-banner-list" id="chrono-warning-list"></ul>
+          </div>
+
+          <!-- Auto-Calculated Block, Flight & Schedule Variance Readouts -->
+          <div class="metrics-strip">
+            <div class="metric-tile is-highlight" id="tile-block-time">
+              <div class="metric-label">
+                <span>Block Time (IN &minus; OUT)</span>
+                <span class="rollover-pill mono" id="badge-block-rollover" hidden>+1d 00:00Z</span>
+              </div>
+              <div class="metric-value mono" id="calc-block-time">--:--</div>
+              <div class="metric-sub mono" id="calc-block-sub">Awaiting OUT &amp; IN</div>
+            </div>
+
+            <div class="metric-tile is-highlight" id="tile-flight-time">
+              <div class="metric-label">
+                <span>Flight Time (ON &minus; OFF)</span>
+                <span class="rollover-pill mono" id="badge-flight-rollover" hidden>+1d 00:00Z</span>
+              </div>
+              <div class="metric-value mono" id="calc-flight-time">--:--</div>
+              <div class="metric-sub mono" id="calc-flight-sub">Awaiting OFF &amp; ON</div>
+            </div>
+
+            <div class="metric-tile" id="tile-dep-variance">
+              <div class="metric-label">
+                <span>Departure vs STD</span>
+              </div>
+              <div class="metric-value mono" id="calc-dep-variance">--</div>
+              <div class="metric-sub" id="calc-dep-sub">Compare OUT vs STD</div>
+            </div>
+
+            <div class="metric-tile" id="tile-arr-variance">
+              <div class="metric-label">
+                <span>Arrival vs STA</span>
+              </div>
+              <div class="metric-value mono" id="calc-arr-variance">--</div>
+              <div class="metric-sub" id="calc-arr-sub">Compare IN vs STA</div>
+            </div>
+          </div>
+
+          <!-- Dynamic IATA Delay Trigger Panels -->
+          <div class="delay-panels-wrap" id="delay-panels-wrap">
+            <!-- Departure Delay Card (Revealed when Off-Chocks > STD) -->
+            <div class="delay-card" id="dep-delay-card" hidden>
+              <div class="delay-card-header">
+                <h3 class="delay-card-title">Departure Delay Reason Required</h3>
+                <span class="delay-pill mono" id="dep-delay-pill">+00m</span>
+              </div>
+
+              <div class="field-group" id="group-dep-delay-code">
+                <label class="field-label" for="dep-delay-code">
+                  IATA Departure Delay Code<span class="req-star">*</span>
+                </label>
+                <select id="dep-delay-code" class="input-control"></select>
+              </div>
+
+              <div class="field-group">
+                <label class="field-label" for="dep-delay-remarks">
+                  Departure Delay Remarks
+                </label>
+                <input
+                  type="text"
+                  id="dep-delay-remarks"
+                  class="input-control"
+                  placeholder="e.g., CTOT slot restriction / late catering truck..."
+                  maxlength="160"
+                >
+              </div>
+            </div>
+
+            <!-- Arrival Delay Card (Revealed when On-Chocks > STA) -->
+            <div class="delay-card" id="arr-delay-card" hidden>
+              <div class="delay-card-header">
+                <h3 class="delay-card-title">Arrival Delay Reason Required</h3>
+                <span class="delay-pill mono" id="arr-delay-pill">+00m</span>
+              </div>
+
+              <div class="field-group" id="group-arr-delay-code">
+                <label class="field-label" for="arr-delay-code">
+                  IATA Arrival Delay Code<span class="req-star">*</span>
+                </label>
+                <select id="arr-delay-code" class="input-control"></select>
+              </div>
+
+              <div class="field-group">
+                <label class="field-label" for="arr-delay-remarks">
+                  Arrival Delay Remarks
+                </label>
+                <input
+                  type="text"
+                  id="arr-delay-remarks"
+                  class="input-control"
+                  placeholder="e.g., Holding 20m LAM / gate occupied on arrival..."
+                  maxlength="160"
+                >
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           SECTION D: Fuel Recording & Burn Reconciliation
+           ================================================================ -->
+      <section class="panel" aria-labelledby="heading-fuel">
+        <div class="panel-header">
+          <div class="panel-heading-group">
+            <span class="section-tag mono">D</span>
+            <h2 class="panel-title" id="heading-fuel">Fuel Recording &amp; Burn Reconciliation</h2>
+          </div>
+
+          <div class="segmented-toggle" role="group" aria-label="Fuel Weight Unit">
+            <button type="button" class="seg-btn mono" id="btn-unit-kg" data-unit="kg" aria-pressed="true">KG</button>
+            <button type="button" class="seg-btn mono" id="btn-unit-lbs" data-unit="lbs" aria-pressed="false">LBS</button>
+          </div>
+        </div>
+
+        <div class="panel-body">
+          <div class="fuel-grid-actual">
+            <!-- 1. Off-Chocks Fuel (Block Fuel) -->
+            <div class="field-group" id="group-fuel-off-chocks">
+              <div class="field-label-row">
+                <label class="field-label" for="fuel-off-chocks">1. Off-Chocks Fuel (Block)<span class="req-star">*</span></label>
+              </div>
+              <div class="input-with-unit">
+                <input
+                  type="number"
+                  id="fuel-off-chocks"
+                  class="input-control mono"
+                  inputmode="numeric"
+                  min="0"
+                  step="1"
+                  placeholder="64200"
+                  required
+                >
+                <span class="input-unit-tag mono" data-fuel-unit-label>KG</span>
+              </div>
+            </div>
+
+            <!-- 2. Takeoff Fuel -->
+            <div class="field-group" id="group-fuel-takeoff">
+              <div class="field-label-row">
+                <label class="field-label" for="fuel-takeoff">2. Takeoff Fuel<span class="req-star">*</span></label>
+              </div>
+              <div class="input-with-unit">
+                <input
+                  type="number"
+                  id="fuel-takeoff"
+                  class="input-control mono"
+                  inputmode="numeric"
+                  min="0"
+                  step="1"
+                  placeholder="62850"
+                  required
+                >
+                <span class="input-unit-tag mono" data-fuel-unit-label>KG</span>
+              </div>
+            </div>
+
+            <!-- 3. On-Chocks Fuel (Shutdown Fuel) -->
+            <div class="field-group" id="group-fuel-on-chocks">
+              <div class="field-label-row">
+                <label class="field-label" for="fuel-on-chocks">3. On-Chocks Fuel (Shutdown)<span class="req-star">*</span></label>
+              </div>
+              <div class="input-with-unit">
+                <input
+                  type="number"
+                  id="fuel-on-chocks"
+                  class="input-control mono"
+                  inputmode="numeric"
+                  min="0"
+                  step="1"
+                  placeholder="10600"
+                  required
+                >
+                <span class="input-unit-tag mono" data-fuel-unit-label>KG</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Fuel Validation Error Banner -->
+          <div class="alert-banner" id="fuel-error-banner" hidden role="alert" style="margin-top:0.95rem;">
+            <p class="alert-banner-title">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="10"/>
+                <line x1="15" y1="9" x2="9" y2="15"/>
+                <line x1="9" y1="9" x2="15" y2="15"/>
+              </svg>
+              <span>Fuel Quantity Validation Error</span>
+            </p>
+            <ul class="alert-banner-list" id="fuel-error-list"></ul>
+          </div>
+
+          <!-- Calculated Fuel Burn Strip -->
+          <div class="metrics-strip">
+            <div class="metric-tile is-highlight" id="tile-taxi-fuel">
+              <div class="metric-label"><span>Taxi Fuel (Block &minus; T/O)</span></div>
+              <div class="metric-value mono" id="calc-taxi-fuel">--</div>
+              <div class="metric-sub mono" id="calc-taxi-sub">Off-Chocks minus Takeoff</div>
+            </div>
+
+            <div class="metric-tile is-highlight" id="tile-trip-burn">
+              <div class="metric-label"><span>Flight Burn / Trip (T/O &minus; IN)</span></div>
+              <div class="metric-value mono" id="calc-trip-burn">--</div>
+              <div class="metric-sub mono" id="calc-trip-sub">Takeoff minus On-Chocks</div>
+            </div>
+
+            <div class="metric-tile is-highlight" id="tile-block-used">
+              <div class="metric-label"><span>Total Block Fuel Used</span></div>
+              <div class="metric-value mono" id="calc-block-used">--</div>
+              <div class="metric-sub mono" id="calc-block-used-sub">Off-Chocks minus On-Chocks</div>
+            </div>
+          </div>
+
+          <!-- Planned OFP Reference Fuel & Crew Notes -->
+          <div class="fuel-grid-planned">
+            <div class="field-group" id="group-plannedBlockFuel">
+              <div class="field-label-row">
+                <label class="field-label" for="fuel-planned-block">OFP Planned Block Fuel (Optional)</label>
+                <div style="display:flex; align-items:center; gap:0.35rem;">
+                  <button type="button" class="btn btn-sm" id="btn-apply-planned-block" hidden style="min-height:24px; padding:0.1rem 0.45rem; font-size:0.68rem;">
+                    Copy to Block
+                  </button>
+                  <span class="field-source-badge" id="badge-plannedBlockFuel" hidden></span>
+                </div>
+              </div>
+              <div class="input-with-unit">
+                <input
+                  type="number"
+                  id="fuel-planned-block"
+                  class="input-control mono"
+                  inputmode="numeric"
+                  min="0"
+                  step="1"
+                  placeholder="Optional OFP ref"
+                >
+                <span class="input-unit-tag mono" data-fuel-unit-label>KG</span>
+              </div>
+            </div>
+
+            <div class="field-group" id="group-plannedTripFuel">
+              <div class="field-label-row">
+                <label class="field-label" for="fuel-planned-trip">OFP Planned Trip Fuel (Optional)</label>
+                <span class="field-source-badge" id="badge-plannedTripFuel" hidden></span>
+              </div>
+              <div class="input-with-unit">
+                <input
+                  type="number"
+                  id="fuel-planned-trip"
+                  class="input-control mono"
+                  inputmode="numeric"
+                  min="0"
+                  step="1"
+                  placeholder="Optional OFP ref"
+                >
+                <span class="input-unit-tag mono" data-fuel-unit-label>KG</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="field-group" style="margin-top:0.95rem;">
+            <label class="field-label" for="flt-remarks">Operational / Tech Log Remarks (Optional)</label>
+            <input
+              type="text"
+              id="flt-remarks"
+              class="input-control"
+              placeholder="Optional PIC notes, fuel uplift discrepancy, MEL ref, or ATC routing notes..."
+              maxlength="220"
+            >
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           SECTION E: Close Flight & Export Bar
+           ================================================================ -->
+      <section class="action-footer" aria-label="Flight Closure and Export Controls">
+        <div class="autosave-readout">
+          <span class="autosave-dot" aria-hidden="true"></span>
+          <span id="autosave-status">All keystrokes auto-saved locally</span>
+        </div>
+
+        <div class="action-buttons">
+          <button type="button" class="btn btn-lg btn-caution" id="btn-footer-unlock" hidden>
+            Unlock to Edit
+          </button>
+
+          <button type="button" class="btn btn-lg btn-success" id="btn-close-flight">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M20 6 9 17l-5-5"/>
+            </svg>
+            <span id="close-flight-btn-label">Close Flight</span>
+          </button>
+
+          <button type="button" class="btn btn-lg btn-primary" id="btn-export-pdf" disabled title="Close flight first to enable formal PDF export">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+              <polyline points="14 2 14 8 20 8"/>
+              <line x1="12" y1="18" x2="12" y2="12"/>
+              <polyline points="9 15 12 18 15 15"/>
+            </svg>
+            <span>Export PDF</span>
+          </button>
+
+          <button type="button" class="btn btn-lg" id="btn-print-log" disabled title="Offline system print / Save to PDF">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="6 9 6 2 18 2 18 9"/>
+              <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/>
+              <rect x="6" y="14" width="12" height="8"/>
+            </svg>
+            <span>Print</span>
+          </button>
+        </div>
+      </section>
+    </form>
+  </main>
+
+  <!-- ====================================================================
+       Flight History Slide-Over Drawer (localStorage + JSON Export/Import)
+       ==================================================================== -->
+  <div class="drawer-backdrop" id="drawer-backdrop" aria-hidden="true"></div>
+
+  <aside class="history-drawer" id="history-drawer" aria-labelledby="drawer-title" aria-hidden="true">
+    <div class="drawer-header">
+      <h2 class="drawer-title" id="drawer-title">Closed Flight History</h2>
+      <button type="button" class="btn btn-sm" id="btn-close-history" aria-label="Close Flight History Drawer">
+        Close &times;
+      </button>
+    </div>
+
+    <div class="drawer-backup-bar">
+      <span class="field-hint">Backup or restore local logbook JSON</span>
+      <div style="display:flex; gap:0.45rem;">
+        <button type="button" class="btn btn-sm" id="btn-export-json">Export JSON</button>
+        <input type="file" id="import-json-input" class="sr-only" accept=".json,application/json">
+        <button type="button" class="btn btn-sm" id="btn-import-json">Import JSON</button>
+      </div>
+    </div>
+
+    <div class="drawer-body" id="history-list"></div>
+  </aside>
+
+  <!-- Subtle Toast Feedback -->
+  <div class="toast" id="app-toast" role="status" aria-live="polite"></div>
+
+  <!-- Dedicated Single-Page Formal Flight Log for @media print Offline Fallback -->
+  <section class="print-sheet" id="print-flight-log" aria-hidden="true"></section>
+</body>
+</html>

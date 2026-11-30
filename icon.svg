@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="FltSumm EFB Icon">
+  <rect width="512" height="512" rx="108" fill="#0d131c"/>
+  <rect x="28" y="28" width="456" height="456" rx="84" fill="#131c29" stroke="#243449" stroke-width="6"/>
+  <path d="M96 364h320" stroke="#1e2d40" stroke-width="8" stroke-linecap="round"/>
+  <path d="M96 410h208" stroke="#1e2d40" stroke-width="8" stroke-linecap="round"/>
+  <circle cx="384" cy="410" r="10" fill="#22c55e"/>
+  <path d="M256 96l28 96 124 52v34l-124-28v76l38 28v26l-66-18-66 18v-26l38-28v-76l-124 28v-34l124-52 28-96z" fill="#38bdf8"/>
+</svg>

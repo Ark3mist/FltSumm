@@ -1,0 +1,2035 @@
+/**
+ * FltSumm — Airline EFB Post-Flight OOOI & Fuel Logger
+ * Core Application Logic: Persistence, Live UTC, Validation, IATA Delays, History, & PDF Export
+ */
+(function () {
+  'use strict';
+
+  const STORAGE_KEYS = {
+    ACTIVE_FLIGHT: 'fltsumm_active_flight_v1',
+    HISTORY: 'fltsumm_flight_history_v1',
+    THEME: 'fltsumm_theme_v1'
+  };
+
+  /**
+   * Standard IATA AHM 730 Delay Codes grouped by operational category
+   */
+  const IATA_DELAY_GROUPS = [
+    {
+      group: 'Passenger & Baggage (11–19)',
+      codes: [
+        { code: '11', label: '11 — Late check-in (acceptance after deadline)' },
+        { code: '14', label: '14 — Oversales / booking errors' },
+        { code: '15', label: '15 — Boarding / discrepancies / paging / missing pax' },
+        { code: '16', label: '16 — Commercial publicity / passenger convenience' },
+        { code: '18', label: '18 — Baggage processing / sorting' }
+      ]
+    },
+    {
+      group: 'Cargo & Mail (21–29)',
+      codes: [
+        { code: '21', label: '21 — Cargo documentation / errors' },
+        { code: '22', label: '22 — Late positioning of cargo' },
+        { code: '27', label: '27 — Mail / cargo loading' }
+      ]
+    },
+    {
+      group: 'Aircraft & Ramp Handling (31–39)',
+      codes: [
+        { code: '31', label: '31 — Aircraft documentation late / inaccurate (loadsheet)' },
+        { code: '32', label: '32 — Loading / unloading (bulky, special load, cabin)' },
+        { code: '33', label: '33 — Loading equipment lack / breakdown' },
+        { code: '34', label: '34 — Servicing equipment / stairs / pushback tug' },
+        { code: '35', label: '35 — Aircraft cleaning' },
+        { code: '36', label: '36 — Fuelling / defuelling' },
+        { code: '37', label: '37 — Catering late delivery / loading' },
+        { code: '39', label: '39 — Technical ramp equipment lack / breakdown' }
+      ]
+    },
+    {
+      group: 'Technical & Aircraft Equipment (41–49)',
+      codes: [
+        { code: '41', label: '41 — Aircraft defects (MEL / technical snag)' },
+        { code: '42', label: '42 — Scheduled maintenance / late release' },
+        { code: '43', label: '43 — Non-scheduled maintenance / additional checks' },
+        { code: '46', label: '46 — Aircraft change for technical reasons' }
+      ]
+    },
+    {
+      group: 'Flight Operations & Crewing (61–69)',
+      codes: [
+        { code: '61', label: '61 — Flight plan / late dispatch paperwork' },
+        { code: '62', label: '62 — Operational requirements (fuel / payload alteration)' },
+        { code: '63', label: '63 — Late crew boarding / departure procedures / security' },
+        { code: '64', label: '64 — Flight deck crew shortage / sickness / FTL' },
+        { code: '66', label: '66 — Late cabin crew boarding / procedures' },
+        { code: '67', label: '67 — Cabin crew shortage / sickness' },
+        { code: '68', label: '68 — Captain discretion / operational security check' }
+      ]
+    },
+    {
+      group: 'Weather (71–77)',
+      codes: [
+        { code: '71', label: '71 — Weather at departure station' },
+        { code: '72', label: '72 — Weather at destination station' },
+        { code: '73', label: '73 — Weather en-route or alternate' },
+        { code: '75', label: '75 — De-icing / anti-icing of aircraft' },
+        { code: '76', label: '76 — Removal of snow / ice / water / sand from airport' },
+        { code: '77', label: '77 — Ground handling impaired by adverse weather' }
+      ]
+    },
+    {
+      group: 'ATFM / ATC & Airport Restrictions (81–89)',
+      codes: [
+        { code: '81', label: '81 — ATFM due to ATC en-route demand / capacity (CTOT)' },
+        { code: '82', label: '82 — ATFM due to ATC staff / equipment en-route' },
+        { code: '83', label: '83 — ATFM due to restriction at destination airport' },
+        { code: '84', label: '84 — ATFM due to weather at destination' },
+        { code: '85', label: '85 — Mandatory security' },
+        { code: '86', label: '86 — Immigration / customs / health' },
+        { code: '87', label: '87 — Airport facilities (stand occupied, runway/taxiway)' },
+        { code: '89', label: '89 — Restrictions at departure airport (pushback/start/taxi)' }
+      ]
+    },
+    {
+      group: 'Reactionary / Rotational & Misc (91–99)',
+      codes: [
+        { code: '91', label: '91 — Load connection (awaiting connecting passengers)' },
+        { code: '93', label: '93 — Aircraft rotation (late arrival of incoming aircraft)' },
+        { code: '94', label: '94 — Cabin crew rotation' },
+        { code: '95', label: '95 — Flight deck / entire crew rotation' },
+        { code: '96', label: '96 — Operations control (rerouting / diversion / consolidation)' },
+        { code: '99', label: '99 — Other / Miscellaneous (specify in remarks)' }
+      ]
+    }
+  ];
+
+  const IATA_CODE_MAP = {};
+  IATA_DELAY_GROUPS.forEach((grp) => {
+    grp.codes.forEach((c) => {
+      IATA_CODE_MAP[c.code] = c.label;
+    });
+  });
+
+  function getTodayUTC() {
+    return new Date().toISOString().slice(0, 10);
+  }
+
+  function getCurrentUTCHHMM() {
+    const now = new Date();
+    const hh = String(now.getUTCHours()).padStart(2, '0');
+    const mm = String(now.getUTCMinutes()).padStart(2, '0');
+    return `${hh}:${mm}`;
+  }
+
+  function formatUTCClock(dateObj) {
+    const hh = String(dateObj.getUTCHours()).padStart(2, '0');
+    const mm = String(dateObj.getUTCMinutes()).padStart(2, '0');
+    const ss = String(dateObj.getUTCSeconds()).padStart(2, '0');
+    return `${hh}:${mm}:${ss} Z`;
+  }
+
+  function formatUTCDateReadable(dateObj) {
+    const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+    const dd = String(dateObj.getUTCDate()).padStart(2, '0');
+    const mon = months[dateObj.getUTCMonth()];
+    const yyyy = dateObj.getUTCFullYear();
+    return `${dd} ${mon} ${yyyy} UTC`;
+  }
+
+  function formatClosedTimestamp(isoStr) {
+    if (!isoStr) return '';
+    const d = new Date(isoStr);
+    if (Number.isNaN(d.getTime())) return isoStr;
+    return `${d.toISOString().slice(0, 19).replace('T', ' ')} UTC`;
+  }
+
+  function createBlankFlightState() {
+    return {
+      recordId: `flt_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      date: getTodayUTC(),
+      flightNumber: '',
+      registration: '',
+      depIcao: '',
+      arrIcao: '',
+      std: '',
+      sta: '',
+      out: '',
+      off: '',
+      on: '',
+      in: '',
+      depDelayCode: '',
+      depDelayRemarks: '',
+      arrDelayCode: '',
+      arrDelayRemarks: '',
+      fuelUnit: 'kg',
+      fuelOffChocks: '',
+      fuelTakeoff: '',
+      fuelOnChocks: '',
+      plannedBlockFuel: '',
+      plannedTripFuel: '',
+      remarks: '',
+      ofpRawText: '',
+      fieldSources: {}, // 'auto' | 'manual' | 'edited'
+      isClosed: false,
+      closedAt: null
+    };
+  }
+
+  let state = createBlankFlightState();
+  let historyRecords = [];
+  let toastTimer = null;
+
+  // DOM References
+  const dom = {};
+
+  function cacheDom() {
+    dom.netBadge = document.getElementById('net-status-badge');
+    dom.netText = document.getElementById('net-status-text');
+    dom.liveTime = document.getElementById('live-utc-time');
+    dom.liveDate = document.getElementById('live-utc-date');
+
+    dom.btnNewFlight = document.getElementById('btn-new-flight');
+    dom.btnOpenHistory = document.getElementById('btn-open-history');
+    dom.btnCloseHistory = document.getElementById('btn-close-history');
+    dom.historyCountBadge = document.getElementById('history-count-badge');
+    dom.btnThemeToggle = document.getElementById('btn-theme-toggle');
+    dom.themeToggleLabel = document.getElementById('theme-toggle-label');
+    dom.metaThemeColor = document.getElementById('meta-theme-color');
+
+    dom.closedStrip = document.getElementById('closed-status-strip');
+    dom.closedTimestampDisplay = document.getElementById('closed-timestamp-display');
+    dom.btnUnlockFlight = document.getElementById('btn-unlock-flight');
+    dom.btnFooterUnlock = document.getElementById('btn-footer-unlock');
+
+    dom.validationBanner = document.getElementById('form-validation-banner');
+    dom.validationList = document.getElementById('form-validation-list');
+
+    // OFP Parser
+    dom.ofpDetails = document.getElementById('ofp-details');
+    dom.ofpRawText = document.getElementById('ofp-raw-text');
+    dom.ofpDropzone = document.getElementById('ofp-dropzone');
+    dom.ofpFileInput = document.getElementById('ofp-file-input');
+    dom.btnUploadOfp = document.getElementById('btn-upload-ofp');
+    dom.uploadOfpLabel = document.getElementById('upload-ofp-label');
+    dom.btnClearOfp = document.getElementById('btn-clear-ofp');
+    dom.btnParseOfp = document.getElementById('btn-parse-ofp');
+    dom.ofpFeedback = document.getElementById('ofp-parse-feedback');
+
+    // Flight ID
+    dom.fltDate = document.getElementById('flt-date');
+    dom.fltNumber = document.getElementById('flt-number');
+    dom.fltReg = document.getElementById('flt-reg');
+    dom.fltDep = document.getElementById('flt-dep');
+    dom.fltArr = document.getElementById('flt-arr');
+    dom.fltStd = document.getElementById('flt-std');
+    dom.fltSta = document.getElementById('flt-sta');
+
+    // OOOI
+    dom.oooiOut = document.getElementById('oooi-out');
+    dom.oooiOff = document.getElementById('oooi-off');
+    dom.oooiOn = document.getElementById('oooi-on');
+    dom.oooiIn = document.getElementById('oooi-in');
+
+    dom.chronoBanner = document.getElementById('chrono-warning-banner');
+    dom.chronoList = document.getElementById('chrono-warning-list');
+
+    dom.calcBlockTime = document.getElementById('calc-block-time');
+    dom.calcBlockSub = document.getElementById('calc-block-sub');
+    dom.badgeBlockRollover = document.getElementById('badge-block-rollover');
+
+    dom.calcFlightTime = document.getElementById('calc-flight-time');
+    dom.calcFlightSub = document.getElementById('calc-flight-sub');
+    dom.badgeFlightRollover = document.getElementById('badge-flight-rollover');
+
+    dom.tileDepVariance = document.getElementById('tile-dep-variance');
+    dom.calcDepVariance = document.getElementById('calc-dep-variance');
+    dom.calcDepSub = document.getElementById('calc-dep-sub');
+
+    dom.tileArrVariance = document.getElementById('tile-arr-variance');
+    dom.calcArrVariance = document.getElementById('calc-arr-variance');
+    dom.calcArrSub = document.getElementById('calc-arr-sub');
+
+    dom.depDelayCard = document.getElementById('dep-delay-card');
+    dom.depDelayPill = document.getElementById('dep-delay-pill');
+    dom.depDelayCode = document.getElementById('dep-delay-code');
+    dom.depDelayRemarks = document.getElementById('dep-delay-remarks');
+
+    dom.arrDelayCard = document.getElementById('arr-delay-card');
+    dom.arrDelayPill = document.getElementById('arr-delay-pill');
+    dom.arrDelayCode = document.getElementById('arr-delay-code');
+    dom.arrDelayRemarks = document.getElementById('arr-delay-remarks');
+
+    // Fuel
+    dom.btnUnitKg = document.getElementById('btn-unit-kg');
+    dom.btnUnitLbs = document.getElementById('btn-unit-lbs');
+    dom.fuelOffChocks = document.getElementById('fuel-off-chocks');
+    dom.fuelTakeoff = document.getElementById('fuel-takeoff');
+    dom.fuelOnChocks = document.getElementById('fuel-on-chocks');
+    dom.fuelPlannedBlock = document.getElementById('fuel-planned-block');
+    dom.fuelPlannedTrip = document.getElementById('fuel-planned-trip');
+    dom.btnApplyPlannedBlock = document.getElementById('btn-apply-planned-block');
+    dom.fltRemarks = document.getElementById('flt-remarks');
+
+    dom.fuelErrorBanner = document.getElementById('fuel-error-banner');
+    dom.fuelErrorList = document.getElementById('fuel-error-list');
+
+    dom.tileTaxiFuel = document.getElementById('tile-taxi-fuel');
+    dom.calcTaxiFuel = document.getElementById('calc-taxi-fuel');
+    dom.calcTaxiSub = document.getElementById('calc-taxi-sub');
+
+    dom.tileTripBurn = document.getElementById('tile-trip-burn');
+    dom.calcTripBurn = document.getElementById('calc-trip-burn');
+    dom.calcTripSub = document.getElementById('calc-trip-sub');
+
+    dom.tileBlockUsed = document.getElementById('tile-block-used');
+    dom.calcBlockUsed = document.getElementById('calc-block-used');
+    dom.calcBlockUsedSub = document.getElementById('calc-block-used-sub');
+
+    // Footer & Actions
+    dom.autosaveStatus = document.getElementById('autosave-status');
+    dom.btnCloseFlight = document.getElementById('btn-close-flight');
+    dom.closeFlightBtnLabel = document.getElementById('close-flight-btn-label');
+    dom.btnExportPdf = document.getElementById('btn-export-pdf');
+    dom.btnPrintLog = document.getElementById('btn-print-log');
+
+    // History Drawer
+    dom.drawerBackdrop = document.getElementById('drawer-backdrop');
+    dom.historyDrawer = document.getElementById('history-drawer');
+    dom.historyList = document.getElementById('history-list');
+    dom.btnExportJson = document.getElementById('btn-export-json');
+    dom.btnImportJson = document.getElementById('btn-import-json');
+    dom.importJsonInput = document.getElementById('import-json-input');
+
+    // Toast & Print
+    dom.toast = document.getElementById('app-toast');
+    dom.printSheet = document.getElementById('print-flight-log');
+  }
+
+  /* ========================================================================
+     Time & Fuel Calculation Helpers
+     ======================================================================== */
+  function isValidHHMM(str) {
+    return /^([01]\d|2[0-3]):([0-5]\d)$/.test(String(str || '').trim());
+  }
+
+  function normalizeHHMMInput(raw) {
+    const cleaned = String(raw || '').trim().replace(/[^0-9:]/g, '');
+    if (/^([01]\d|2[0-3]):([0-5]\d)$/.test(cleaned)) return cleaned;
+    // Handle 4 digits: 1425 -> 14:25
+    if (/^\d{4}$/.test(cleaned)) {
+      const hh = cleaned.slice(0, 2);
+      const mm = cleaned.slice(2, 4);
+      if (Number(hh) < 24 && Number(mm) < 60) return `${hh}:${mm}`;
+    }
+    // Handle 3 digits on blur: 905 -> 09:05
+    if (/^\d{3}$/.test(cleaned)) {
+      const hh = `0${cleaned.slice(0, 1)}`;
+      const mm = cleaned.slice(1, 3);
+      if (Number(mm) < 60) return `${hh}:${mm}`;
+    }
+    // Handle H:MM on blur: 9:05 -> 09:05
+    const shortColon = cleaned.match(/^(\d):([0-5]\d)$/);
+    if (shortColon) {
+      return `0${shortColon[1]}:${shortColon[2]}`;
+    }
+    return cleaned;
+  }
+
+  function hhmmToMinutes(hhmm) {
+    if (!isValidHHMM(hhmm)) return null;
+    const [h, m] = hhmm.split(':').map(Number);
+    return h * 60 + m;
+  }
+
+  function forwardDuration(startMins, endMins) {
+    if (startMins === null || endMins === null) return null;
+    return (endMins - startMins + 1440) % 1440;
+  }
+
+  /**
+   * Circular signed variance (-720 to +719 minutes) to handle midnight 00:00Z schedule crossings
+   * e.g. STD 23:50, OUT 00:15 => +25 mins late; STD 00:10, OUT 23:58 => -12 mins early
+   */
+  function signedScheduleVariance(schedMins, actualMins) {
+    if (schedMins === null || actualMins === null) return null;
+    return (((actualMins - schedMins + 720) % 1440) + 1440) % 1440 - 720;
+  }
+
+  function formatMinutesHHMM(mins) {
+    if (mins === null || !Number.isFinite(mins)) return '--:--';
+    const hh = String(Math.floor(mins / 60)).padStart(2, '0');
+    const mm = String(mins % 60).padStart(2, '0');
+    return `${hh}:${mm}`;
+  }
+
+  function formatDelayDuration(mins) {
+    if (mins === null || mins <= 0) return '0m';
+    if (mins < 60) return `+${String(mins).padStart(2, '0')} mins`;
+    return `+${mins} mins (${formatMinutesHHMM(mins)})`;
+  }
+
+  function parseFuelValue(val) {
+    if (val === '' || val === null || val === undefined) return null;
+    const n = Number(val);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  function formatNumber(num) {
+    if (num === null || !Number.isFinite(num)) return '--';
+    return Math.round(num).toLocaleString('en-US');
+  }
+
+  /**
+   * Compute derived OOOI durations, chronological warnings, delays, and fuel burns.
+   */
+  function computeDerivedMetrics(s) {
+    const stdM = hhmmToMinutes(s.std);
+    const staM = hhmmToMinutes(s.sta);
+    const outM = hhmmToMinutes(s.out);
+    const offM = hhmmToMinutes(s.off);
+    const onM = hhmmToMinutes(s.on);
+    const inM = hhmmToMinutes(s.in);
+
+    const blockMins = forwardDuration(outM, inM);
+    const blockRollover = outM !== null && inM !== null && inM < outM;
+
+    const flightMins = forwardDuration(offM, onM);
+    const flightRollover = offM !== null && onM !== null && onM < offM;
+
+    const taxiOutMins = forwardDuration(outM, offM);
+    const taxiInMins = forwardDuration(onM, inM);
+
+    // Chronological validation accounting for legitimate 00:00Z midnight crossings
+    const chronoWarnings = [];
+    if (outM !== null && offM !== null && taxiOutMins > 360) {
+      chronoWarnings.push(
+        `Airborne (OFF ${s.off}Z) precedes Off-Chocks (OUT ${s.out}Z). Verify UTC sequence.`
+      );
+    }
+    if (offM !== null && onM !== null && flightMins > 1200) {
+      chronoWarnings.push(
+        `Landed (ON ${s.on}Z) precedes Airborne (OFF ${s.off}Z). Verify UTC sequence.`
+      );
+    }
+    if (onM !== null && inM !== null && taxiInMins > 360) {
+      chronoWarnings.push(
+        `On-Chocks (IN ${s.in}Z) precedes Landed (ON ${s.on}Z). Verify UTC sequence.`
+      );
+    }
+    if (
+      chronoWarnings.length === 0 &&
+      taxiOutMins !== null &&
+      flightMins !== null &&
+      taxiInMins !== null &&
+      (taxiOutMins + flightMins + taxiInMins >= 1440 || blockMins < flightMins)
+    ) {
+      chronoWarnings.push(
+        `Block Time (${formatMinutesHHMM(blockMins)}) is shorter than Flight Time (${formatMinutesHHMM(flightMins)}) or total span exceeds 24h. Check OOOI sequence.`
+      );
+    }
+
+    // Schedule variances & delay triggers
+    const depVariance = signedScheduleVariance(stdM, outM);
+    const arrVariance = signedScheduleVariance(staM, inM);
+    const isDepDelayed = depVariance !== null && depVariance > 0;
+    const isArrDelayed = arrVariance !== null && arrVariance > 0;
+
+    // Fuel calculations & validation
+    const fOffChocks = parseFuelValue(s.fuelOffChocks);
+    const fTakeoff = parseFuelValue(s.fuelTakeoff);
+    const fOnChocks = parseFuelValue(s.fuelOnChocks);
+    const fPlannedBlock = parseFuelValue(s.plannedBlockFuel);
+    const fPlannedTrip = parseFuelValue(s.plannedTripFuel);
+
+    const fuelErrors = [];
+    if (fOffChocks !== null && fOffChocks < 0) {
+      fuelErrors.push('Off-Chocks Fuel cannot be negative.');
+    }
+    if (fTakeoff !== null && fTakeoff < 0) {
+      fuelErrors.push('Takeoff Fuel cannot be negative.');
+    }
+    if (fOnChocks !== null && fOnChocks < 0) {
+      fuelErrors.push('On-Chocks Fuel cannot be negative.');
+    }
+    if (fOffChocks !== null && fTakeoff !== null && fTakeoff > fOffChocks) {
+      fuelErrors.push(
+        `Takeoff Fuel (${formatNumber(fTakeoff)} ${s.fuelUnit.toUpperCase()}) exceeds Off-Chocks Block Fuel (${formatNumber(fOffChocks)} ${s.fuelUnit.toUpperCase()}).`
+      );
+    }
+    if (fTakeoff !== null && fOnChocks !== null && fOnChocks > fTakeoff) {
+      fuelErrors.push(
+        `On-Chocks Shutdown Fuel (${formatNumber(fOnChocks)} ${s.fuelUnit.toUpperCase()}) exceeds Takeoff Fuel (${formatNumber(fTakeoff)} ${s.fuelUnit.toUpperCase()}).`
+      );
+    }
+
+    const taxiFuel =
+      fOffChocks !== null && fTakeoff !== null ? fOffChocks - fTakeoff : null;
+    const tripBurn =
+      fTakeoff !== null && fOnChocks !== null ? fTakeoff - fOnChocks : null;
+    const blockFuelUsed =
+      fOffChocks !== null && fOnChocks !== null ? fOffChocks - fOnChocks : null;
+
+    const tripVsPlan =
+      tripBurn !== null && fPlannedTrip !== null ? tripBurn - fPlannedTrip : null;
+    const blockVsPlan =
+      fOffChocks !== null && fPlannedBlock !== null ? fOffChocks - fPlannedBlock : null;
+
+    return {
+      blockMins,
+      blockRollover,
+      flightMins,
+      flightRollover,
+      taxiOutMins,
+      taxiInMins,
+      chronoWarnings,
+      depVariance,
+      arrVariance,
+      isDepDelayed,
+      isArrDelayed,
+      fuelErrors,
+      taxiFuel,
+      tripBurn,
+      blockFuelUsed,
+      tripVsPlan,
+      blockVsPlan
+    };
+  }
+
+  /* ========================================================================
+     Persistence (localStorage)
+     ======================================================================== */
+  function saveActiveFlight() {
+    try {
+      localStorage.setItem(STORAGE_KEYS.ACTIVE_FLIGHT, JSON.stringify(state));
+      const nowStr = getCurrentUTCHHMM();
+      if (dom.autosaveStatus) {
+        dom.autosaveStatus.textContent = state.isClosed
+          ? `Flight locked & archived in local history`
+          : `Auto-saved locally (${nowStr}Z)`;
+      }
+    } catch (err) {
+      console.warn('localStorage save failed:', err);
+    }
+  }
+
+  function loadActiveFlight() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.ACTIVE_FLIGHT);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        state = Object.assign(createBlankFlightState(), parsed);
+        if (!state.date) state.date = getTodayUTC();
+      }
+    } catch (err) {
+      console.warn('Failed to restore active flight:', err);
+    }
+  }
+
+  function loadHistory() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.HISTORY);
+      if (!raw) {
+        historyRecords = [];
+        return;
+      }
+      const parsed = JSON.parse(raw);
+      historyRecords = Array.isArray(parsed) ? parsed : [];
+    } catch (err) {
+      historyRecords = [];
+    }
+  }
+
+  function saveHistory() {
+    try {
+      localStorage.setItem(STORAGE_KEYS.HISTORY, JSON.stringify(historyRecords));
+      renderHistoryDrawer();
+    } catch (err) {
+      showToast('Storage limit reached while saving history.');
+    }
+  }
+
+  /* ========================================================================
+     UI Rendering & Field Synchronization
+     ======================================================================== */
+  function populateDelaySelects() {
+    [dom.depDelayCode, dom.arrDelayCode].forEach((selectEl) => {
+      selectEl.innerHTML = '';
+      const placeholder = document.createElement('option');
+      placeholder.value = '';
+      placeholder.textContent = 'Select IATA Delay Code...';
+      selectEl.appendChild(placeholder);
+
+      IATA_DELAY_GROUPS.forEach((grp) => {
+        const optgroup = document.createElement('optgroup');
+        optgroup.label = grp.group;
+        grp.codes.forEach((item) => {
+          const opt = document.createElement('option');
+          opt.value = item.code;
+          opt.textContent = item.label;
+          optgroup.appendChild(opt);
+        });
+        selectEl.appendChild(optgroup);
+      });
+    });
+  }
+
+  function syncInputsFromState() {
+    dom.fltDate.value = state.date || getTodayUTC();
+    dom.fltNumber.value = state.flightNumber || '';
+    dom.fltReg.value = state.registration || '';
+    dom.fltDep.value = state.depIcao || '';
+    dom.fltArr.value = state.arrIcao || '';
+    dom.fltStd.value = state.std || '';
+    dom.fltSta.value = state.sta || '';
+
+    dom.oooiOut.value = state.out || '';
+    dom.oooiOff.value = state.off || '';
+    dom.oooiOn.value = state.on || '';
+    dom.oooiIn.value = state.in || '';
+
+    dom.depDelayCode.value = state.depDelayCode || '';
+    dom.depDelayRemarks.value = state.depDelayRemarks || '';
+    dom.arrDelayCode.value = state.arrDelayCode || '';
+    dom.arrDelayRemarks.value = state.arrDelayRemarks || '';
+
+    dom.fuelOffChocks.value = state.fuelOffChocks || '';
+    dom.fuelTakeoff.value = state.fuelTakeoff || '';
+    dom.fuelOnChocks.value = state.fuelOnChocks || '';
+    dom.fuelPlannedBlock.value = state.plannedBlockFuel || '';
+    dom.fuelPlannedTrip.value = state.plannedTripFuel || '';
+    dom.fltRemarks.value = state.remarks || '';
+    dom.ofpRawText.value = state.ofpRawText || '';
+
+    updateFuelUnitUI();
+    updateFieldSourceBadges();
+    updateLockUI();
+    recalculateAndRender();
+  }
+
+  function updateFuelUnitUI() {
+    const isKg = state.fuelUnit !== 'lbs';
+    dom.btnUnitKg.setAttribute('aria-pressed', String(isKg));
+    dom.btnUnitLbs.setAttribute('aria-pressed', String(!isKg));
+    const unitUpper = isKg ? 'KG' : 'LBS';
+    document.querySelectorAll('[data-fuel-unit-label]').forEach((el) => {
+      el.textContent = unitUpper;
+    });
+  }
+
+  function setSingleBadge(badgeEl, groupEl, status) {
+    if (!badgeEl || !groupEl) return;
+    groupEl.classList.remove('is-autofilled', 'is-manual-needed');
+    if (status === 'auto') {
+      badgeEl.hidden = false;
+      badgeEl.className = 'field-source-badge is-auto mono';
+      badgeEl.textContent = 'OFP Auto';
+      groupEl.classList.add('is-autofilled');
+    } else if (status === 'manual') {
+      badgeEl.hidden = false;
+      badgeEl.className = 'field-source-badge is-manual mono';
+      badgeEl.textContent = 'Manual Req';
+      groupEl.classList.add('is-manual-needed');
+    } else {
+      badgeEl.hidden = true;
+      badgeEl.textContent = '';
+    }
+  }
+
+  function updateFieldSourceBadges() {
+    const fs = state.fieldSources || {};
+    setSingleBadge(document.getElementById('badge-date'), document.getElementById('group-date'), fs.date);
+    setSingleBadge(document.getElementById('badge-flightNumber'), document.getElementById('group-flightNumber'), fs.flightNumber);
+    setSingleBadge(document.getElementById('badge-registration'), document.getElementById('group-registration'), fs.registration);
+    setSingleBadge(document.getElementById('badge-std'), document.getElementById('group-std'), fs.std);
+    setSingleBadge(document.getElementById('badge-sta'), document.getElementById('group-sta'), fs.sta);
+    setSingleBadge(document.getElementById('badge-plannedBlockFuel'), document.getElementById('group-plannedBlockFuel'), fs.plannedBlockFuel);
+    setSingleBadge(document.getElementById('badge-plannedTripFuel'), document.getElementById('group-plannedTripFuel'), fs.plannedTripFuel);
+
+    // Combined Route badge (DEP + ARR)
+    const routeStatus =
+      fs.depIcao === 'auto' && fs.arrIcao === 'auto'
+        ? 'auto'
+        : fs.depIcao === 'manual' || fs.arrIcao === 'manual'
+        ? 'manual'
+        : null;
+    setSingleBadge(document.getElementById('badge-route'), document.getElementById('group-route'), routeStatus);
+  }
+
+  function updateLockUI() {
+    const locked = Boolean(state.isClosed);
+
+    // Disable/enable form controls while keeping Export/Print/Unlock active
+    const lockableControls = [
+      dom.fltDate,
+      dom.fltNumber,
+      dom.fltReg,
+      dom.fltDep,
+      dom.fltArr,
+      dom.fltStd,
+      dom.fltSta,
+      dom.oooiOut,
+      dom.oooiOff,
+      dom.oooiOn,
+      dom.oooiIn,
+      dom.depDelayCode,
+      dom.depDelayRemarks,
+      dom.arrDelayCode,
+      dom.arrDelayRemarks,
+      dom.btnUnitKg,
+      dom.btnUnitLbs,
+      dom.fuelOffChocks,
+      dom.fuelTakeoff,
+      dom.fuelOnChocks,
+      dom.fuelPlannedBlock,
+      dom.fuelPlannedTrip,
+      dom.btnApplyPlannedBlock,
+      dom.fltRemarks,
+      dom.ofpRawText,
+      dom.ofpFileInput,
+      dom.btnUploadOfp,
+      dom.btnParseOfp,
+      dom.btnClearOfp
+    ];
+
+    lockableControls.forEach((el) => {
+      if (el) el.disabled = locked;
+    });
+
+    document.querySelectorAll('[data-now-target], [data-sample]').forEach((btn) => {
+      btn.disabled = locked;
+    });
+
+    dom.closedStrip.hidden = !locked;
+    if (locked && state.closedAt) {
+      dom.closedTimestampDisplay.textContent = `Flight Closed & Locked — ${formatClosedTimestamp(state.closedAt)}`;
+    }
+
+    dom.btnCloseFlight.hidden = locked;
+    dom.btnFooterUnlock.hidden = !locked;
+    dom.btnExportPdf.disabled = !locked;
+    dom.btnPrintLog.disabled = !locked;
+  }
+
+  function recalculateAndRender() {
+    const m = computeDerivedMetrics(state);
+    const unitUpper = state.fuelUnit === 'lbs' ? 'LBS' : 'KG';
+
+    // 1. Block & Flight Time Readouts
+    dom.calcBlockTime.textContent = formatMinutesHHMM(m.blockMins);
+    dom.badgeBlockRollover.hidden = !m.blockRollover;
+    if (m.blockMins !== null) {
+      const decHrs = (m.blockMins / 60).toFixed(2);
+      dom.calcBlockSub.textContent = `${m.blockMins} mins (${decHrs} hrs)`;
+    } else {
+      dom.calcBlockSub.textContent = 'Awaiting OUT & IN';
+    }
+
+    dom.calcFlightTime.textContent = formatMinutesHHMM(m.flightMins);
+    dom.badgeFlightRollover.hidden = !m.flightRollover;
+    if (m.flightMins !== null) {
+      const decHrs = (m.flightMins / 60).toFixed(2);
+      const taxiSummary =
+        m.taxiOutMins !== null && m.taxiInMins !== null
+          ? `Taxi ${m.taxiOutMins}m out / ${m.taxiInMins}m in`
+          : `${m.flightMins} mins (${decHrs} hrs)`;
+      dom.calcFlightSub.textContent = taxiSummary;
+    } else {
+      dom.calcFlightSub.textContent = 'Awaiting OFF & ON';
+    }
+
+    // 2. Chronological Warnings
+    if (m.chronoWarnings.length > 0) {
+      dom.chronoBanner.hidden = false;
+      dom.chronoList.innerHTML = m.chronoWarnings.map((w) => `<li>${escapeHtml(w)}</li>`).join('');
+    } else {
+      dom.chronoBanner.hidden = true;
+      dom.chronoList.innerHTML = '';
+    }
+
+    // 3. Departure Schedule Variance & Dynamic Delay Card
+    dom.tileDepVariance.classList.toggle('is-delayed', m.isDepDelayed);
+    if (m.depVariance === null) {
+      dom.calcDepVariance.textContent = '--';
+      dom.calcDepSub.textContent = 'Compare OUT vs STD';
+    } else if (m.depVariance > 0) {
+      dom.calcDepVariance.textContent = `+${String(m.depVariance).padStart(2, '0')}m`;
+      dom.calcDepSub.textContent = `Delayed vs STD ${state.std}Z`;
+    } else if (m.depVariance === 0) {
+      dom.calcDepVariance.textContent = 'ON TIME';
+      dom.calcDepSub.textContent = `Exact STD ${state.std}Z`;
+    } else {
+      dom.calcDepVariance.textContent = `${m.depVariance}m`;
+      dom.calcDepSub.textContent = `Early vs STD ${state.std}Z`;
+    }
+
+    dom.depDelayCard.hidden = !m.isDepDelayed;
+    if (m.isDepDelayed) {
+      dom.depDelayPill.textContent = formatDelayDuration(m.depVariance);
+    }
+
+    // 4. Arrival Schedule Variance & Dynamic Delay Card
+    dom.tileArrVariance.classList.toggle('is-delayed', m.isArrDelayed);
+    if (m.arrVariance === null) {
+      dom.calcArrVariance.textContent = '--';
+      dom.calcArrSub.textContent = 'Compare IN vs STA';
+    } else if (m.arrVariance > 0) {
+      dom.calcArrVariance.textContent = `+${String(m.arrVariance).padStart(2, '0')}m`;
+      dom.calcArrSub.textContent = `Delayed vs STA ${state.sta}Z`;
+    } else if (m.arrVariance === 0) {
+      dom.calcArrVariance.textContent = 'ON TIME';
+      dom.calcArrSub.textContent = `Exact STA ${state.sta}Z`;
+    } else {
+      dom.calcArrVariance.textContent = `${m.arrVariance}m`;
+      dom.calcArrSub.textContent = `Early vs STA ${state.sta}Z`;
+    }
+
+    dom.arrDelayCard.hidden = !m.isArrDelayed;
+    if (m.isArrDelayed) {
+      dom.arrDelayPill.textContent = formatDelayDuration(m.arrVariance);
+    }
+
+    // 5. Fuel Errors & Calculated Burns
+    const hasFuelErr = m.fuelErrors.length > 0;
+    dom.fuelErrorBanner.hidden = !hasFuelErr;
+    dom.fuelErrorList.innerHTML = m.fuelErrors.map((e) => `<li>${escapeHtml(e)}</li>`).join('');
+
+    dom.tileTaxiFuel.classList.toggle('is-error', m.taxiFuel !== null && m.taxiFuel < 0);
+    dom.tileTripBurn.classList.toggle('is-error', m.tripBurn !== null && m.tripBurn < 0);
+    dom.tileBlockUsed.classList.toggle('is-error', m.blockFuelUsed !== null && m.blockFuelUsed < 0);
+
+    dom.calcTaxiFuel.textContent =
+      m.taxiFuel !== null ? `${formatNumber(m.taxiFuel)} ${unitUpper}` : '--';
+    dom.calcTaxiSub.textContent =
+      m.taxiFuel !== null && m.taxiFuel >= 0 ? 'Ground taxi burn' : 'Off-Chocks minus Takeoff';
+
+    dom.calcTripBurn.textContent =
+      m.tripBurn !== null ? `${formatNumber(m.tripBurn)} ${unitUpper}` : '--';
+    if (m.tripBurn !== null && m.tripVsPlan !== null) {
+      const sign = m.tripVsPlan > 0 ? '+' : '';
+      dom.calcTripSub.textContent = `${sign}${formatNumber(m.tripVsPlan)} ${unitUpper} vs OFP Trip`;
+    } else if (m.tripBurn !== null && m.flightMins && m.flightMins > 0) {
+      const burnRate = Math.round((m.tripBurn / m.flightMins) * 60);
+      dom.calcTripSub.textContent = `Avg ${formatNumber(burnRate)} ${unitUpper}/hr`;
+    } else {
+      dom.calcTripSub.textContent = 'Takeoff minus On-Chocks';
+    }
+
+    dom.calcBlockUsed.textContent =
+      m.blockFuelUsed !== null ? `${formatNumber(m.blockFuelUsed)} ${unitUpper}` : '--';
+    if (m.blockFuelUsed !== null && state.fuelOnChocks !== '') {
+      dom.calcBlockUsedSub.textContent = `Rem: ${formatNumber(Number(state.fuelOnChocks))} ${unitUpper} at chocks`;
+    } else {
+      dom.calcBlockUsedSub.textContent = 'Off-Chocks minus On-Chocks';
+    }
+
+    // Quick-copy planned block button visibility
+    dom.btnApplyPlannedBlock.hidden =
+      state.isClosed || !state.plannedBlockFuel || state.fuelOffChocks === state.plannedBlockFuel;
+
+    renderPrintSheet(m);
+  }
+
+  /* ========================================================================
+     Full Pre-Close Validation
+     ======================================================================== */
+  function clearValidationHighlights() {
+    document.querySelectorAll('.field-group.has-error').forEach((el) => el.classList.remove('has-error'));
+    document.querySelectorAll('.input-control.is-invalid').forEach((el) => el.classList.remove('is-invalid'));
+    dom.validationBanner.hidden = true;
+    dom.validationList.innerHTML = '';
+  }
+
+  function flagInvalid(inputEl, groupId, errors, message) {
+    if (inputEl) inputEl.classList.add('is-invalid');
+    const grp = groupId ? document.getElementById(groupId) : null;
+    if (grp) grp.classList.add('has-error');
+    errors.push({ el: inputEl, message });
+  }
+
+  function validateForClose() {
+    clearValidationHighlights();
+    const errors = [];
+
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(state.date)) {
+      flagInvalid(dom.fltDate, 'group-date', errors, 'Enter a valid UTC Flight Date.');
+    }
+
+    if (!state.flightNumber.trim()) {
+      flagInvalid(dom.fltNumber, 'group-flightNumber', errors, 'Flight Number is required (e.g., BAW117).');
+    }
+
+    if (!/^[A-Z]{4}$/.test(state.depIcao)) {
+      flagInvalid(dom.fltDep, 'group-route', errors, 'Departure ICAO must be a 4-letter airport code (e.g., EGLL).');
+    }
+
+    if (!/^[A-Z]{4}$/.test(state.arrIcao)) {
+      flagInvalid(dom.fltArr, 'group-route', errors, 'Arrival ICAO must be a 4-letter airport code (e.g., KJFK).');
+    }
+
+    if (!isValidHHMM(state.std)) {
+      flagInvalid(dom.fltStd, 'group-std', errors, 'Scheduled Off-Chocks (STD) must be valid 24-hour UTC (HH:MM).');
+    }
+
+    if (!isValidHHMM(state.sta)) {
+      flagInvalid(dom.fltSta, 'group-sta', errors, 'Scheduled On-Chocks (STA) must be valid 24-hour UTC (HH:MM).');
+    }
+
+    if (!isValidHHMM(state.out)) {
+      flagInvalid(dom.oooiOut, 'group-out', errors, 'Off-Chocks (OUT) time is required in 24-hour UTC (HH:MM).');
+    }
+    if (!isValidHHMM(state.off)) {
+      flagInvalid(dom.oooiOff, 'group-off', errors, 'Airborne (OFF) time is required in 24-hour UTC (HH:MM).');
+    }
+    if (!isValidHHMM(state.on)) {
+      flagInvalid(dom.oooiOn, 'group-on', errors, 'Landed (ON) time is required in 24-hour UTC (HH:MM).');
+    }
+    if (!isValidHHMM(state.in)) {
+      flagInvalid(dom.oooiIn, 'group-in', errors, 'On-Chocks (IN) time is required in 24-hour UTC (HH:MM).');
+    }
+
+    const m = computeDerivedMetrics(state);
+
+    // Dynamic Delay Reason Validation
+    if (m.isDepDelayed && !state.depDelayCode) {
+      flagInvalid(
+        dom.depDelayCode,
+        'group-dep-delay-code',
+        errors,
+        `Departure Delay Reason (IATA code) is required because Off-Chocks exceeds STD by +${m.depVariance} mins.`
+      );
+    }
+    if (m.isDepDelayed && state.depDelayCode === '99' && !state.depDelayRemarks.trim()) {
+      flagInvalid(
+        dom.depDelayRemarks,
+        null,
+        errors,
+        'Please specify Departure Delay Remarks when selecting IATA Code 99 (Other).'
+      );
+    }
+
+    if (m.isArrDelayed && !state.arrDelayCode) {
+      flagInvalid(
+        dom.arrDelayCode,
+        'group-arr-delay-code',
+        errors,
+        `Arrival Delay Reason (IATA code) is required because On-Chocks exceeds STA by +${m.arrVariance} mins.`
+      );
+    }
+    if (m.isArrDelayed && state.arrDelayCode === '99' && !state.arrDelayRemarks.trim()) {
+      flagInvalid(
+        dom.arrDelayRemarks,
+        null,
+        errors,
+        'Please specify Arrival Delay Remarks when selecting IATA Code 99 (Other).'
+      );
+    }
+
+    // Fuel Validation
+    const fOff = parseFuelValue(state.fuelOffChocks);
+    const fTo = parseFuelValue(state.fuelTakeoff);
+    const fIn = parseFuelValue(state.fuelOnChocks);
+
+    if (fOff === null || fOff < 0) {
+      flagInvalid(dom.fuelOffChocks, 'group-fuel-off-chocks', errors, 'Enter a valid Off-Chocks (Block) Fuel quantity.');
+    }
+    if (fTo === null || fTo < 0) {
+      flagInvalid(dom.fuelTakeoff, 'group-fuel-takeoff', errors, 'Enter a valid Takeoff Fuel quantity.');
+    }
+    if (fIn === null || fIn < 0) {
+      flagInvalid(dom.fuelOnChocks, 'group-fuel-on-chocks', errors, 'Enter a valid On-Chocks (Shutdown) Fuel quantity.');
+    }
+
+    if (fOff !== null && fTo !== null && fTo > fOff) {
+      flagInvalid(dom.fuelTakeoff, 'group-fuel-takeoff', errors, 'Takeoff Fuel cannot exceed Off-Chocks Block Fuel.');
+    }
+    if (fTo !== null && fIn !== null && fIn > fTo) {
+      flagInvalid(dom.fuelOnChocks, 'group-fuel-on-chocks', errors, 'On-Chocks Shutdown Fuel cannot exceed Takeoff Fuel.');
+    }
+
+    return { errors, metrics: m };
+  }
+
+  /* ========================================================================
+     Close, Unlock, History Management & JSON Backup
+     ======================================================================== */
+  function handleCloseFlight() {
+    const { errors, metrics } = validateForClose();
+
+    if (errors.length > 0) {
+      dom.validationBanner.hidden = false;
+      dom.validationList.innerHTML = errors.map((e) => `<li>${escapeHtml(e.message)}</li>`).join('');
+      dom.validationBanner.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (errors[0].el) errors[0].el.focus({ preventScroll: true });
+      return;
+    }
+
+    if (metrics.chronoWarnings.length > 0) {
+      const proceed = window.confirm(
+        `OOOI Chronological Warning:\n\n• ${metrics.chronoWarnings.join('\n• ')}\n\nConfirm these UTC times are intentional and close flight?`
+      );
+      if (!proceed) return;
+    }
+
+    state.isClosed = true;
+    state.closedAt = new Date().toISOString();
+
+    // Save snapshot into Flight History (update existing recordId if edited, else unshift)
+    const snapshot = JSON.parse(JSON.stringify(state));
+    snapshot.summary = {
+      blockTime: formatMinutesHHMM(metrics.blockMins),
+      flightTime: formatMinutesHHMM(metrics.flightMins),
+      depDelayMins: metrics.isDepDelayed ? metrics.depVariance : 0,
+      arrDelayMins: metrics.isArrDelayed ? metrics.arrVariance : 0,
+      taxiFuel: metrics.taxiFuel,
+      tripBurn: metrics.tripBurn,
+      blockFuelUsed: metrics.blockFuelUsed
+    };
+
+    const existingIdx = historyRecords.findIndex((r) => r.recordId === snapshot.recordId);
+    if (existingIdx >= 0) {
+      historyRecords[existingIdx] = snapshot;
+    } else {
+      historyRecords.unshift(snapshot);
+    }
+
+    saveHistory();
+    saveActiveFlight();
+    updateLockUI();
+    recalculateAndRender();
+    showToast(`Flight ${state.flightNumber} closed & saved to Flight History.`);
+  }
+
+  function handleUnlockFlight() {
+    state.isClosed = false;
+    saveActiveFlight();
+    updateLockUI();
+    recalculateAndRender();
+    showToast('Flight unlocked for editing. Re-close when amendments are complete.');
+  }
+
+  function handleNewSector() {
+    const hasData =
+      state.flightNumber ||
+      state.depIcao ||
+      state.arrIcao ||
+      state.out ||
+      state.fuelOffChocks;
+
+    if (hasData && !state.isClosed) {
+      const ok = window.confirm(
+        'Clear current unclosed flight inputs and start a new blank sector?'
+      );
+      if (!ok) return;
+    }
+
+    clearValidationHighlights();
+    dom.ofpFeedback.hidden = true;
+    state = createBlankFlightState();
+    saveActiveFlight();
+    syncInputsFromState();
+    showToast('New sector initialized.');
+  }
+
+  function renderHistoryDrawer() {
+    dom.historyCountBadge.textContent = String(historyRecords.length);
+
+    if (historyRecords.length === 0) {
+      dom.historyList.innerHTML = `
+        <div class="empty-history">
+          <p style="margin:0 0 0.35rem; font-weight:600; color:var(--text-primary);">No Closed Flights Yet</p>
+          <p style="margin:0;">Closed flights are automatically archived here on your device for instant recall, PDF export, or JSON backup.</p>
+        </div>
+      `;
+      return;
+    }
+
+    dom.historyList.innerHTML = historyRecords
+      .map((rec) => {
+        const isCurrent = rec.recordId === state.recordId;
+        const unit = (rec.fuelUnit || 'kg').toUpperCase();
+        const blockStr = rec.summary ? rec.summary.blockTime : '--:--';
+        const fltStr = rec.summary ? rec.summary.flightTime : '--:--';
+        const usedStr =
+          rec.summary && rec.summary.blockFuelUsed !== null
+            ? `${formatNumber(rec.summary.blockFuelUsed)} ${unit}`
+            : '--';
+        const regTag = rec.registration ? ` &bull; ${escapeHtml(rec.registration)}` : '';
+
+        return `
+          <article class="history-item ${isCurrent ? 'is-active' : ''}" data-record-id="${escapeHtml(rec.recordId)}">
+            <div class="history-item-top">
+              <span class="history-flt-title mono">${escapeHtml(rec.flightNumber || 'FLT')} &bull; ${escapeHtml(rec.depIcao || '----')}&rarr;${escapeHtml(rec.arrIcao || '----')}</span>
+              <span class="history-date mono">${escapeHtml(rec.date || '')}</span>
+            </div>
+            <div class="history-meta-row mono">
+              <span>BLK ${escapeHtml(blockStr)}</span>
+              <span>FLT ${escapeHtml(fltStr)}</span>
+              <span>USED ${escapeHtml(usedStr)}${regTag}</span>
+            </div>
+            <div class="history-actions">
+              <button type="button" class="btn btn-sm" data-history-action="load" data-id="${escapeHtml(rec.recordId)}">Load</button>
+              <button type="button" class="btn btn-sm btn-primary" data-history-action="pdf" data-id="${escapeHtml(rec.recordId)}">Export PDF</button>
+              <button type="button" class="btn btn-sm btn-danger-ghost" data-history-action="delete" data-id="${escapeHtml(rec.recordId)}" style="margin-left:auto;">Delete</button>
+            </div>
+          </article>
+        `;
+      })
+      .join('');
+  }
+
+  function openHistoryDrawer() {
+    dom.drawerBackdrop.classList.add('is-open');
+    dom.historyDrawer.classList.add('is-open');
+    dom.historyDrawer.setAttribute('aria-hidden', 'false');
+    dom.btnOpenHistory.setAttribute('aria-expanded', 'true');
+  }
+
+  function closeHistoryDrawer() {
+    dom.drawerBackdrop.classList.remove('is-open');
+    dom.historyDrawer.classList.remove('is-open');
+    dom.historyDrawer.setAttribute('aria-hidden', 'true');
+    dom.btnOpenHistory.setAttribute('aria-expanded', 'false');
+  }
+
+  function exportHistoryJSON() {
+    if (historyRecords.length === 0) {
+      showToast('No closed flights in history to export.');
+      return;
+    }
+    const payload = {
+      app: 'FltSumm',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      flights: historyRecords
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `FltSumm_History_${getTodayUTC()}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast(`Exported ${historyRecords.length} flight(s) to JSON.`);
+  }
+
+  async function importHistoryJSON(file) {
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const incoming = Array.isArray(parsed)
+        ? parsed
+        : parsed && Array.isArray(parsed.flights)
+        ? parsed.flights
+        : null;
+
+      if (!incoming) {
+        throw new Error('Invalid FltSumm backup format.');
+      }
+
+      const existingIds = new Set(historyRecords.map((r) => r.recordId));
+      let added = 0;
+      let updated = 0;
+
+      incoming.forEach((item) => {
+        if (!item || typeof item !== 'object' || !item.flightNumber || !item.date) return;
+        if (!item.recordId) {
+          item.recordId = `flt_imp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        }
+        if (existingIds.has(item.recordId)) {
+          const idx = historyRecords.findIndex((r) => r.recordId === item.recordId);
+          if (idx >= 0) {
+            historyRecords[idx] = item;
+            updated++;
+          }
+        } else {
+          historyRecords.push(item);
+          existingIds.add(item.recordId);
+          added++;
+        }
+      });
+
+      historyRecords.sort((a, b) => String(b.closedAt || b.date).localeCompare(String(a.closedAt || a.date)));
+      saveHistory();
+      showToast(`Imported backup: ${added} added, ${updated} updated.`);
+    } catch (err) {
+      showToast(`JSON Import failed: ${err.message}`);
+    } finally {
+      dom.importJsonInput.value = '';
+    }
+  }
+
+  /* ========================================================================
+     OFP Parsing Integration (parser.js)
+     ======================================================================== */
+  const FIELD_LABELS = {
+    date: 'Date (UTC)',
+    flightNumber: 'Flight No',
+    depIcao: 'Departure ICAO',
+    arrIcao: 'Arrival ICAO',
+    registration: 'Aircraft Reg',
+    std: 'STD',
+    sta: 'STA',
+    plannedBlockFuel: 'Planned Block Fuel',
+    plannedTripFuel: 'Planned Trip Fuel'
+  };
+
+  function runOFPParse() {
+    if (state.isClosed) return;
+    const raw = dom.ofpRawText.value;
+    state.ofpRawText = raw;
+
+    if (!raw.trim()) {
+      dom.ofpFeedback.hidden = false;
+      dom.ofpFeedback.className = 'ofp-parse-feedback is-partial';
+      dom.ofpFeedback.textContent = 'Paste OFP text or upload an OFP PDF first.';
+      return;
+    }
+
+    const result = window.OFPParser.parseOFPText(raw);
+    const ext = result.extracted;
+
+    const newSources = {};
+    const applyField = (stateKey, val) => {
+      if (val) {
+        state[stateKey] = val;
+        newSources[stateKey] = 'auto';
+      } else {
+        newSources[stateKey] = state[stateKey] ? 'edited' : 'manual';
+      }
+    };
+
+    applyField('date', ext.date);
+    applyField('flightNumber', ext.flightNumber);
+    applyField('depIcao', ext.depIcao);
+    applyField('arrIcao', ext.arrIcao);
+    applyField('registration', ext.registration);
+    applyField('std', ext.std);
+    applyField('sta', ext.sta);
+    applyField('plannedBlockFuel', ext.plannedBlockFuel);
+    applyField('plannedTripFuel', ext.plannedTripFuel);
+
+    if (ext.fuelUnit === 'kg' || ext.fuelUnit === 'lbs') {
+      state.fuelUnit = ext.fuelUnit;
+    }
+
+    state.fieldSources = newSources;
+    clearValidationHighlights();
+    syncInputsFromState();
+    saveActiveFlight();
+
+    // Show detailed extraction report
+    const filledNames = result.autoFilledFields.map((k) => FIELD_LABELS[k]);
+    const missingNames = result.missingFields.map((k) => FIELD_LABELS[k]);
+
+    dom.ofpFeedback.hidden = false;
+    if (filledNames.length > 0 && missingNames.length === 0) {
+      dom.ofpFeedback.className = 'ofp-parse-feedback is-ok';
+      dom.ofpFeedback.innerHTML = `<strong>OFP Parsed (${filledNames.length}/9 fields auto-filled):</strong> ${escapeHtml(filledNames.join(', '))}. Review &amp; edit any field freely.`;
+    } else if (filledNames.length > 0) {
+      dom.ofpFeedback.className = 'ofp-parse-feedback is-partial';
+      dom.ofpFeedback.innerHTML = `<strong>Auto-filled (${filledNames.length}):</strong> ${escapeHtml(filledNames.join(', '))}.<br><strong>Manual entry needed:</strong> ${escapeHtml(missingNames.join(', '))}.`;
+    } else {
+      dom.ofpFeedback.className = 'ofp-parse-feedback is-partial';
+      dom.ofpFeedback.innerHTML = `No standard OFP patterns matched. Please enter Flight Identification fields manually below.`;
+    }
+  }
+
+  async function handleOFPFileUpload(file) {
+    if (!file || state.isClosed) return;
+    dom.uploadOfpLabel.textContent = 'Reading OFP...';
+    dom.btnUploadOfp.disabled = true;
+
+    try {
+      let extractedText = '';
+      const isPdf =
+        file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+
+      if (isPdf) {
+        extractedText = await window.OFPParser.extractTextFromPDF(file);
+      } else {
+        extractedText = await file.text();
+      }
+
+      dom.ofpRawText.value = extractedText;
+      state.ofpRawText = extractedText;
+      runOFPParse();
+      showToast(`Parsed ${file.name}`);
+    } catch (err) {
+      dom.ofpFeedback.hidden = false;
+      dom.ofpFeedback.className = 'ofp-parse-feedback is-partial';
+      dom.ofpFeedback.textContent = err.message || 'Unable to read PDF file.';
+    } finally {
+      dom.uploadOfpLabel.textContent = 'Select OFP PDF / TXT';
+      dom.btnUploadOfp.disabled = state.isClosed;
+      dom.ofpFileInput.value = '';
+    }
+  }
+
+  /* ========================================================================
+     PDF Generation (jsPDF) & Offline @media print Fallback
+     ======================================================================== */
+  function buildPdfFilename(rec) {
+    const dt = (rec.date || getTodayUTC()).replace(/[^0-9-]/g, '');
+    const flt = (rec.flightNumber || 'FLIGHT').trim().replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+    const dep = (rec.depIcao || 'XXXX').trim().replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+    const arr = (rec.arrIcao || 'XXXX').trim().replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+    return `${dt}_${flt}_${dep}-${arr}.pdf`;
+  }
+
+  function renderPrintSheet(metricsOverride, recordOverride) {
+    const rec = recordOverride || state;
+    const m = metricsOverride || computeDerivedMetrics(rec);
+    const unit = (rec.fuelUnit || 'kg').toUpperCase();
+
+    const depDelayDesc = m.isDepDelayed
+      ? `+${m.depVariance} mins — IATA ${rec.depDelayCode ? (IATA_CODE_MAP[rec.depDelayCode] || rec.depDelayCode) : 'Unspecified'}${rec.depDelayRemarks ? ` (${rec.depDelayRemarks})` : ''}`
+      : m.depVariance !== null
+      ? `On Time / Early (${m.depVariance <= 0 ? `${m.depVariance} mins` : '0 mins'})`
+      : '--';
+
+    const arrDelayDesc = m.isArrDelayed
+      ? `+${m.arrVariance} mins — IATA ${rec.arrDelayCode ? (IATA_CODE_MAP[rec.arrDelayCode] || rec.arrDelayCode) : 'Unspecified'}${rec.arrDelayRemarks ? ` (${rec.arrDelayRemarks})` : ''}`
+      : m.arrVariance !== null
+      ? `On Time / Early (${m.arrVariance <= 0 ? `${m.arrVariance} mins` : '0 mins'})`
+      : '--';
+
+    dom.printSheet.innerHTML = `
+      <div class="print-header">
+        <div>
+          <h1>POST-FLIGHT OOOI &amp; FUEL LOG</h1>
+          <div style="font-size:10pt; color:#334155; margin-top:2px;">
+            <strong>${escapeHtml(rec.flightNumber || '--')}</strong> &bull;
+            ${escapeHtml(rec.depIcao || '----')} &rarr; ${escapeHtml(rec.arrIcao || '----')} &bull;
+            Date: ${escapeHtml(rec.date || '--')} UTC
+          </div>
+        </div>
+        <div style="text-align:right; font-size:9pt; color:#475569;">
+          <div><strong>A/C Reg:</strong> ${escapeHtml(rec.registration || 'N/A')}</div>
+          <div><strong>Status:</strong> ${rec.isClosed ? 'CLOSED & VERIFIED' : 'DRAFT'}</div>
+        </div>
+      </div>
+
+      <div class="print-section">
+        <div class="print-section-title">1. Flight Identification &amp; Schedule (UTC)</div>
+        <table class="print-table">
+          <tr>
+            <th>Flight Date (UTC)</th><td>${escapeHtml(rec.date || '--')}</td>
+            <th>Flight Number</th><td><strong>${escapeHtml(rec.flightNumber || '--')}</strong></td>
+          </tr>
+          <tr>
+            <th>Departure / Arrival ICAO</th><td><strong>${escapeHtml(rec.depIcao || '----')} &rarr; ${escapeHtml(rec.arrIcao || '----')}</strong></td>
+            <th>Aircraft Registration</th><td>${escapeHtml(rec.registration || 'N/A')}</td>
+          </tr>
+          <tr>
+            <th>Scheduled Off-Chocks (STD)</th><td>${escapeHtml(rec.std || '--:--')} Z</td>
+            <th>Scheduled On-Chocks (STA)</th><td>${escapeHtml(rec.sta || '--:--')} Z</td>
+          </tr>
+        </table>
+      </div>
+
+      <div class="print-section">
+        <div class="print-section-title">2. OOOI Actuals &amp; Sector Durations (UTC)</div>
+        <table class="print-table">
+          <tr>
+            <th>Off-Chocks (OUT)</th><td><strong>${escapeHtml(rec.out || '--:--')} Z</strong></td>
+            <th>Airborne (OFF)</th><td><strong>${escapeHtml(rec.off || '--:--')} Z</strong></td>
+          </tr>
+          <tr>
+            <th>Landed (ON)</th><td><strong>${escapeHtml(rec.on || '--:--')} Z</strong></td>
+            <th>On-Chocks (IN)</th><td><strong>${escapeHtml(rec.in || '--:--')} Z</strong></td>
+          </tr>
+          <tr>
+            <th>Total Block Time</th><td><strong>${formatMinutesHHMM(m.blockMins)}</strong> (${m.blockMins ?? '--'} mins)${m.blockRollover ? ' [+1d 00:00Z]' : ''}</td>
+            <th>Total Flight Time</th><td><strong>${formatMinutesHHMM(m.flightMins)}</strong> (${m.flightMins ?? '--'} mins)${m.flightRollover ? ' [+1d 00:00Z]' : ''}</td>
+          </tr>
+          <tr>
+            <th>Taxi-Out Time</th><td>${m.taxiOutMins !== null ? `${m.taxiOutMins} mins` : '--'}</td>
+            <th>Taxi-In Time</th><td>${m.taxiInMins !== null ? `${m.taxiInMins} mins` : '--'}</td>
+          </tr>
+        </table>
+      </div>
+
+      <div class="print-section">
+        <div class="print-section-title">3. Schedule Punctuality &amp; IATA Delay Record</div>
+        <table class="print-table">
+          <tr>
+            <th>Departure Punctuality</th><td colspan="3">${escapeHtml(depDelayDesc)}</td>
+          </tr>
+          <tr>
+            <th>Arrival Punctuality</th><td colspan="3">${escapeHtml(arrDelayDesc)}</td>
+          </tr>
+        </table>
+      </div>
+
+      <div class="print-section">
+        <div class="print-section-title">4. Fuel Summary &amp; Burn Reconciliation (${escapeHtml(unit)})</div>
+        <table class="print-table">
+          <tr>
+            <th>Off-Chocks (Block Fuel)</th><td><strong>${formatNumber(parseFuelValue(rec.fuelOffChocks))} ${escapeHtml(unit)}</strong></td>
+            <th>OFP Planned Block Fuel</th><td>${rec.plannedBlockFuel ? `${formatNumber(parseFuelValue(rec.plannedBlockFuel))} ${escapeHtml(unit)}` : 'N/A'}</td>
+          </tr>
+          <tr>
+            <th>Takeoff Fuel</th><td><strong>${formatNumber(parseFuelValue(rec.fuelTakeoff))} ${escapeHtml(unit)}</strong></td>
+            <th>Calculated Taxi Fuel</th><td>${formatNumber(m.taxiFuel)} ${escapeHtml(unit)}</td>
+          </tr>
+          <tr>
+            <th>On-Chocks (Shutdown Fuel)</th><td><strong>${formatNumber(parseFuelValue(rec.fuelOnChocks))} ${escapeHtml(unit)}</strong></td>
+            <th>OFP Planned Trip Fuel</th><td>${rec.plannedTripFuel ? `${formatNumber(parseFuelValue(rec.plannedTripFuel))} ${escapeHtml(unit)}` : 'N/A'}</td>
+          </tr>
+          <tr>
+            <th>Flight Burn (Trip)</th><td><strong>${formatNumber(m.tripBurn)} ${escapeHtml(unit)}</strong>${m.tripVsPlan !== null ? ` (${m.tripVsPlan > 0 ? '+' : ''}${formatNumber(m.tripVsPlan)} vs OFP)` : ''}</td>
+            <th>Total Block Fuel Used</th><td><strong>${formatNumber(m.blockFuelUsed)} ${escapeHtml(unit)}</strong></td>
+          </tr>
+        </table>
+      </div>
+
+      <div class="print-section">
+        <div class="print-section-title">5. Operational Remarks</div>
+        <div style="padding:8px 10px; font-size:9.5pt;">
+          ${escapeHtml(rec.remarks || 'Nil operational remarks recorded.')}
+        </div>
+      </div>
+
+      <div class="print-footer">
+        <span>Flight Closed Timestamp: <strong>${escapeHtml(formatClosedTimestamp(rec.closedAt) || 'Not Closed')}</strong></span>
+        <span>Generated Locally via FltSumm EFB</span>
+      </div>
+    `;
+  }
+
+  function triggerPrintFallback(rec) {
+    const m = computeDerivedMetrics(rec);
+    renderPrintSheet(m, rec);
+    const originalTitle = document.title;
+    document.title = buildPdfFilename(rec).replace(/\.pdf$/i, '');
+    window.print();
+    setTimeout(() => {
+      document.title = originalTitle;
+      renderPrintSheet();
+    }, 600);
+  }
+
+  function generateFlightLogPDF(recordToExport) {
+    const rec = recordToExport || state;
+    if (!rec.isClosed) {
+      showToast('Close the flight first before exporting the official PDF log.');
+      return;
+    }
+
+    const jspdfNS = window.jspdf;
+    if (!jspdfNS || !jspdfNS.jsPDF) {
+      showToast('jsPDF unavailable offline — opening Print / Save as PDF view.');
+      triggerPrintFallback(rec);
+      return;
+    }
+
+    const { jsPDF } = jspdfNS;
+    const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+    const m = computeDerivedMetrics(rec);
+    const unit = (rec.fuelUnit || 'kg').toUpperCase();
+    const filename = buildPdfFilename(rec);
+
+    const pageW = 210;
+    const margin = 14;
+    const contentW = pageW - margin * 2;
+    let y = 14;
+
+    // Header Banner
+    doc.setFillColor(15, 23, 42);
+    doc.roundedRect(margin, y, contentW, 24, 2, 2, 'F');
+
+    doc.setTextColor(248, 250, 252);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(14);
+    doc.text('POST-FLIGHT OOOI & FUEL LOG', margin + 6, y + 9.5);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9.5);
+    doc.setTextColor(186, 230, 253);
+    doc.text(
+      `FLIGHT: ${rec.flightNumber || '--'}   |   ROUTE: ${rec.depIcao || '----'} - ${rec.arrIcao || '----'}   |   DATE: ${rec.date || '--'} UTC`,
+      margin + 6,
+      y + 17.5
+    );
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(248, 250, 252);
+    doc.text(`REG: ${rec.registration || 'N/A'}`, pageW - margin - 6, y + 10, { align: 'right' });
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(134, 239, 172);
+    doc.text('STATUS: CLOSED', pageW - margin - 6, y + 17.5, { align: 'right' });
+
+    y += 30;
+
+    // Helper: Section Title Bar
+    const drawSectionHeader = (title) => {
+      doc.setFillColor(241, 245, 249);
+      doc.setDrawColor(203, 213, 225);
+      doc.rect(margin, y, contentW, 7, 'FD');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.5);
+      doc.setTextColor(30, 41, 59);
+      doc.text(title.toUpperCase(), margin + 3.5, y + 4.8);
+      y += 7;
+    };
+
+    // Helper: Two-Column Key-Value Row
+    const drawDualRow = (k1, v1, k2, v2, boldValues = false) => {
+      const rowH = 7.5;
+      doc.setDrawColor(226, 232, 240);
+      doc.rect(margin, y, contentW, rowH);
+      doc.line(margin + contentW / 2, y, margin + contentW / 2, y + rowH);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.setTextColor(100, 116, 139);
+      doc.text(k1, margin + 3.5, y + 5);
+      doc.text(k2, margin + contentW / 2 + 3.5, y + 5);
+
+      doc.setFont('helvetica', boldValues ? 'bold' : 'normal');
+      doc.setFontSize(9.2);
+      doc.setTextColor(15, 23, 42);
+      doc.text(String(v1), margin + contentW / 2 - 3.5, y + 5, { align: 'right' });
+      doc.text(String(v2), margin + contentW - 3.5, y + 5, { align: 'right' });
+      y += rowH;
+    };
+
+    // Helper: Full-Width Row
+    const drawFullRow = (label, val, isAlert = false) => {
+      const wrapped = doc.splitTextToSize(String(val), contentW - 52);
+      const rowH = Math.max(7.5, wrapped.length * 4.6 + 3.2);
+      if (isAlert) {
+        doc.setFillColor(255, 251, 235);
+        doc.setDrawColor(252, 211, 77);
+        doc.rect(margin, y, contentW, rowH, 'FD');
+      } else {
+        doc.setDrawColor(226, 232, 240);
+        doc.rect(margin, y, contentW, rowH);
+      }
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.5);
+      doc.setTextColor(71, 85, 105);
+      doc.text(label, margin + 3.5, y + 5);
+
+      doc.setFont('helvetica', isAlert ? 'bold' : 'normal');
+      doc.setFontSize(8.8);
+      doc.setTextColor(isAlert ? 146 : 15, isAlert ? 64 : 23, isAlert ? 14 : 42);
+      doc.text(wrapped, margin + 48, y + 5);
+      y += rowH;
+    };
+
+    // 1. Flight Identification
+    drawSectionHeader('1. Flight Identification & Scheduled Times (UTC)');
+    drawDualRow('Date (UTC)', rec.date || '--', 'Flight Number', rec.flightNumber || '--', true);
+    drawDualRow(
+      'Route (DEP -> ARR)',
+      `${rec.depIcao || '----'} -> ${rec.arrIcao || '----'}`,
+      'Aircraft Registration',
+      rec.registration || 'N/A',
+      true
+    );
+    drawDualRow(
+      'Scheduled Off-Chocks (STD)',
+      `${rec.std || '--:--'} UTC`,
+      'Scheduled On-Chocks (STA)',
+      `${rec.sta || '--:--'} UTC`,
+      false
+    );
+
+    y += 5;
+
+    // 2. OOOI Times & Sector Durations
+    drawSectionHeader('2. OOOI Actuals & Calculated Durations (24H UTC)');
+    drawDualRow('1. Off-Chocks (OUT)', `${rec.out || '--:--'} UTC`, '2. Airborne (OFF)', `${rec.off || '--:--'} UTC`, true);
+    drawDualRow('3. Landed (ON)', `${rec.on || '--:--'} UTC`, '4. On-Chocks (IN)', `${rec.in || '--:--'} UTC`, true);
+    drawDualRow(
+      'Block Time (IN - OUT)',
+      `${formatMinutesHHMM(m.blockMins)} (${m.blockMins ?? '--'}m)${m.blockRollover ? ' +1d' : ''}`,
+      'Flight Time (ON - OFF)',
+      `${formatMinutesHHMM(m.flightMins)} (${m.flightMins ?? '--'}m)${m.flightRollover ? ' +1d' : ''}`,
+      true
+    );
+    drawDualRow(
+      'Taxi-Out Duration',
+      m.taxiOutMins !== null ? `${m.taxiOutMins} mins` : '--',
+      'Taxi-In Duration',
+      m.taxiInMins !== null ? `${m.taxiInMins} mins` : '--',
+      false
+    );
+
+    y += 5;
+
+    // 3. Delays
+    drawSectionHeader('3. Schedule Variance & IATA Delay Reporting');
+    const depText = m.isDepDelayed
+      ? `DELAYED +${m.depVariance} mins | IATA ${IATA_CODE_MAP[rec.depDelayCode] || rec.depDelayCode || '--'}${rec.depDelayRemarks ? ` | Remarks: ${rec.depDelayRemarks}` : ''}`
+      : `ON TIME / EARLY (${m.depVariance !== null ? `${m.depVariance} mins vs STD` : '--'})`;
+    const arrText = m.isArrDelayed
+      ? `DELAYED +${m.arrVariance} mins | IATA ${IATA_CODE_MAP[rec.arrDelayCode] || rec.arrDelayCode || '--'}${rec.arrDelayRemarks ? ` | Remarks: ${rec.arrDelayRemarks}` : ''}`
+      : `ON TIME / EARLY (${m.arrVariance !== null ? `${m.arrVariance} mins vs STA` : '--'})`;
+
+    drawFullRow('Departure vs STD', depText, m.isDepDelayed);
+    drawFullRow('Arrival vs STA', arrText, m.isArrDelayed);
+
+    y += 5;
+
+    // 4. Fuel Figures & Calculated Burns
+    drawSectionHeader(`4. Fuel Recording & Burn Reconciliation (${unit})`);
+    drawDualRow(
+      'Off-Chocks (Block Fuel)',
+      `${formatNumber(parseFuelValue(rec.fuelOffChocks))} ${unit}`,
+      'OFP Planned Block Fuel',
+      rec.plannedBlockFuel ? `${formatNumber(parseFuelValue(rec.plannedBlockFuel))} ${unit}` : 'N/A',
+      true
+    );
+    drawDualRow(
+      'Takeoff Fuel',
+      `${formatNumber(parseFuelValue(rec.fuelTakeoff))} ${unit}`,
+      'Taxi Fuel (Off-Chocks - T/O)',
+      `${formatNumber(m.taxiFuel)} ${unit}`,
+      true
+    );
+    drawDualRow(
+      'On-Chocks (Shutdown Fuel)',
+      `${formatNumber(parseFuelValue(rec.fuelOnChocks))} ${unit}`,
+      'OFP Planned Trip Fuel',
+      rec.plannedTripFuel ? `${formatNumber(parseFuelValue(rec.plannedTripFuel))} ${unit}` : 'N/A',
+      true
+    );
+    const tripDeltaNote =
+      m.tripVsPlan !== null ? ` (${m.tripVsPlan > 0 ? '+' : ''}${formatNumber(m.tripVsPlan)} vs Plan)` : '';
+    drawDualRow(
+      'Flight Burn / Trip (T/O - IN)',
+      `${formatNumber(m.tripBurn)} ${unit}${tripDeltaNote}`,
+      'Total Block Fuel Used',
+      `${formatNumber(m.blockFuelUsed)} ${unit}`,
+      true
+    );
+
+    y += 5;
+
+    // 5. Remarks & Sign-off Box
+    drawSectionHeader('5. Operational Remarks & Closure Certification');
+    drawFullRow('PIC / Ops Remarks', rec.remarks ? rec.remarks : 'Nil remarks.', false);
+    drawFullRow('Flight Closed (UTC)', formatClosedTimestamp(rec.closedAt), false);
+
+    // Signature Line at bottom of single page
+    const sigY = Math.max(y + 14, 268);
+    doc.setDrawColor(148, 163, 184);
+    doc.line(margin, sigY, margin + 78, sigY);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(100, 116, 139);
+    doc.text('Commander / PIC Verification Signature', margin, sigY + 4.5);
+    doc.text(
+      `Generated offline-ready via FltSumm EFB  |  File: ${filename}`,
+      pageW - margin,
+      sigY + 4.5,
+      { align: 'right' }
+    );
+
+    doc.save(filename);
+    showToast(`Saved ${filename}`);
+  }
+
+  /* ========================================================================
+     Theme, Clock, Network Status & Service Worker
+     ======================================================================== */
+  function applyTheme(theme) {
+    const resolved = theme === 'light' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', resolved);
+    if (dom.themeToggleLabel) {
+      dom.themeToggleLabel.textContent = resolved === 'dark' ? 'Day Mode' : 'Night Mode';
+    }
+    if (dom.metaThemeColor) {
+      dom.metaThemeColor.setAttribute('content', resolved === 'dark' ? '#0d131c' : '#eef2f6');
+    }
+    try {
+      localStorage.setItem(STORAGE_KEYS.THEME, resolved);
+    } catch (_) {}
+  }
+
+  function initTheme() {
+    let saved = 'dark';
+    try {
+      saved = localStorage.getItem(STORAGE_KEYS.THEME) || 'dark';
+    } catch (_) {}
+    applyTheme(saved);
+  }
+
+  function updateClockAndNetwork() {
+    const now = new Date();
+    if (dom.liveTime) dom.liveTime.textContent = formatUTCClock(now);
+    if (dom.liveDate) dom.liveDate.textContent = formatUTCDateReadable(now);
+
+    const online = navigator.onLine;
+    if (dom.netBadge && dom.netText) {
+      dom.netBadge.classList.toggle('is-offline', !online);
+      dom.netText.textContent = online ? 'Online / Cached' : 'Offline Ready';
+    }
+  }
+
+  function registerServiceWorker() {
+    if ('serviceWorker' in navigator && window.location.protocol !== 'file:') {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch((err) => {
+          console.warn('Service worker registration skipped:', err);
+        });
+      });
+    }
+  }
+
+  function showToast(msg) {
+    if (!dom.toast) return;
+    dom.toast.textContent = msg;
+    dom.toast.classList.add('is-visible');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      dom.toast.classList.remove('is-visible');
+    }, 3200);
+  }
+
+  function escapeHtml(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  /* ========================================================================
+     Event Listeners
+     ======================================================================== */
+  function markFieldEdited(fieldKey) {
+    if (state.fieldSources && state.fieldSources[fieldKey]) {
+      state.fieldSources[fieldKey] = 'edited';
+      updateFieldSourceBadges();
+    }
+  }
+
+  function bindEvents() {
+    // Theme toggle
+    dom.btnThemeToggle.addEventListener('click', () => {
+      const current = document.documentElement.getAttribute('data-theme');
+      applyTheme(current === 'dark' ? 'light' : 'dark');
+    });
+
+    // New Sector
+    dom.btnNewFlight.addEventListener('click', handleNewSector);
+
+    // History Drawer controls
+    dom.btnOpenHistory.addEventListener('click', openHistoryDrawer);
+    dom.btnCloseHistory.addEventListener('click', closeHistoryDrawer);
+    dom.drawerBackdrop.addEventListener('click', closeHistoryDrawer);
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && dom.historyDrawer.classList.contains('is-open')) {
+        closeHistoryDrawer();
+      }
+    });
+
+    dom.btnExportJson.addEventListener('click', exportHistoryJSON);
+    dom.btnImportJson.addEventListener('click', () => dom.importJsonInput.click());
+    dom.importJsonInput.addEventListener('change', (e) => {
+      const f = e.target.files && e.target.files[0];
+      if (f) importHistoryJSON(f);
+    });
+
+    dom.historyList.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-history-action]');
+      if (!btn) return;
+      const action = btn.getAttribute('data-history-action');
+      const recId = btn.getAttribute('data-id');
+      const targetRec = historyRecords.find((r) => r.recordId === recId);
+      if (!targetRec) return;
+
+      if (action === 'load') {
+        clearValidationHighlights();
+        state = Object.assign(createBlankFlightState(), JSON.parse(JSON.stringify(targetRec)));
+        saveActiveFlight();
+        syncInputsFromState();
+        renderHistoryDrawer();
+        closeHistoryDrawer();
+        showToast(`Loaded ${state.flightNumber} (${state.date}).`);
+      } else if (action === 'pdf') {
+        generateFlightLogPDF(targetRec);
+      } else if (action === 'delete') {
+        const ok = window.confirm(`Delete closed flight ${targetRec.flightNumber} (${targetRec.date}) from history?`);
+        if (!ok) return;
+        historyRecords = historyRecords.filter((r) => r.recordId !== recId);
+        saveHistory();
+        showToast('Flight removed from history.');
+      }
+    });
+
+    // OFP Parser events
+    dom.ofpRawText.addEventListener('input', () => {
+      state.ofpRawText = dom.ofpRawText.value;
+      saveActiveFlight();
+    });
+
+    dom.btnParseOfp.addEventListener('click', runOFPParse);
+    dom.btnClearOfp.addEventListener('click', () => {
+      if (state.isClosed) return;
+      dom.ofpRawText.value = '';
+      state.ofpRawText = '';
+      dom.ofpFeedback.hidden = true;
+      saveActiveFlight();
+    });
+
+    document.querySelectorAll('[data-sample]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (state.isClosed) return;
+        const key = btn.getAttribute('data-sample');
+        const sampleText = window.OFPParser.SAMPLE_OFPS[key];
+        if (sampleText) {
+          dom.ofpRawText.value = sampleText;
+          state.ofpRawText = sampleText;
+          runOFPParse();
+        }
+      });
+    });
+
+    dom.btnUploadOfp.addEventListener('click', () => dom.ofpFileInput.click());
+    dom.ofpFileInput.addEventListener('change', (e) => {
+      const f = e.target.files && e.target.files[0];
+      if (f) handleOFPFileUpload(f);
+    });
+
+    // Drag & drop OFP PDF/TXT
+    ['dragenter', 'dragover'].forEach((evt) => {
+      dom.ofpDropzone.addEventListener(evt, (e) => {
+        e.preventDefault();
+        if (!state.isClosed) dom.ofpDropzone.classList.add('is-dragover');
+      });
+    });
+    ['dragleave', 'drop'].forEach((evt) => {
+      dom.ofpDropzone.addEventListener(evt, (e) => {
+        e.preventDefault();
+        dom.ofpDropzone.classList.remove('is-dragover');
+      });
+    });
+    dom.ofpDropzone.addEventListener('drop', (e) => {
+      if (state.isClosed) return;
+      const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (f) handleOFPFileUpload(f);
+    });
+
+    // Flight ID inputs (auto-save on every keystroke)
+    dom.fltDate.addEventListener('input', () => {
+      state.date = dom.fltDate.value;
+      markFieldEdited('date');
+      dom.fltDate.classList.remove('is-invalid');
+      recalculateAndRender();
+      saveActiveFlight();
+    });
+
+    dom.fltNumber.addEventListener('input', () => {
+      const pos = dom.fltNumber.selectionStart;
+      dom.fltNumber.value = dom.fltNumber.value.toUpperCase().replace(/\s+/g, '');
+      if (pos !== null) dom.fltNumber.setSelectionRange(pos, pos);
+      state.flightNumber = dom.fltNumber.value;
+      markFieldEdited('flightNumber');
+      dom.fltNumber.classList.remove('is-invalid');
+      recalculateAndRender();
+      saveActiveFlight();
+    });
+
+    dom.fltReg.addEventListener('input', () => {
+      const pos = dom.fltReg.selectionStart;
+      dom.fltReg.value = dom.fltReg.value.toUpperCase().replace(/\s+/g, '');
+      if (pos !== null) dom.fltReg.setSelectionRange(pos, pos);
+      state.registration = dom.fltReg.value;
+      markFieldEdited('registration');
+      recalculateAndRender();
+      saveActiveFlight();
+    });
+
+    const bindIcaoInput = (inputEl, stateKey) => {
+      inputEl.addEventListener('input', () => {
+        const pos = inputEl.selectionStart;
+        inputEl.value = inputEl.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+        if (pos !== null) inputEl.setSelectionRange(pos, pos);
+        state[stateKey] = inputEl.value;
+        markFieldEdited(stateKey);
+        inputEl.classList.remove('is-invalid');
+        recalculateAndRender();
+        saveActiveFlight();
+      });
+    };
+    bindIcaoInput(dom.fltDep, 'depIcao');
+    bindIcaoInput(dom.fltArr, 'arrIcao');
+
+    // Strict 24-hour UTC HH:MM inputs (STD, STA, OUT, OFF, ON, IN)
+    const bindTimeInput = (inputEl, stateKey, sourceKey) => {
+      inputEl.addEventListener('input', () => {
+        let val = inputEl.value.replace(/[^0-9:]/g, '');
+        // Auto-convert 4 consecutive digits like 1425 -> 14:25 immediately
+        if (/^\d{4}$/.test(val)) {
+          const hh = val.slice(0, 2);
+          const mm = val.slice(2, 4);
+          if (Number(hh) < 24 && Number(mm) < 60) {
+            val = `${hh}:${mm}`;
+          }
+        }
+        inputEl.value = val;
+        state[stateKey] = val;
+        if (sourceKey) markFieldEdited(sourceKey);
+        inputEl.classList.remove('is-invalid');
+        recalculateAndRender();
+        saveActiveFlight();
+      });
+
+      inputEl.addEventListener('blur', () => {
+        const normalized = normalizeHHMMInput(inputEl.value);
+        inputEl.value = normalized;
+        state[stateKey] = normalized;
+        if (normalized && !isValidHHMM(normalized)) {
+          inputEl.classList.add('is-invalid');
+        } else {
+          inputEl.classList.remove('is-invalid');
+        }
+        recalculateAndRender();
+        saveActiveFlight();
+      });
+    };
+
+    bindTimeInput(dom.fltStd, 'std', 'std');
+    bindTimeInput(dom.fltSta, 'sta', 'sta');
+    bindTimeInput(dom.oooiOut, 'out', null);
+    bindTimeInput(dom.oooiOff, 'off', null);
+    bindTimeInput(dom.oooiOn, 'on', null);
+    bindTimeInput(dom.oooiIn, 'in', null);
+
+    // NOW (UTC) Quick-Fill Buttons
+    const nowKeyMap = {
+      'oooi-out': 'out',
+      'oooi-off': 'off',
+      'oooi-on': 'on',
+      'oooi-in': 'in'
+    };
+    document.querySelectorAll('[data-now-target]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (state.isClosed) return;
+        const targetId = btn.getAttribute('data-now-target');
+        const inputEl = document.getElementById(targetId);
+        const sKey = nowKeyMap[targetId];
+        if (!inputEl || !sKey) return;
+
+        const nowHHMM = getCurrentUTCHHMM();
+        inputEl.value = nowHHMM;
+        inputEl.classList.remove('is-invalid');
+        state[sKey] = nowHHMM;
+        recalculateAndRender();
+        saveActiveFlight();
+      });
+    });
+
+    // Delay Reason Controls
+    dom.depDelayCode.addEventListener('change', () => {
+      state.depDelayCode = dom.depDelayCode.value;
+      dom.depDelayCode.classList.remove('is-invalid');
+      recalculateAndRender();
+      saveActiveFlight();
+    });
+    dom.depDelayRemarks.addEventListener('input', () => {
+      state.depDelayRemarks = dom.depDelayRemarks.value;
+      dom.depDelayRemarks.classList.remove('is-invalid');
+      recalculateAndRender();
+      saveActiveFlight();
+    });
+    dom.arrDelayCode.addEventListener('change', () => {
+      state.arrDelayCode = dom.arrDelayCode.value;
+      dom.arrDelayCode.classList.remove('is-invalid');
+      recalculateAndRender();
+      saveActiveFlight();
+    });
+    dom.arrDelayRemarks.addEventListener('input', () => {
+      state.arrDelayRemarks = dom.arrDelayRemarks.value;
+      dom.arrDelayRemarks.classList.remove('is-invalid');
+      recalculateAndRender();
+      saveActiveFlight();
+    });
+
+    // Fuel Unit Toggle (KG / LBS)
+    [dom.btnUnitKg, dom.btnUnitLbs].forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (state.isClosed) return;
+        state.fuelUnit = btn.getAttribute('data-unit') === 'lbs' ? 'lbs' : 'kg';
+        updateFuelUnitUI();
+        recalculateAndRender();
+        saveActiveFlight();
+      });
+    });
+
+    // Fuel Numeric Inputs
+    const bindFuelInput = (inputEl, stateKey, sourceKey) => {
+      inputEl.addEventListener('input', () => {
+        state[stateKey] = inputEl.value;
+        if (sourceKey) markFieldEdited(sourceKey);
+        inputEl.classList.remove('is-invalid');
+        recalculateAndRender();
+        saveActiveFlight();
+      });
+    };
+    bindFuelInput(dom.fuelOffChocks, 'fuelOffChocks', null);
+    bindFuelInput(dom.fuelTakeoff, 'fuelTakeoff', null);
+    bindFuelInput(dom.fuelOnChocks, 'fuelOnChocks', null);
+    bindFuelInput(dom.fuelPlannedBlock, 'plannedBlockFuel', 'plannedBlockFuel');
+    bindFuelInput(dom.fuelPlannedTrip, 'plannedTripFuel', 'plannedTripFuel');
+
+    dom.btnApplyPlannedBlock.addEventListener('click', () => {
+      if (state.isClosed || !state.plannedBlockFuel) return;
+      state.fuelOffChocks = state.plannedBlockFuel;
+      dom.fuelOffChocks.value = state.plannedBlockFuel;
+      dom.fuelOffChocks.classList.remove('is-invalid');
+      recalculateAndRender();
+      saveActiveFlight();
+    });
+
+    dom.fltRemarks.addEventListener('input', () => {
+      state.remarks = dom.fltRemarks.value;
+      recalculateAndRender();
+      saveActiveFlight();
+    });
+
+    // Close, Unlock, Export PDF & Print
+    dom.btnCloseFlight.addEventListener('click', handleCloseFlight);
+    dom.btnUnlockFlight.addEventListener('click', handleUnlockFlight);
+    dom.btnFooterUnlock.addEventListener('click', handleUnlockFlight);
+    dom.btnExportPdf.addEventListener('click', () => generateFlightLogPDF(state));
+    dom.btnPrintLog.addEventListener('click', () => triggerPrintFallback(state));
+
+    window.addEventListener('online', updateClockAndNetwork);
+    window.addEventListener('offline', updateClockAndNetwork);
+  }
+
+  /* ========================================================================
+     Bootstrap
+     ======================================================================== */
+  function init() {
+    cacheDom();
+    initTheme();
+    populateDelaySelects();
+    loadHistory();
+    loadActiveFlight();
+    syncInputsFromState();
+    renderHistoryDrawer();
+    bindEvents();
+    updateClockAndNetwork();
+    setInterval(updateClockAndNetwork, 1000);
+    registerServiceWorker();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();

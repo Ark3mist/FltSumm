@@ -1,0 +1,88 @@
+# FltSumm — EFB Post-Flight OOOI & Fuel Logger
+
+**FltSumm** is a 100% client-side, offline-first Progressive Web Application (HTML5, Vanilla CSS, Vanilla JS) purpose-built for airline pilots on iPads / Electronic Flight Bags (EFBs) to parse Operational Flight Plans (OFPs), record and validate UTC OOOI times, log IATA delay codes, reconcile fuel burn, and export formal single-page Flight Log PDFs.
+
+---
+
+## Key Capabilities
+
+- **Zero Backend / Privacy-First:** Runs entirely on-device in the browser. All active inputs and archived flight logs remain in `localStorage` on your EFB.
+- **Offline-First PWA (`manifest.json` + `sw.js`):** Precaches the core application shell and opportunistically caches `pdf.js` and `jsPDF` so the app runs seamlessly in flight Deck Airplane Mode.
+- **Instant Keystroke Persistence:** Every keystroke, unit toggle, and delay selection auto-saves to `localStorage` so accidental page refreshes never lose cockpit data.
+- **Flexible OFP Parser (`parser.js`):**
+  - Supports **Paste Raw Text** and **Client-Side PDF Upload** (LIDO, Jeppesen, Sabre, and ICAO ATS `(FPL-...` strips).
+  - Extracts Date (UTC), Flight Number, Departure/Arrival ICAO, Aircraft Registration, STD, STA, and Planned Block/Trip Fuel.
+  - Visually distinguishes `OFP Auto` vs `Manual Req` fields while keeping every field unlocked for pilot edits.
+- **Strict 24h UTC OOOI & Midnight (`00:00Z`) Rollover:**
+  - `NOW (UTC)` one-tap capture buttons + rapid 4-digit entry (`1425` &rarr; `14:25`).
+  - Automatic Block Time (`IN - OUT`) and Flight Time (`ON - OFF`) calculations across `00:00Z` midnight boundaries, paired with chronological sequence warnings.
+  - Dynamic Departure (`OUT > STD`) and Arrival (`IN > STA`) delay detection with grouped **IATA AHM 730 Delay Codes** and remarks.
+- **Fuel Burn Reconciliation (`KG` / `LBS`):**
+  - Calculates Taxi Fuel, Flight Burn (Trip), Total Block Fuel Used, and OFP Trip variance, flagging invalid fuel progressions (`Takeoff > Off-Chocks` or `On-Chocks > Takeoff`).
+- **Close Flight, History Drawer & Formal PDF Export:**
+  - Validates required fields and triggered delay reasons, locks the sector with an **Unlock to Edit** override, archives to **Flight History** (with JSON Export/Import backup), and generates `YYYY-MM-DD_[FLIGHT_NO]_[DEP]-[ARR].pdf` via `jsPDF` (with an automatic `@media print` single-page stylesheet fallback when completely offline).
+
+---
+
+## Repository Structure
+
+```text
+FltSumm/
+├── index.html      # Semantic EFB UI layout & @media print fallback sheet
+├── styles.css      # High-contrast Cockpit Dark Mode (default) + Day Mode CSS
+├── app.js          # Core state, auto-save, OOOI/delay/fuel validation, History & PDF export
+├── parser.js       # Isolated OFP regex rules (LIDO, Jeppesen, Sabre, ICAO FPL) + PDF reader
+├── manifest.json   # Web App Manifest for iPad/EFB Home Screen installation
+├── sw.js           # Offline-first Service Worker cache
+├── icon.svg        # Scalable EFB app icon
+└── README.md       # Deployment & customization guide
+```
+
+---
+
+## Deploying to GitHub Pages
+
+Because FltSumm uses relative asset paths (`./`) and zero build steps, it deploys directly from your repository branch:
+
+1. Push all files to the `main` branch of your GitHub repository:
+   ```bash
+   git add .
+   git commit -m "Initial release of FltSumm EFB web app"
+   git push -u origin main
+   ```
+2. Open your repository on GitHub and navigate to **Settings &rarr; Pages**.
+3. Under **Build and deployment**:
+   - **Source:** Select **Deploy from a branch**.
+   - **Branch:** Select `main` and `/ (root)`, then click **Save**.
+4. Wait ~60 seconds for GitHub Actions to publish your site at:
+   `https://<your-username>.github.io/<repository-name>/`
+
+---
+
+## Installing on an iPad / EFB for Offline Cockpit Use
+
+1. While connected to Wi-Fi/cellular, open your deployed GitHub Pages URL in **Safari** on your iPad.
+2. Wait 2–3 seconds for the header badge to show `Online / Cached` (this caches both the app shell and CDN PDF libraries in the Service Worker).
+3. Tap the **Share** icon in Safari and choose **Add to Home Screen**.
+4. Launch **FltSumm** from your iPad Home Screen — it opens full-screen (`standalone` mode) without browser toolbars and works 100% offline in Airplane Mode.
+
+---
+
+## Customizing OFP Regex Patterns (`parser.js`)
+
+Airline flight plan layouts vary across operators. All extraction expressions are isolated inside `OFP_PATTERNS` in [`parser.js`](./parser.js):
+
+- Add an operator-specific regex to the top of any array (`flightNumber`, `date`, `routePair`, `registration`, `std`, `sta`, `plannedBlockFuel`, `plannedTripFuel`) — patterns are evaluated in priority order.
+- Test changes locally by pasting a raw company OFP into **Section A: Parse OFP** and clicking **Parse & Auto-Fill Fields**.
+
+---
+
+## Running Locally
+
+Serve the directory with any static HTTP server (required for Service Worker registration):
+
+```bash
+python3 -m http.server 8080
+```
+
+Then open `http://localhost:8080` in your browser.
