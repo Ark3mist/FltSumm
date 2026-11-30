@@ -115,6 +115,14 @@
       /\b([A-Z]{4})\s+STA\s*[:./-]?\s*([01]\d|2[0-3]):?([0-5]\d)\s*(?:Z|UTC)?\b/i
     ],
 
+    // 6b. Planned Flight Time (airborne duration) from OFP header
+    plannedFlightTime: [
+      // Column header pair "BLK TIME   FLT TIME" with values on the next line -> take the FLT value
+      /BLK\s*TIME\s+FLT\s*TIME\s+\d{1,2}:\d{2}\s*(?:HRS?)?\s+(\d{1,2}):(\d{2})\b/i,
+      // Labeled (e.g., "FLT TIME 3:15 HRS", "FLIGHT TIME: 07:22", "ETE: 10:02", "AIR TIME 0315")
+      /\b(?:FLT\s*TIME|FLIGHT\s*TIME|AIR\s*TIME|ETE)\s*[:./-]?\s*(\d{1,2}):?(\d{2})\b/i
+    ],
+
     // 7. Fuel Unit Detection (KG vs LBS)
     fuelUnit: [
       { regex: /\b(?:WEIGHTS?\s+IN\s+(?:LBS?|POUNDS)|FUEL\s+IN\s+(?:LBS?|POUNDS)|UNITS?\s*[:=-]?\s*LBS?)\b/i, unit: 'lbs' },
@@ -254,6 +262,7 @@
       registration: null,
       std: null,
       sta: null,
+      plannedFlightTime: null,
       plannedBlockFuel: null,
       plannedTripFuel: null,
       fuelUnit: null
@@ -263,7 +272,7 @@
       return {
         extracted,
         autoFilledFields: [],
-        missingFields: ['date', 'flightNumber', 'depIcao', 'arrIcao', 'registration', 'std', 'sta', 'plannedBlockFuel', 'plannedTripFuel']
+        missingFields: ['date', 'flightNumber', 'depIcao', 'arrIcao', 'registration', 'std', 'sta', 'plannedFlightTime', 'plannedBlockFuel', 'plannedTripFuel']
       };
     }
 
@@ -379,6 +388,23 @@
       }
     }
 
+    // 6b. Planned Flight Time (duration HH:MM)
+    for (const pattern of OFP_PATTERNS.plannedFlightTime) {
+      const m = text.match(pattern);
+      if (m && Number(m[1]) < 24 && Number(m[2]) < 60) {
+        extracted.plannedFlightTime = `${String(m[1]).padStart(2, '0')}:${m[2]}`;
+        break;
+      }
+    }
+    // Fallback: ICAO FPL total EET (e.g., "-KJFK0722")
+    if (!extracted.plannedFlightTime && fplMatch && fplMatch[4]) {
+      const eetH = Number(fplMatch[4].slice(0, 2));
+      const eetM = Number(fplMatch[4].slice(2, 4));
+      if (eetH < 24 && eetM < 60) {
+        extracted.plannedFlightTime = `${fplMatch[4].slice(0, 2)}:${fplMatch[4].slice(2, 4)}`;
+      }
+    }
+
     // 7. Fuel Unit
     for (const rule of OFP_PATTERNS.fuelUnit) {
       if (rule.regex.test(text)) {
@@ -428,6 +454,7 @@
       'registration',
       'std',
       'sta',
+      'plannedFlightTime',
       'plannedBlockFuel',
       'plannedTripFuel'
     ];
