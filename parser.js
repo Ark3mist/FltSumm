@@ -30,6 +30,8 @@
   const OFP_PATTERNS = {
     // 1. Flight Number (e.g., BAW117, LH 400, FLT NO: UAL901, (FPL-AFR006-IS)
     flightNumber: [
+      // Page header "<FLT>/<DDMMMYY>/<STD>/<DEP>-<ARR>" (e.g., MH 180/27Nov26/1340/KUL-MAA)
+      /\b((?:[A-Z]{2,3}|[A-Z]\d|\d[A-Z])\s?\d{1,4}[A-Z]?)\s*\/\s*\d{1,2}[A-Z]{3}\d{2,4}\s*\/\s*\d{4}\s*\/\s*[A-Z]{3,4}-[A-Z]{3,4}\b/i,
       /\(FPL-([A-Z0-9]{2,3}\d{1,4}[A-Z]?)-[ISVG]/i,
       /(?:FLT\s*(?:NO|NBR|#)?|FLIGHT(?:\s*NO)?|CALLSIGN|CS)\s*[:./-]?\s*([A-Z]{2,3}\s?\d{1,4}[A-Z]?)\b/i,
       /\b([A-Z]{3}\d{1,4}[A-Z]?)\s*\/\s*\d{2}[A-Z]{3}\d{2,4}\b/i,
@@ -42,6 +44,16 @@
       {
         regex: /\bDOF\/(\d{2})(\d{2})(\d{2})\b/i,
         parse: (m) => `20${m[1]}-${m[2]}-${m[3]}`
+      },
+      // Page header "<FLT>/<DDMMMYY>/<STD>/<DEP>-<ARR>" (e.g., MH 180/27Nov26/1340/KUL-MAA)
+      {
+        regex: /\b(?:[A-Z]{2,3}|[A-Z]\d|\d[A-Z])\s?\d{1,4}[A-Z]?\s*\/\s*(\d{1,2})(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)(20\d{2}|\d{2})\s*\/\s*\d{4}\s*\/\s*[A-Z]{3,4}-[A-Z]{3,4}\b/i,
+        parse: (m) => {
+          const day = String(m[1]).padStart(2, '0');
+          const mon = MONTHS[m[2].toUpperCase()];
+          const yr = m[3].length === 2 ? `20${m[3]}` : m[3];
+          return mon ? `${yr}-${mon}-${day}` : null;
+        }
       },
       // Labeled ISO YYYY-MM-DD
       {
@@ -73,6 +85,10 @@
       /\b([A-Z]{4})(?:\/[A-Z]{3})?\s*(?:-|\/|TO|->|>)\s*([A-Z]{4})(?:\/[A-Z]{3})?\b/
     ],
 
+    // DEP/DEST block with ICAO/IATA + scheduled UTC time
+    // (e.g., "WMKK/KUL 1340 UTC   VOMM/MAA 1735 UTC") -> DEP, STD, ARR, STA
+    stationTimePair: /\b([A-Z]{4})\/[A-Z]{3}\s+([01]\d|2[0-3])([0-5]\d)\s*(?:UTC|Z)\b[\s\S]{0,120}?\b([A-Z]{4})\/[A-Z]{3}\s+([01]\d|2[0-3])([0-5]\d)\s*(?:UTC|Z)\b/,
+
     // ICAO ATS Flight Plan strip: -(DEP)(EOBT) ... -(ARR)(EET)
     fplStrip: /\(FPL-[A-Z0-9]+-[A-Z]+[\s\S]{0,160}?-\s*([A-Z]{4})(\d{4})\b[\s\S]{0,600}?-\s*([A-Z]{4})(\d{4})\b/i,
 
@@ -80,6 +96,10 @@
     registration: [
       /(?:A\/C\s*REG|ACFT\s*REG|REG(?:ISTRATION)?|TAIL(?:\s*NO)?|FIN\/REG)\s*[:./-]?\s*(?:\d+\s*\/\s*)?([A-Z0-9]{1,3}-[A-Z0-9]{2,5}|N[1-9]\d{0,4}[A-Z]{0,2}|JA\d{2,4}[A-Z0-9]{0,2}|HL\d{4})\b/i,
       /\bREG\/([A-Z0-9-]{4,8})\b/i,
+      // Unlabeled reg on the header line before "DEP:" (e.g., "9MMLR   DEP:   DEST:")
+      /^[^\S\n]*([A-Z0-9]{4,6})[^\S\n]+DEP\s*:/m,
+      // Column-flow copy: callsign line, reg line, ICAO type line (e.g., "MAS 180\n9MMLR\nB738")
+      /^[^\S\n]*[A-Z]{3}[^\S\n]?\d{1,4}[A-Z]?[^\S\n]*\n[^\S\n]*([A-Z0-9]{4,6})[^\S\n]*\n[^\S\n]*[A-Z]\d{2,3}[A-Z0-9]?[^\S\n]*$/m,
       /\b([A-Z]{1,2}-[A-Z]{3,5}|N[1-9]\d{2,4}[A-Z]{1,2})\b/
     ],
 
@@ -105,14 +125,14 @@
 
     // 8. Planned Block / Ramp / Gate Fuel (supports both FUEL-TIME and TIME-FUEL column orders)
     plannedBlockFuel: [
-      /(?:PLN\s*BLK|PLANNED\s*BLOCK|MIN\s*BLOCK|BLOCK\s*FUEL|RAMP\s*FUEL|GATE\s*FUEL|TOTAL\s*BLOCK)\s*(?:FUEL)?\s*[:./-]?\s*(?:[A-Z]{4}\s+)?(?:\d{2}:\d{2}\s+)?(\d{1,3}(?:,\d{3})+|\d{3,6})(?:[^\S\n]+(\d{1,3}(?:,\d{3})+|\d{3,6}))?\b/i,
-      /^\s*(?:BLOCK|RAMP|GATE)\s+(?:[A-Z]{4}\s+)?(?:\d{2}:\d{2}\s+)?(\d{1,3}(?:,\d{3})+|\d{3,6})(?:[^\S\n]+(\d{1,3}(?:,\d{3})+|\d{3,6}))?\b/im
+      /(?:PLN\s*BLK|PLANNED\s*BLOCK|MIN\s*BLOCK|BLOCK\s*FUEL|RAMP\s*FUEL|GATE\s*FUEL|TOTAL\s*BLOCK)\s*(?:FUEL)?\s*[:./-]?\s*(?:[A-Z]{3,4}\s+)?(?:\d{2}:\d{2}\s+)?(\d{1,3}(?:,\d{3})+|\d{3,6})(?:[^\S\n]+(\d{1,3}(?:,\d{3})+|\d{3,6}))?\b/i,
+      /^[^\S\n]*(?:BLOCK|RAMP|GATE)[^\S\n]+(?:[A-Z]{3,4}[^\S\n]+)?(?:\d{2}:\d{2}[^\S\n]+)?(\d{1,3}(?:,\d{3})+|\d{3,6})(?:[^\S\n]+(\d{1,3}(?:,\d{3})+|\d{3,6}))?\b/im
     ],
 
     // 9. Planned Trip / Enroute Burn Fuel (supports both FUEL-TIME and TIME-FUEL column orders)
     plannedTripFuel: [
-      /(?:PLN\s*TRIP|PLANNED\s*TRIP|TRIP\s*FUEL|ENROUTE\s*BURN|FLT\s*BURN|BURN\s*\/\s*TRIP|DEST\s*BURN)\s*(?:FUEL)?\s*[:./-]?\s*(?:[A-Z]{4}\s+)?(?:\d{2}:\d{2}\s+)?(\d{1,3}(?:,\d{3})+|\d{3,6})(?:[^\S\n]+(\d{1,3}(?:,\d{3})+|\d{3,6}))?\b/i,
-      /^\s*(?:TRIP|BURN)\s+(?:[A-Z]{4}\s+)?(?:\d{2}:\d{2}\s+)?(\d{1,3}(?:,\d{3})+|\d{3,6})(?:[^\S\n]+(\d{1,3}(?:,\d{3})+|\d{3,6}))?\b/im
+      /(?:PLN\s*TRIP|PLANNED\s*TRIP|TRIP\s*FUEL|ENROUTE\s*BURN|FLT\s*BURN|BURN\s*\/\s*TRIP|DEST\s*BURN)\s*(?:FUEL)?\s*[:./-]?\s*(?:[A-Z]{3,4}\s+)?(?:\d{2}:\d{2}\s+)?(\d{1,3}(?:,\d{3})+|\d{3,6})(?:[^\S\n]+(\d{1,3}(?:,\d{3})+|\d{3,6}))?\b/i,
+      /^[^\S\n]*(?:TRIP|BURN)[^\S\n]+(?:[A-Z]{3,4}[^\S\n]+)?(?:\d{2}:\d{2}[^\S\n]+)?(\d{1,3}(?:,\d{3})+|\d{3,6})(?:[^\S\n]+(\d{1,3}(?:,\d{3})+|\d{3,6}))?\b/im
     ]
   };
 
@@ -191,6 +211,26 @@
     return !ICAO_STOPWORDS.has(code);
   }
 
+  /**
+   * Two-character ICAO nationality prefixes commonly printed without a hyphen
+   * (e.g., 9MMLR -> 9M-MLR). Only applied to unhyphenated 5-6 char registrations.
+   */
+  const REG_PREFIXES_2 = new Set([
+    '9M', '9V', '9H', '9K', '9N', '9G', '9Y', 'VT', 'VH', 'VN', 'VP', 'VQ', 'PK', 'HS', 'RP',
+    'XY', 'XU', 'JY', 'HZ', 'A6', 'A7', 'A9', 'A4', 'AP', 'EP', 'EI', 'EC', 'CS', 'OE', 'OO',
+    'OY', 'OH', 'OK', 'OM', 'PH', 'SE', 'SP', 'SX', 'TC', 'HA', 'HB', 'LN', 'LX', 'LY', 'YL',
+    'ES', 'YR', 'LZ', 'UR', 'RA', 'ZS', 'ET', 'SU', 'CN', '5Y', '5N', '4R', '4X', '4K', 'S2',
+    'ZK', 'CC', 'LV', 'PR', 'PP', 'PT', 'XA', 'HK', 'OB', 'YV', 'TF', 'UK', 'EX', 'EK', 'UP'
+  ]);
+
+  function normalizeRegistration(reg) {
+    const r = String(reg || '').toUpperCase().trim();
+    if (/^[A-Z0-9]{5,6}$/.test(r) && REG_PREFIXES_2.has(r.slice(0, 2)) && /^[A-Z]{3,4}$/.test(r.slice(2))) {
+      return `${r.slice(0, 2)}-${r.slice(2)}`;
+    }
+    return r;
+  }
+
   function addMinutesHHMM(hhmm, deltaMinutes) {
     const [h, m] = hhmm.split(':').map(Number);
     const total = ((h * 60 + m + deltaMinutes) % 1440 + 1440) % 1440;
@@ -250,7 +290,13 @@
 
     // 3. Route (DEP / ARR) - check ICAO ATS FPL strip and explicit route patterns
     const fplMatch = text.match(OFP_PATTERNS.fplStrip);
+    const stnMatch = text.match(OFP_PATTERNS.stationTimePair);
+    if (stnMatch && isLikelyIcao(stnMatch[1]) && isLikelyIcao(stnMatch[4]) && stnMatch[1] !== stnMatch[4]) {
+      extracted.depIcao = stnMatch[1];
+      extracted.arrIcao = stnMatch[4];
+    }
     for (const pattern of OFP_PATTERNS.routePair) {
+      if (extracted.depIcao && extracted.arrIcao) break;
       const m = text.match(pattern);
       if (m && m[1] && m[2]) {
         const dep = m[1].toUpperCase();
@@ -275,9 +321,15 @@
     for (const pattern of OFP_PATTERNS.registration) {
       const m = text.match(pattern);
       if (m && m[1]) {
-        const reg = m[1].toUpperCase();
-        // Avoid accidentally matching flight numbers or airport pairs
-        if (reg !== extracted.flightNumber && reg !== `${extracted.depIcao}-${extracted.arrIcao}`) {
+        const reg = normalizeRegistration(m[1]);
+        // Avoid accidentally matching flight numbers, airports or airport pairs
+        if (
+          /[A-Z]/.test(reg) &&
+          reg !== extracted.flightNumber &&
+          reg !== extracted.depIcao &&
+          reg !== extracted.arrIcao &&
+          reg !== `${extracted.depIcao}-${extracted.arrIcao}`
+        ) {
           extracted.registration = reg;
           break;
         }
@@ -293,6 +345,9 @@
         extracted.std = `${hh}:${mm}`;
         break;
       }
+    }
+    if (!extracted.std && stnMatch && stnMatch[1] === extracted.depIcao) {
+      extracted.std = `${stnMatch[2]}:${stnMatch[3]}`;
     }
     if (!extracted.std && fplMatch && fplMatch[2]) {
       const hh = fplMatch[2].slice(0, 2);
@@ -312,6 +367,9 @@
         break;
       }
     }
+    if (!extracted.sta && stnMatch && stnMatch[4] === extracted.arrIcao) {
+      extracted.sta = `${stnMatch[5]}:${stnMatch[6]}`;
+    }
     // Fallback: if FPL strip gives EOBT + EET and STA wasn't explicitly printed, estimate STA = STD + EET + 15m taxi
     if (!extracted.sta && extracted.std && fplMatch && fplMatch[4]) {
       const eetH = Number(fplMatch[4].slice(0, 2));
@@ -327,6 +385,13 @@
         extracted.fuelUnit = rule.unit;
         break;
       }
+    }
+    // Fallback: majority vote on any number suffixed with a unit (e.g., "-0215KG")
+    if (!extracted.fuelUnit) {
+      const kgHits = (text.match(/\d\s?KGS?\b/gi) || []).length;
+      const lbHits = (text.match(/\d\s?LBS?\b/gi) || []).length;
+      if (kgHits > lbHits) extracted.fuelUnit = 'kg';
+      else if (lbHits > kgHits) extracted.fuelUnit = 'lbs';
     }
 
     const pickFuelFromMatch = (m) => {
