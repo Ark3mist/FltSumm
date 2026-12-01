@@ -1267,14 +1267,14 @@
   }
 
   function formatTMinusBadge(targetMs, nowMs) {
-    const diffSec = Math.round((targetMs - nowMs) / 1000);
-    const isPast = diffSec < 0;
-    const abs = Math.abs(diffSec);
-    const hh = String(Math.floor(abs / 3600)).padStart(2, '0');
-    const mm = String(Math.floor((abs % 3600) / 60)).padStart(2, '0');
-    const ss = String(abs % 60).padStart(2, '0');
+    const isPast = nowMs > targetMs;
+    const totalMins = isPast
+      ? Math.floor((nowMs - targetMs) / 60000)
+      : Math.ceil((targetMs - nowMs) / 60000);
+    const hh = String(Math.floor(totalMins / 60)).padStart(2, '0');
+    const mm = String(totalMins % 60).padStart(2, '0');
     return {
-      text: `T${isPast ? '+' : '-'}${hh}:${mm}:${ss}`,
+      text: `${isPast ? '+' : '-'}${hh}:${mm}`,
       isPast
     };
   }

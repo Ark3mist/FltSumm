@@ -785,9 +785,9 @@ body {
 }
 
 .pa-tminus.is-past {
-  background-color: var(--status-caution-bg);
-  color: var(--status-caution);
-  border-color: var(--status-caution-border);
+  background-color: var(--status-error-bg);
+  color: var(--status-error);
+  border-color: var(--status-error-border);
 }
 
 /* ==========================================================================
@@ -1892,55 +1892,55 @@ body {
   border-bottom: 1px dashed var(--status-caution-border);
 }
 
-/* Slash-separated word/phrase choices in PA announcements */
+/* Slash-separated word/phrase choices in PA announcements (soft light pastel tones) */
 .pa-choice-opt {
-  padding: 0.06rem 0.38rem;
+  padding: 0.05rem 0.36rem;
   border-radius: 5px;
-  font-weight: 650;
+  font-weight: 500;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
 }
 
 .pa-choice-opt-0 {
-  color: hsl(158, 82%, 56%);
-  background-color: hsla(158, 82%, 48%, 0.14);
-  border: 1px solid hsla(158, 82%, 48%, 0.34);
+  color: hsl(156, 46%, 80%);
+  background-color: hsla(156, 42%, 62%, 0.08);
+  border: 1px solid hsla(156, 42%, 68%, 0.2);
 }
 
 .pa-choice-opt-1 {
-  color: hsl(24, 96%, 66%);
-  background-color: hsla(24, 96%, 56%, 0.15);
-  border: 1px solid hsla(24, 96%, 56%, 0.36);
+  color: hsl(32, 60%, 82%);
+  background-color: hsla(32, 55%, 64%, 0.08);
+  border: 1px solid hsla(32, 55%, 68%, 0.2);
 }
 
 .pa-choice-opt-2 {
-  color: hsl(196, 94%, 64%);
-  background-color: hsla(196, 94%, 56%, 0.14);
-  border: 1px solid hsla(196, 94%, 56%, 0.34);
+  color: hsl(200, 56%, 82%);
+  background-color: hsla(200, 52%, 64%, 0.08);
+  border: 1px solid hsla(200, 52%, 68%, 0.2);
 }
 
 [data-theme="light"] .pa-choice-opt-0 {
-  color: hsl(160, 84%, 25%);
-  background-color: hsla(160, 84%, 32%, 0.11);
-  border-color: hsla(160, 84%, 32%, 0.34);
+  color: hsl(160, 42%, 29%);
+  background-color: hsla(160, 42%, 40%, 0.08);
+  border-color: hsla(160, 40%, 38%, 0.22);
 }
 
 [data-theme="light"] .pa-choice-opt-1 {
-  color: hsl(20, 88%, 36%);
-  background-color: hsla(24, 92%, 45%, 0.12);
-  border-color: hsla(24, 92%, 42%, 0.35);
+  color: hsl(26, 52%, 34%);
+  background-color: hsla(28, 56%, 46%, 0.08);
+  border-color: hsla(28, 52%, 42%, 0.22);
 }
 
 [data-theme="light"] .pa-choice-opt-2 {
-  color: hsl(201, 90%, 32%);
-  background-color: hsla(201, 90%, 38%, 0.11);
-  border-color: hsla(201, 90%, 38%, 0.34);
+  color: hsl(202, 52%, 32%);
+  background-color: hsla(202, 52%, 44%, 0.08);
+  border-color: hsla(202, 48%, 40%, 0.22);
 }
 
 .pa-choice-sep {
   display: inline-block;
-  margin: 0 0.28rem;
-  font-weight: 800;
+  margin: 0 0.26rem;
+  font-weight: 700;
   color: var(--text-muted);
   user-select: none;
 }
