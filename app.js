@@ -1070,7 +1070,7 @@
 
   function renderPACard() {
     const fltDisplay = state.flightNumber ? formatFlightNoForPA(state.flightNumber) : '----';
-    renderSplitFlap(dom.paFlightNo, fltDisplay, { lightAfterSpace: true });
+    renderSplitFlap(dom.paFlightNo, fltDisplay);
     const depIata = (airportInfo(state.depIcao) || {}).iata || state.depIcao || '';
     const arrIata = (airportInfo(state.arrIcao) || {}).iata || state.arrIcao || '';
     dom.paFlightSub.textContent = depIata && arrIata ? `${depIata} \u2192 ${arrIata}` : 'Flight';
