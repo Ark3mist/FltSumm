@@ -24,6 +24,7 @@
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script defer src="./airports.js"></script>
   <script defer src="./parser.js"></script>
+  <script defer src="./announcements.js"></script>
   <script defer src="./app.js"></script>
 </head>
 <body>
@@ -137,85 +138,254 @@
     </section>
 
     <!-- ==================================================================
-         SECTION A: Operational Flight Plan (OFP) Parser
-         ================================================================== -->
-    <div class="tab-pane" id="tab-ofp" role="tabpanel" aria-labelledby="tabbtn-ofp" data-tab-label="OFP">
-    <section class="panel" aria-labelledby="heading-ofp">
-        <div class="panel-header">
-          <div class="panel-heading-group">
-            <span class="section-tag mono">1</span>
-            <h2 class="panel-title" id="heading-ofp">Parse Operational Flight Plan (OFP)</h2>
-          </div>
-          <span class="field-hint" id="ofp-summary-hint">Paste text, upload PDF, or select an OFP screenshot</span>
-        </div>
-
-        <div class="panel-body">
-          <div class="ofp-grid">
-            <div>
-              <label for="ofp-raw-text" class="field-label" style="display:block; margin-bottom:0.4rem;">
-                Paste Raw OFP / Dispatch Briefing Text
-              </label>
-              <textarea
-                id="ofp-raw-text"
-                class="ofp-textarea mono"
-                placeholder="Paste LIDO, Jeppesen, Sabre, or ICAO ATS flight plan text here..."
-              ></textarea>
-            </div>
-
-            <div class="ofp-dropzone" id="ofp-dropzone">
-              <div class="ofp-dropzone-text">
-                <strong>Upload OFP PDF, Text, or Screenshot</strong>
-                Extracts flight ID, route, registration, STD/STA, planned Block/Trip fuel, and PIC entirely client-side on your device.
-              </div>
-              <div style="display:flex; flex-direction:column; gap:0.5rem;">
-                <input type="file" id="ofp-file-input" class="sr-only" accept=".pdf,.txt,image/*,application/pdf,text/plain">
-                <button type="button" class="btn" id="btn-upload-ofp" style="width:100%;">
-                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                    <polyline points="17 8 12 3 7 8"/>
-                    <line x1="12" y1="3" x2="12" y2="15"/>
-                  </svg>
-                  <span id="upload-ofp-label">Select OFP PDF / TXT</span>
-                </button>
-
-                <input type="file" id="ofp-image-input" class="sr-only" accept="image/*">
-                <button type="button" class="btn" id="btn-upload-ofp-img" style="width:100%;">
-                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
-                    <circle cx="8.5" cy="8.5" r="1.5"/>
-                    <polyline points="21 15 16 10 5 21"/>
-                  </svg>
-                  <span id="upload-ofp-img-label">Select Image / Screenshot</span>
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div class="ofp-toolbar">
-            <div class="ofp-samples">
-              <span class="ofp-samples-label">Test format:</span>
-              <button type="button" class="btn btn-sm" data-sample="lido" id="btn-sample-lido">LIDO Sample</button>
-              <button type="button" class="btn btn-sm" data-sample="jeppesen" id="btn-sample-jeppesen">Jeppesen Sample</button>
-              <button type="button" class="btn btn-sm" data-sample="sabre" id="btn-sample-sabre">Sabre Sample</button>
-            </div>
-
-            <div style="display:flex; gap:0.55rem; flex-wrap:wrap;">
-              <button type="button" class="btn btn-sm" id="btn-clear-ofp">Clear Parser</button>
-              <button type="button" class="btn btn-primary" id="btn-parse-ofp">
-                Parse &amp; Auto-Fill Fields
-              </button>
-            </div>
-          </div>
-
-          <div class="ofp-parse-feedback" id="ofp-parse-feedback" hidden role="status" aria-live="polite"></div>
-        </div>
-    </section>
-    </div>
-
     <!-- ==================================================================
-         SECTION B: Flight Identification & Schedule
+         SECTION A: Operational Flight Plan (OFP) Parser & Flight Identification
          ================================================================== -->
     <form id="flight-log-form" novalidate style="display:contents;">
+      <div class="tab-pane" id="tab-ofp" role="tabpanel" aria-labelledby="tabbtn-ofp" data-tab-label="OFP">
+        <section class="panel" aria-labelledby="heading-ofp">
+          <div class="panel-header">
+            <div class="panel-heading-group">
+              <span class="section-tag mono">1</span>
+              <h2 class="panel-title" id="heading-ofp">Parse Operational Flight Plan (OFP)</h2>
+            </div>
+            <span class="field-hint" id="ofp-summary-hint">Paste text, upload PDF, or select an OFP screenshot</span>
+          </div>
+
+          <div class="panel-body">
+            <div class="ofp-grid">
+              <div>
+                <label for="ofp-raw-text" class="field-label" style="display:block; margin-bottom:0.4rem;">
+                  Paste Raw OFP / Dispatch Briefing Text
+                </label>
+                <textarea
+                  id="ofp-raw-text"
+                  class="ofp-textarea mono"
+                  placeholder="Paste LIDO, Jeppesen, Sabre, or ICAO ATS flight plan text here..."
+                ></textarea>
+              </div>
+
+              <div class="ofp-dropzone" id="ofp-dropzone">
+                <div class="ofp-dropzone-text">
+                  <strong>Upload OFP PDF, Text, or Screenshot</strong>
+                  Extracts flight ID, route, registration, STD/STA, planned Block/Trip fuel, and PIC entirely client-side on your device.
+                </div>
+                <div style="display:flex; flex-direction:column; gap:0.5rem;">
+                  <input type="file" id="ofp-file-input" class="sr-only" accept=".pdf,.txt,image/*,application/pdf,text/plain">
+                  <button type="button" class="btn" id="btn-upload-ofp" style="width:100%;">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                      <polyline points="17 8 12 3 7 8"/>
+                      <line x1="12" y1="3" x2="12" y2="15"/>
+                    </svg>
+                    <span id="upload-ofp-label">Select OFP PDF / TXT</span>
+                  </button>
+
+                  <input type="file" id="ofp-image-input" class="sr-only" accept="image/*">
+                  <button type="button" class="btn" id="btn-upload-ofp-img" style="width:100%;">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+                      <circle cx="8.5" cy="8.5" r="1.5"/>
+                      <polyline points="21 15 16 10 5 21"/>
+                    </svg>
+                    <span id="upload-ofp-img-label">Select Image / Screenshot</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="ofp-toolbar">
+              <div class="ofp-samples">
+                <span class="ofp-samples-label">Test format:</span>
+                <button type="button" class="btn btn-sm" data-sample="lido" id="btn-sample-lido">LIDO Sample</button>
+                <button type="button" class="btn btn-sm" data-sample="jeppesen" id="btn-sample-jeppesen">Jeppesen Sample</button>
+                <button type="button" class="btn btn-sm" data-sample="sabre" id="btn-sample-sabre">Sabre Sample</button>
+              </div>
+
+              <div style="display:flex; gap:0.55rem; flex-wrap:wrap;">
+                <button type="button" class="btn btn-sm" id="btn-clear-ofp">Clear Parser</button>
+                <button type="button" class="btn btn-primary" id="btn-parse-ofp">
+                  Parse &amp; Auto-Fill Fields
+                </button>
+              </div>
+            </div>
+
+            <div class="ofp-parse-feedback" id="ofp-parse-feedback" hidden role="status" aria-live="polite"></div>
+          </div>
+        </section>
+
+        <!-- Item 2 under OFP Parse: Flight Identification & Schedule (UTC) -->
+        <section class="panel" id="panel-ident" aria-labelledby="heading-ident">
+          <div class="panel-header">
+            <div class="panel-heading-group">
+              <span class="section-tag mono">2</span>
+              <h2 class="panel-title" id="heading-ident">Flight Identification &amp; Schedule (UTC)</h2>
+            </div>
+            <span class="field-hint">All parsed fields remain unlocked for pilot amendment</span>
+          </div>
+
+          <div class="panel-body">
+            <div class="field-grid field-grid-id">
+              <!-- Date (UTC) -->
+              <div class="field-group col-span-1" id="group-date">
+                <div class="field-label-row">
+                  <label class="field-label" for="flt-date">Date (UTC)<span class="req-star">*</span></label>
+                  <span class="field-source-badge" id="badge-date" hidden></span>
+                </div>
+                <input type="date" id="flt-date" class="input-control mono" required>
+              </div>
+
+              <!-- Flight Number -->
+              <div class="field-group col-span-1" id="group-flightNumber">
+                <div class="field-label-row">
+                  <label class="field-label" for="flt-number">Flight No<span class="req-star">*</span></label>
+                  <span class="field-source-badge" id="badge-flightNumber" hidden></span>
+                </div>
+                <input
+                  type="text"
+                  id="flt-number"
+                  class="input-control mono uppercase-input"
+                  placeholder="BAW117"
+                  maxlength="10"
+                  autocomplete="off"
+                  spellcheck="false"
+                  required
+                >
+              </div>
+
+              <!-- Aircraft Registration -->
+              <div class="field-group col-span-1" id="group-registration">
+                <div class="field-label-row">
+                  <label class="field-label" for="flt-reg">Aircraft Reg</label>
+                  <span class="field-source-badge" id="badge-registration" hidden></span>
+                </div>
+                <input
+                  type="text"
+                  id="flt-reg"
+                  class="input-control mono uppercase-input"
+                  placeholder="G-STBC"
+                  maxlength="10"
+                  autocomplete="off"
+                  spellcheck="false"
+                >
+              </div>
+
+              <!-- Route DEP - ARR ICAO -->
+              <div class="field-group col-span-1 route-col" id="group-route">
+                <div class="field-label-row">
+                  <label class="field-label" for="flt-dep">Route (ICAO)<span class="req-star">*</span></label>
+                  <span class="field-source-badge" id="badge-route" hidden></span>
+                </div>
+                <div class="route-pair-wrap">
+                  <input
+                    type="text"
+                    id="flt-dep"
+                    aria-label="Departure ICAO (4 letters)"
+                    class="input-control mono uppercase-input"
+                    placeholder="EGLL"
+                    maxlength="4"
+                    autocomplete="off"
+                    spellcheck="false"
+                    style="text-align:center;"
+                    required
+                  >
+                  <span class="route-arrow" aria-hidden="true">&rarr;</span>
+                  <input
+                    type="text"
+                    id="flt-arr"
+                    aria-label="Arrival ICAO (4 letters)"
+                    class="input-control mono uppercase-input"
+                    placeholder="KJFK"
+                    maxlength="4"
+                    autocomplete="off"
+                    spellcheck="false"
+                    style="text-align:center;"
+                    required
+                  >
+                </div>
+              </div>
+
+              <!-- Scheduled Off-Chocks (STD) -->
+              <div class="field-group col-span-1" id="group-std">
+                <div class="field-label-row">
+                  <label class="field-label" for="flt-std">STD (Off-Chocks)<span class="req-star">*</span></label>
+                  <span class="field-source-badge" id="badge-std" hidden></span>
+                </div>
+                <input
+                  type="text"
+                  id="flt-std"
+                  class="input-control mono utc-time-input"
+                  inputmode="numeric"
+                  placeholder="HH:MM"
+                  maxlength="5"
+                  autocomplete="off"
+                  style="text-align:center;"
+                  required
+                >
+              </div>
+
+              <!-- Scheduled On-Chocks (STA) -->
+              <div class="field-group col-span-1" id="group-sta">
+                <div class="field-label-row">
+                  <label class="field-label" for="flt-sta">STA (On-Chocks)<span class="req-star">*</span></label>
+                  <span class="field-source-badge" id="badge-sta" hidden></span>
+                </div>
+                <input
+                  type="text"
+                  id="flt-sta"
+                  class="input-control mono utc-time-input"
+                  inputmode="numeric"
+                  placeholder="HH:MM"
+                  maxlength="5"
+                  autocomplete="off"
+                  style="text-align:center;"
+                  required
+                >
+              </div>
+
+              <!-- Planned Flight Time (OFP airborne duration) -->
+              <div class="field-group col-span-1" id="group-plannedFlightTime">
+                <div class="field-label-row">
+                  <label class="field-label" for="flt-planned-flight-time">Flight Time (OFP)</label>
+                  <span class="field-source-badge" id="badge-plannedFlightTime" hidden></span>
+                </div>
+                <input
+                  type="text"
+                  id="flt-planned-flight-time"
+                  class="input-control mono utc-time-input"
+                  inputmode="numeric"
+                  placeholder="HH:MM"
+                  maxlength="5"
+                  autocomplete="off"
+                  style="text-align:center;"
+                >
+              </div>
+
+              <!-- Planned Block Time (OFP chocks-to-chocks duration) -->
+              <div class="field-group col-span-1" id="group-plannedBlockTime">
+                <div class="field-label-row">
+                  <label class="field-label" for="flt-planned-block-time">Block Time (OFP)</label>
+                  <span class="field-source-badge" id="badge-plannedBlockTime" hidden></span>
+                </div>
+                <input
+                  type="text"
+                  id="flt-planned-block-time"
+                  class="input-control mono utc-time-input"
+                  inputmode="numeric"
+                  placeholder="HH:MM"
+                  maxlength="5"
+                  autocomplete="off"
+                  style="text-align:center;"
+                >
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- ==================================================================
+           SECTION B: Flight Reference, Crew & Flight Crew Announcements
+           ================================================================== -->
       <div class="tab-pane" id="tab-flight" role="tabpanel" aria-labelledby="tabbtn-flight" data-tab-label="Flight" hidden>
       <!-- Flight Time PA Reference Card -->
       <section class="pa-card" id="pa-card" aria-label="Flight Reference">
@@ -225,7 +395,7 @@
         <div class="pa-main">
           <div class="pa-block">
             <div class="pa-time mono" id="pa-flight-time">--:--</div>
-            <div class="pa-words" id="pa-flight-words">Parse an OFP or enter Flight Time (OFP) below</div>
+            <div class="pa-words" id="pa-flight-words">Parse an OFP or enter Flight Time (OFP) on the OFP tab</div>
           </div>
           <div class="pa-block pa-block-flight">
             <div class="pa-flightno mono" id="pa-flight-no">----</div>
@@ -323,168 +493,65 @@
         </div>
       </section>
 
-      <section class="panel" aria-labelledby="heading-ident">
+      <!-- Section 2B: Flight Crew Announcements (MAB CAM + Customizable) -->
+      <section class="panel pa-ann-panel" id="panel-pa-ann" aria-labelledby="heading-pa-ann">
         <div class="panel-header">
           <div class="panel-heading-group">
             <span class="section-tag mono">2B</span>
-            <h2 class="panel-title" id="heading-ident">Flight Identification &amp; Schedule (UTC)</h2>
+            <h2 class="panel-title" id="heading-pa-ann">Flight Crew Announcements</h2>
+            <span class="field-source-badge is-auto mono" id="pa-custom-badge" hidden>Customised</span>
           </div>
-          <span class="field-hint">All parsed fields remain unlocked for pilot amendment</span>
+          <div class="pa-ann-header-actions">
+            <div class="segmented-toggle" role="group" aria-label="Announcement Language">
+              <button type="button" class="seg-btn seg-btn-compact mono" data-pa-lang="en" id="btn-pa-lang-en" aria-pressed="true">EN</button>
+              <button type="button" class="seg-btn seg-btn-compact mono" data-pa-lang="bm" id="btn-pa-lang-bm" aria-pressed="false">BM</button>
+              <button type="button" class="seg-btn seg-btn-compact mono" data-pa-lang="both" id="btn-pa-lang-both" aria-pressed="false">BM+EN</button>
+            </div>
+            <button type="button" class="btn btn-sm" id="btn-pa-customize" aria-expanded="false">
+              Customize Words
+            </button>
+          </div>
         </div>
 
         <div class="panel-body">
-          <div class="field-grid field-grid-id">
-            <!-- Date (UTC) -->
-            <div class="field-group col-span-1" id="group-date">
-              <div class="field-label-row">
-                <label class="field-label" for="flt-date">Date (UTC)<span class="req-star">*</span></label>
-                <span class="field-source-badge" id="badge-date" hidden></span>
-              </div>
-              <input type="date" id="flt-date" class="input-control mono" required>
+          <!-- One-tap Quick Selection Chips -->
+          <div class="pa-quick-chips" id="pa-quick-chips" role="toolbar" aria-label="Quick Announcement Presets"></div>
+
+          <!-- Full CAM Announcement Dropdown -->
+          <div class="field-group" style="margin-top:0.65rem;">
+            <label class="field-label" for="pa-ann-select">Announcement Type (MH CAM / Flight Deck)</label>
+            <select id="pa-ann-select" class="input-control"></select>
+          </div>
+
+          <!-- Live Formatted Cockpit PA Reader -->
+          <div class="pa-script-reader" id="pa-ann-reader" aria-live="polite"></div>
+
+          <!-- Inline Template Customizer (pilot's preferred wording saved permanently in localStorage) -->
+          <div class="pa-script-editor" id="pa-ann-editor" hidden>
+            <div class="pa-editor-top">
+              <span class="field-hint">Edit wording below to match your personal PA style. Changes save automatically on this device across flights. Tap a token to insert live flight data:</span>
+              <div class="pa-token-bar" id="pa-token-bar"></div>
             </div>
 
-            <!-- Flight Number -->
-            <div class="field-group col-span-1" id="group-flightNumber">
-              <div class="field-label-row">
-                <label class="field-label" for="flt-number">Flight No<span class="req-star">*</span></label>
-                <span class="field-source-badge" id="badge-flightNumber" hidden></span>
+            <div class="pa-editor-fields">
+              <div class="field-group" id="group-pa-edit-en">
+                <label class="field-label" for="pa-edit-en">English Script Template</label>
+                <textarea id="pa-edit-en" class="pa-editor-textarea" rows="7"></textarea>
               </div>
-              <input
-                type="text"
-                id="flt-number"
-                class="input-control mono uppercase-input"
-                placeholder="BAW117"
-                maxlength="10"
-                autocomplete="off"
-                spellcheck="false"
-                required
-              >
-            </div>
 
-            <!-- Aircraft Registration -->
-            <div class="field-group col-span-1" id="group-registration">
-              <div class="field-label-row">
-                <label class="field-label" for="flt-reg">Aircraft Reg</label>
-                <span class="field-source-badge" id="badge-registration" hidden></span>
-              </div>
-              <input
-                type="text"
-                id="flt-reg"
-                class="input-control mono uppercase-input"
-                placeholder="G-STBC"
-                maxlength="10"
-                autocomplete="off"
-                spellcheck="false"
-              >
-            </div>
-
-            <!-- Route DEP - ARR ICAO -->
-            <div class="field-group col-span-1 route-col" id="group-route">
-              <div class="field-label-row">
-                <label class="field-label" for="flt-dep">Route (ICAO)<span class="req-star">*</span></label>
-                <span class="field-source-badge" id="badge-route" hidden></span>
-              </div>
-              <div class="route-pair-wrap">
-                <input
-                  type="text"
-                  id="flt-dep"
-                  aria-label="Departure ICAO (4 letters)"
-                  class="input-control mono uppercase-input"
-                  placeholder="EGLL"
-                  maxlength="4"
-                  autocomplete="off"
-                  spellcheck="false"
-                  style="text-align:center;"
-                  required
-                >
-                <span class="route-arrow" aria-hidden="true">&rarr;</span>
-                <input
-                  type="text"
-                  id="flt-arr"
-                  aria-label="Arrival ICAO (4 letters)"
-                  class="input-control mono uppercase-input"
-                  placeholder="KJFK"
-                  maxlength="4"
-                  autocomplete="off"
-                  spellcheck="false"
-                  style="text-align:center;"
-                  required
-                >
+              <div class="field-group" id="group-pa-edit-bm">
+                <label class="field-label" for="pa-edit-bm">Bahasa Malaysia Script Template</label>
+                <textarea id="pa-edit-bm" class="pa-editor-textarea" rows="7"></textarea>
               </div>
             </div>
 
-            <!-- Scheduled Off-Chocks (STD) -->
-            <div class="field-group col-span-1" id="group-std">
-              <div class="field-label-row">
-                <label class="field-label" for="flt-std">STD (Off-Chocks)<span class="req-star">*</span></label>
-                <span class="field-source-badge" id="badge-std" hidden></span>
-              </div>
-              <input
-                type="text"
-                id="flt-std"
-                class="input-control mono utc-time-input"
-                inputmode="numeric"
-                placeholder="HH:MM"
-                maxlength="5"
-                autocomplete="off"
-                style="text-align:center;"
-                required
-              >
-            </div>
-
-            <!-- Scheduled On-Chocks (STA) -->
-            <div class="field-group col-span-1" id="group-sta">
-              <div class="field-label-row">
-                <label class="field-label" for="flt-sta">STA (On-Chocks)<span class="req-star">*</span></label>
-                <span class="field-source-badge" id="badge-sta" hidden></span>
-              </div>
-              <input
-                type="text"
-                id="flt-sta"
-                class="input-control mono utc-time-input"
-                inputmode="numeric"
-                placeholder="HH:MM"
-                maxlength="5"
-                autocomplete="off"
-                style="text-align:center;"
-                required
-              >
-            </div>
-
-            <!-- Planned Flight Time (OFP airborne duration) -->
-            <div class="field-group col-span-1" id="group-plannedFlightTime">
-              <div class="field-label-row">
-                <label class="field-label" for="flt-planned-flight-time">Flight Time (OFP)</label>
-                <span class="field-source-badge" id="badge-plannedFlightTime" hidden></span>
-              </div>
-              <input
-                type="text"
-                id="flt-planned-flight-time"
-                class="input-control mono utc-time-input"
-                inputmode="numeric"
-                placeholder="HH:MM"
-                maxlength="5"
-                autocomplete="off"
-                style="text-align:center;"
-              >
-            </div>
-
-            <!-- Planned Block Time (OFP chocks-to-chocks duration) -->
-            <div class="field-group col-span-1" id="group-plannedBlockTime">
-              <div class="field-label-row">
-                <label class="field-label" for="flt-planned-block-time">Block Time (OFP)</label>
-                <span class="field-source-badge" id="badge-plannedBlockTime" hidden></span>
-              </div>
-              <input
-                type="text"
-                id="flt-planned-block-time"
-                class="input-control mono utc-time-input"
-                inputmode="numeric"
-                placeholder="HH:MM"
-                maxlength="5"
-                autocomplete="off"
-                style="text-align:center;"
-              >
+            <div class="pa-editor-actions">
+              <button type="button" class="btn btn-sm btn-danger-ghost" id="btn-pa-reset">
+                Reset to CAM Default
+              </button>
+              <button type="button" class="btn btn-sm btn-primary" id="btn-pa-done">
+                Done Customizing
+              </button>
             </div>
           </div>
         </div>

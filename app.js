@@ -10,7 +10,8 @@
     HISTORY: 'fltsumm_flight_history_v1',
     THEME: 'fltsumm_theme_v1',
     SETTINGS: 'fltsumm_settings_v1',
-    TAB: 'fltsumm_active_tab_v1'
+    TAB: 'fltsumm_active_tab_v1',
+    PA_PREFS: 'fltsumm_custom_pa_v1'
   };
 
   const TAB_ORDER = ['ofp', 'flight', 'oooi', 'summary', 'settings'];
@@ -410,6 +411,24 @@
     dom.paSched = document.getElementById('pa-sched');
     dom.paEta = document.getElementById('pa-eta');
     dom.paEtaLabel = document.getElementById('pa-eta-label');
+
+    // Flight Crew Announcements (Section 2B)
+    dom.paQuickChips = document.getElementById('pa-quick-chips');
+    dom.paAnnSelect = document.getElementById('pa-ann-select');
+    dom.paCustomBadge = document.getElementById('pa-custom-badge');
+    dom.btnPaLangEn = document.getElementById('btn-pa-lang-en');
+    dom.btnPaLangBm = document.getElementById('btn-pa-lang-bm');
+    dom.btnPaLangBoth = document.getElementById('btn-pa-lang-both');
+    dom.btnPaCustomize = document.getElementById('btn-pa-customize');
+    dom.paAnnReader = document.getElementById('pa-ann-reader');
+    dom.paAnnEditor = document.getElementById('pa-ann-editor');
+    dom.paTokenBar = document.getElementById('pa-token-bar');
+    dom.paEditEn = document.getElementById('pa-edit-en');
+    dom.paEditBm = document.getElementById('pa-edit-bm');
+    dom.groupPaEditEn = document.getElementById('group-pa-edit-en');
+    dom.groupPaEditBm = document.getElementById('group-pa-edit-bm');
+    dom.btnPaReset = document.getElementById('btn-pa-reset');
+    dom.btnPaDone = document.getElementById('btn-pa-done');
 
     // Summary
     dom.summaryReadiness = document.getElementById('summary-readiness');
@@ -1186,7 +1205,7 @@
     const timeDisplay = fMins !== null ? formatMinutesHHMM(fMins) : '--:--';
     renderSplitFlap(dom.paFlightTime, timeDisplay);
     dom.paFlightWords.textContent =
-      fMins !== null ? durationWords(fMins) : 'Parse an OFP or enter Flight Time (OFP) below';
+      fMins !== null ? durationWords(fMins) : 'Parse an OFP or enter Flight Time (OFP) on the OFP tab';
     dom.paSource.textContent = fMins === null ? '' : src === 'auto' ? 'FROM OFP' : 'PILOT ENTRY';
 
     dom.paRoute.textContent = `${state.depIcao || '----'} \u2192 ${state.arrIcao || '----'}`;
@@ -1199,17 +1218,271 @@
     dom.paSched.textContent = `${state.std || '--:--'}Z / ${state.sta || '--:--'}Z`;
 
     const tOut = settingMins('taxiOutMins');
+    let computedEtaStr = null;
     if (fMins !== null && isValidHHMM(state.off) && !isPlan('off')) {
       const eta = clockPlus(state.off, fMins);
       dom.paEtaLabel.textContent = 'Est. Landing (OFF + FLT)';
-      dom.paEta.textContent = `${eta.hhmm}Z${eta.nextDay ? ' +1d' : ''}`;
+      computedEtaStr = `${eta.hhmm}Z${eta.nextDay ? ' +1d' : ''}`;
+      dom.paEta.textContent = computedEtaStr;
     } else if (fMins !== null && isValidHHMM(state.std) && tOut !== null) {
       const eta = clockPlus(state.std, tOut + fMins);
       dom.paEtaLabel.textContent = 'Est. Landing (STD + Taxi + FLT)';
-      dom.paEta.textContent = `${eta.hhmm}Z${eta.nextDay ? ' +1d' : ''}`;
+      computedEtaStr = `${eta.hhmm}Z${eta.nextDay ? ' +1d' : ''}`;
+      dom.paEta.textContent = computedEtaStr;
     } else {
       dom.paEtaLabel.textContent = 'Est. Landing';
       dom.paEta.textContent = '--:--Z';
+    }
+
+    renderPAAnnouncements(fMins, computedEtaStr);
+  }
+
+  /* ========================================================================
+     Section 2B: Flight Crew Announcements (MH CAM + Pilot Customization)
+     ======================================================================== */
+  let paPrefs = {
+    selectedId: 'welcome_1',
+    lang: 'en', // 'en' | 'bm' | 'both'
+    custom: {}  // { [id]: { en?: string, bm?: string } }
+  };
+  let isEditingPA = false;
+  let lastFocusedPaTextarea = null;
+
+  function loadPAPrefs() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.PA_PREFS);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        if (typeof parsed.selectedId === 'string') paPrefs.selectedId = parsed.selectedId;
+        if (parsed.lang === 'en' || parsed.lang === 'bm' || parsed.lang === 'both') paPrefs.lang = parsed.lang;
+        if (parsed.custom && typeof parsed.custom === 'object') paPrefs.custom = parsed.custom;
+      }
+    } catch (_) {}
+  }
+
+  function savePAPrefs() {
+    try {
+      localStorage.setItem(STORAGE_KEYS.PA_PREFS, JSON.stringify(paPrefs));
+    } catch (_) {}
+  }
+
+  function durationWordsBM(mins) {
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    const parts = [];
+    if (h) parts.push(`${h} jam`);
+    if (m || !h) parts.push(`${m} minit`);
+    return parts.join(' ');
+  }
+
+  function currentGreetingPair() {
+    const hr = new Date().getHours();
+    const en = hr < 12 ? 'morning' : hr < 18 ? 'afternoon' : 'evening';
+    const bm = hr < 12 ? 'pagi' : hr < 14 ? 'tengah hari' : hr < 19 ? 'petang' : 'malam';
+    return { en, bm };
+  }
+
+  function hasCustomPA(id) {
+    const c = paPrefs.custom && paPrefs.custom[id];
+    if (!c) return false;
+    const base = window.FlightAnnouncements ? window.FlightAnnouncements.getAnnouncementById(id) : null;
+    if (!base) return false;
+    return (typeof c.en === 'string' && c.en !== base.en) || (typeof c.bm === 'string' && c.bm !== base.bm);
+  }
+
+  function getEffectivePAText(id) {
+    const base = window.FlightAnnouncements
+      ? window.FlightAnnouncements.getAnnouncementById(id)
+      : { id: 'welcome_1', title: 'Welcome Announcement', en: '', bm: '' };
+    const c = (paPrefs.custom && paPrefs.custom[base.id]) || {};
+    return {
+      id: base.id,
+      title: base.title,
+      en: typeof c.en === 'string' ? c.en : base.en,
+      bm: typeof c.bm === 'string' ? c.bm : base.bm
+    };
+  }
+
+  function buildPALiveTokenMap(fMins, computedEtaStr) {
+    const greet = currentGreetingPair();
+    const depInfo = airportInfo(state.depIcao);
+    const arrInfo = airportInfo(state.arrIcao);
+
+    const fltNo = state.flightNumber ? formatFlightNoForPA(state.flightNumber) : null;
+    const depCity = (depInfo && (depInfo.city || depInfo.name)) || (state.depIcao ? state.depIcao : null);
+    const arrCity = (arrInfo && (arrInfo.city || arrInfo.name)) || (state.arrIcao ? state.arrIcao : null);
+    const arrAirport = (arrInfo && arrInfo.name) || arrCity;
+
+    const etaVal = computedEtaStr
+      ? computedEtaStr.replace(/\s*\+1d$/, '')
+      : isValidHHMM(state.sta)
+      ? `${state.sta}Z`
+      : null;
+
+    const stdM = hhmmToMinutes(state.std);
+    const outM = hhmmToMinutes(state.out);
+    const depVar = signedScheduleVariance(stdM, outM);
+
+    return {
+      '{GREETING}': { val: greet.en, filled: true },
+      '{GREETING_BM}': { val: greet.bm, filled: true },
+      '{FLIGHT_NO}': { val: fltNo || '[Flight No]', filled: Boolean(fltNo) },
+      '{DEPARTURE}': { val: depCity || '[Departure]', filled: Boolean(depCity) },
+      '{DESTINATION}': { val: arrCity || '[Destination]', filled: Boolean(arrCity) },
+      '{DESTINATION_AIRPORT}': { val: arrAirport || '[Destination Airport]', filled: Boolean(arrAirport) },
+      '{FLIGHT_TIME}': { val: fMins !== null ? durationWords(fMins) : '[Flight Time]', filled: fMins !== null },
+      '{FLIGHT_TIME_BM}': { val: fMins !== null ? durationWordsBM(fMins) : '[Masa Penerbangan]', filled: fMins !== null },
+      '{PIC_NAME}': { val: state.picName ? state.picName : '[PIC Name]', filled: Boolean(state.picName) },
+      '{FO_NAME}': { val: state.foName ? state.foName : '[FO Name]', filled: Boolean(state.foName) },
+      '{ICC_NAME}': { val: state.iccName ? state.iccName : '[ICC Name]', filled: Boolean(state.iccName) },
+      '{CREW_COUNT}': {
+        val: state.crewCount !== '' && state.crewCount !== null && state.crewCount !== undefined ? String(state.crewCount) : '[Crew]',
+        filled: state.crewCount !== '' && state.crewCount !== null && state.crewCount !== undefined
+      },
+      '{ETA}': { val: etaVal || '[ETA]', filled: Boolean(etaVal) },
+      '{DEP_DELAY}': {
+        val: depVar !== null && depVar > 0 ? `by ${durationWords(depVar)}` : 'shortly',
+        filled: true
+      },
+      '{DEP_DELAY_BM}': {
+        val: depVar !== null && depVar > 0 ? `selama ${durationWordsBM(depVar)}` : 'sebentar',
+        filled: true
+      }
+    };
+  }
+
+  function formatPAScriptHTML(templateText, tokenMap) {
+    const paragraphs = String(templateText || '')
+      .trim()
+      .split(/\n\s*\n/)
+      .filter(Boolean);
+
+    if (paragraphs.length === 0) {
+      return '<p class="pa-script-p is-muted">No announcement text configured. Tap "Customize Words" to write your script.</p>';
+    }
+
+    const tokenRegex = /\{[A-Z_]+\}/g;
+    return paragraphs
+      .map((para) => {
+        let html = '';
+        let lastIdx = 0;
+        let match;
+        while ((match = tokenRegex.exec(para)) !== null) {
+          html += escapeHtml(para.slice(lastIdx, match.index)).replace(/\n/g, '<br>');
+          const entry = tokenMap[match[0]];
+          if (entry) {
+            const cls = entry.filled ? 'pa-live-val' : 'pa-live-placeholder';
+            html += `<span class="${cls}">${escapeHtml(entry.val)}</span>`;
+          } else {
+            html += escapeHtml(match[0]);
+          }
+          lastIdx = match.index + match[0].length;
+        }
+        html += escapeHtml(para.slice(lastIdx)).replace(/\n/g, '<br>');
+        return `<p class="pa-script-p">${html}</p>`;
+      })
+      .join('');
+  }
+
+  function populatePAAnnouncementControls() {
+    if (!window.FlightAnnouncements || !dom.paAnnSelect) return;
+    const { ANNOUNCEMENT_GROUPS, PA_TOKENS } = window.FlightAnnouncements;
+
+    // 1. Populate Dropdown
+    dom.paAnnSelect.innerHTML = '';
+    const chipItems = [];
+    ANNOUNCEMENT_GROUPS.forEach((grp) => {
+      const optgroup = document.createElement('optgroup');
+      optgroup.label = grp.group;
+      grp.items.forEach((item) => {
+        const opt = document.createElement('option');
+        opt.value = item.id;
+        opt.textContent = item.title;
+        optgroup.appendChild(opt);
+        if (item.shortLabel) chipItems.push(item);
+      });
+      dom.paAnnSelect.appendChild(optgroup);
+    });
+
+    // 2. Populate Quick-Pick Chips
+    dom.paQuickChips.innerHTML = chipItems
+      .map(
+        (item) =>
+          `<button type="button" class="pa-chip" data-pa-id="${escapeHtml(item.id)}">${escapeHtml(item.shortLabel)}</button>`
+      )
+      .join('');
+
+    // 3. Populate Dynamic Token Insert Bar
+    dom.paTokenBar.innerHTML = PA_TOKENS.map(
+      (t) =>
+        `<button type="button" class="pa-token-btn mono" data-pa-token="${escapeHtml(t.token)}" title="Insert ${escapeHtml(t.label)}">+ ${escapeHtml(t.token)}</button>`
+    ).join('');
+  }
+
+  function syncPAEditorFields() {
+    if (!dom.paEditEn || !dom.paEditBm) return;
+    const eff = getEffectivePAText(paPrefs.selectedId);
+    dom.paEditEn.value = eff.en;
+    dom.paEditBm.value = eff.bm;
+    dom.groupPaEditEn.hidden = paPrefs.lang === 'bm';
+    dom.groupPaEditBm.hidden = paPrefs.lang === 'en';
+  }
+
+  function renderPAAnnouncements(fMinsOverride, etaOverride) {
+    if (!dom.paAnnReader || !window.FlightAnnouncements) return;
+    const fMins =
+      fMinsOverride !== undefined
+        ? fMinsOverride
+        : isValidHHMM(state.plannedFlightTime)
+        ? hhmmToMinutes(state.plannedFlightTime)
+        : null;
+
+    const eff = getEffectivePAText(paPrefs.selectedId);
+    paPrefs.selectedId = eff.id;
+
+    if (dom.paAnnSelect.value !== eff.id) {
+      dom.paAnnSelect.value = eff.id;
+    }
+
+    // Update quick-chip active state
+    dom.paQuickChips.querySelectorAll('[data-pa-id]').forEach((btn) => {
+      btn.classList.toggle('is-active', btn.getAttribute('data-pa-id') === eff.id);
+    });
+
+    // Update language toggle state
+    dom.btnPaLangEn.setAttribute('aria-pressed', String(paPrefs.lang === 'en'));
+    dom.btnPaLangBm.setAttribute('aria-pressed', String(paPrefs.lang === 'bm'));
+    dom.btnPaLangBoth.setAttribute('aria-pressed', String(paPrefs.lang === 'both'));
+
+    // Customised badge & Reset button state
+    const customised = hasCustomPA(eff.id);
+    dom.paCustomBadge.hidden = !customised;
+    if (dom.btnPaReset) dom.btnPaReset.disabled = !customised;
+
+    const tokenMap = buildPALiveTokenMap(fMins, etaOverride);
+
+    if (paPrefs.lang === 'en') {
+      dom.paAnnReader.innerHTML = `<div class="pa-lang-block">${formatPAScriptHTML(eff.en, tokenMap)}</div>`;
+    } else if (paPrefs.lang === 'bm') {
+      dom.paAnnReader.innerHTML = `<div class="pa-lang-block">${formatPAScriptHTML(eff.bm, tokenMap)}</div>`;
+    } else {
+      // Per MH CAM 1.4.1: Bahasa Malaysia first, followed by English
+      dom.paAnnReader.innerHTML = `
+        <div class="pa-lang-block">
+          <div class="pa-lang-heading mono">1. Bahasa Malaysia</div>
+          ${formatPAScriptHTML(eff.bm, tokenMap)}
+        </div>
+        <div class="pa-lang-block">
+          <div class="pa-lang-heading mono">2. English</div>
+          ${formatPAScriptHTML(eff.en, tokenMap)}
+        </div>
+      `;
+    }
+
+    if (isEditingPA) {
+      dom.groupPaEditEn.hidden = paPrefs.lang === 'bm';
+      dom.groupPaEditBm.hidden = paPrefs.lang === 'en';
     }
   }
 
@@ -2226,11 +2499,11 @@
       dom.ofpFeedback.innerHTML = `<strong>Auto-filled (${filledNames.length}):</strong> ${escapeHtml(filledNames.join(', '))}.<br><strong>Manual entry needed:</strong> ${escapeHtml(missingNames.join(', '))}.`;
     } else {
       dom.ofpFeedback.className = 'ofp-parse-feedback is-partial';
-      dom.ofpFeedback.innerHTML = `No standard OFP patterns matched. Please enter Flight Identification fields manually in the Flight tab.`;
+      dom.ofpFeedback.innerHTML = `No standard OFP patterns matched. Please enter Flight Identification fields manually in Section 2 below.`;
     }
 
     if (picChanged) {
-      dom.ofpFeedback.innerHTML += `<br><strong>PIC name changed to the OFP's (${escapeHtml(ext.picName)})</strong> \u2014 check PIC S/N and licence on the Crew tab.`;
+      dom.ofpFeedback.innerHTML += `<br><strong>PIC name changed to the OFP's (${escapeHtml(ext.picName)})</strong> \u2014 check PIC S/N and licence on the Flight tab.`;
     }
     const keptEntered = PLAN_KEYS.filter((k) => !isPlan(k) && state[k] !== '' && state[k] !== null && state[k] !== undefined);
     if (keptEntered.length) {
@@ -2238,8 +2511,9 @@
     }
 
     if (filledNames.length > 0) {
-      switchTab('flight');
-      showToast(`OFP parsed: ${filledNames.length}/${filledNames.length + missingNames.length} fields \u2014 review Flight tab`);
+      const identPanel = document.getElementById('panel-ident');
+      if (identPanel) identPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      showToast(`OFP parsed: ${filledNames.length}/${filledNames.length + missingNames.length} fields auto-filled below`);
     }
   }
 
@@ -3368,6 +3642,105 @@
       saveActiveFlight();
     });
 
+    // Section 2B: Flight Crew Announcements Controls
+    const selectPAAnnouncement = (id) => {
+      paPrefs.selectedId = id;
+      savePAPrefs();
+      if (isEditingPA) syncPAEditorFields();
+      renderPAAnnouncements();
+    };
+
+    dom.paAnnSelect.addEventListener('change', () => {
+      selectPAAnnouncement(dom.paAnnSelect.value);
+    });
+
+    dom.paQuickChips.addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-pa-id]');
+      if (!chip) return;
+      selectPAAnnouncement(chip.getAttribute('data-pa-id'));
+    });
+
+    [dom.btnPaLangEn, dom.btnPaLangBm, dom.btnPaLangBoth].forEach((btn) => {
+      btn.addEventListener('click', () => {
+        paPrefs.lang = btn.getAttribute('data-pa-lang') || 'en';
+        savePAPrefs();
+        if (isEditingPA) syncPAEditorFields();
+        renderPAAnnouncements();
+      });
+    });
+
+    const setPAEditMode = (open) => {
+      isEditingPA = Boolean(open);
+      dom.paAnnEditor.hidden = !isEditingPA;
+      dom.btnPaCustomize.setAttribute('aria-expanded', String(isEditingPA));
+      dom.btnPaCustomize.textContent = isEditingPA ? 'Close Editor' : 'Customize Words';
+      if (isEditingPA) {
+        syncPAEditorFields();
+        const targetTa = paPrefs.lang === 'bm' ? dom.paEditBm : dom.paEditEn;
+        lastFocusedPaTextarea = targetTa;
+        targetTa.focus();
+      }
+    };
+
+    dom.btnPaCustomize.addEventListener('click', () => setPAEditMode(!isEditingPA));
+    dom.btnPaDone.addEventListener('click', () => setPAEditMode(false));
+
+    const savePACustomField = (langKey, value) => {
+      const id = paPrefs.selectedId;
+      const base = window.FlightAnnouncements.getAnnouncementById(id);
+      if (!paPrefs.custom[id]) paPrefs.custom[id] = {};
+      if (value === base[langKey]) {
+        delete paPrefs.custom[id][langKey];
+        if (Object.keys(paPrefs.custom[id]).length === 0) {
+          delete paPrefs.custom[id];
+        }
+      } else {
+        paPrefs.custom[id][langKey] = value;
+      }
+      savePAPrefs();
+      renderPAAnnouncements();
+    };
+
+    dom.paEditEn.addEventListener('focus', () => {
+      lastFocusedPaTextarea = dom.paEditEn;
+    });
+    dom.paEditBm.addEventListener('focus', () => {
+      lastFocusedPaTextarea = dom.paEditBm;
+    });
+
+    dom.paEditEn.addEventListener('input', () => savePACustomField('en', dom.paEditEn.value));
+    dom.paEditBm.addEventListener('input', () => savePACustomField('bm', dom.paEditBm.value));
+
+    dom.paTokenBar.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-pa-token]');
+      if (!btn) return;
+      const token = btn.getAttribute('data-pa-token');
+      const ta =
+        lastFocusedPaTextarea && !lastFocusedPaTextarea.closest('[hidden]')
+          ? lastFocusedPaTextarea
+          : paPrefs.lang === 'bm'
+          ? dom.paEditBm
+          : dom.paEditEn;
+      if (!ta) return;
+      const start = ta.selectionStart ?? ta.value.length;
+      const end = ta.selectionEnd ?? ta.value.length;
+      ta.value = ta.value.slice(0, start) + token + ta.value.slice(end);
+      const nextPos = start + token.length;
+      ta.focus();
+      ta.setSelectionRange(nextPos, nextPos);
+      savePACustomField(ta === dom.paEditBm ? 'bm' : 'en', ta.value);
+    });
+
+    dom.btnPaReset.addEventListener('click', () => {
+      const id = paPrefs.selectedId;
+      if (!hasCustomPA(id)) return;
+      delete paPrefs.custom[id];
+      savePAPrefs();
+      syncPAEditorFields();
+      renderPAAnnouncements();
+      showToast('Announcement restored to MH CAM default wording.');
+    });
+
     // Close, Unlock, Export PDF & Print
     dom.btnCloseFlight.addEventListener('click', handleCloseFlight);
     dom.btnUnlockFlight.addEventListener('click', handleUnlockFlight);
@@ -3386,6 +3759,8 @@
     cacheDom();
     initTheme();
     populateDelaySelects();
+    loadPAPrefs();
+    populatePAAnnouncementControls();
     loadSettings();
     syncSettingsUI();
     loadHistory();

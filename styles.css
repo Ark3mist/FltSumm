@@ -1776,6 +1776,162 @@ body {
   color: var(--text-muted);
 }
 
+/* Section 2B: Flight Crew Announcements (PA Reader & Customizer) */
+.pa-ann-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+}
+
+.seg-btn-compact {
+  min-height: 34px;
+  min-width: 48px;
+  padding: 0.2rem 0.6rem;
+  font-size: 0.75rem;
+}
+
+.pa-quick-chips {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.pa-chip {
+  min-height: 38px;
+  padding: 0.35rem 0.8rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-input);
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.pa-chip:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.pa-chip.is-active {
+  background-color: var(--accent-primary-bg);
+  border-color: var(--accent-primary);
+  color: var(--accent-primary);
+}
+
+.pa-script-reader {
+  margin-top: 0.85rem;
+  padding: 1.05rem 1.2rem;
+  border-radius: 10px;
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-input);
+  font-size: 1.08rem;
+  line-height: 1.65;
+  color: var(--text-primary);
+}
+
+.pa-lang-block + .pa-lang-block {
+  margin-top: 1.1rem;
+  padding-top: 1.05rem;
+  border-top: 1px dashed var(--border-default);
+}
+
+.pa-lang-heading {
+  margin: 0 0 0.45rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--accent-primary);
+}
+
+.pa-script-p {
+  margin: 0;
+}
+
+.pa-script-p + .pa-script-p {
+  margin-top: 0.75rem;
+}
+
+.pa-live-val {
+  color: var(--highlight-ref);
+  font-weight: 700;
+}
+
+.pa-live-placeholder {
+  color: var(--status-caution);
+  font-weight: 600;
+  border-bottom: 1px dashed var(--status-caution-border);
+}
+
+.pa-script-editor {
+  margin-top: 0.9rem;
+  padding: 1rem;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-panel-elevated);
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.pa-editor-top {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.pa-token-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.pa-token-btn {
+  min-height: 30px;
+  padding: 0.15rem 0.55rem;
+  border-radius: 6px;
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-input);
+  color: var(--highlight-ref);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.pa-token-btn:hover {
+  border-color: var(--accent-primary);
+  background-color: var(--accent-primary-bg);
+}
+
+.pa-editor-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 0.85rem;
+}
+
+.pa-editor-textarea {
+  width: 100%;
+  min-height: 155px;
+  padding: 0.7rem 0.85rem;
+  border-radius: 8px;
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-input);
+  color: var(--text-primary);
+  font-size: 0.92rem;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.pa-editor-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+}
+
 /* Generic choice dialog (New Sector: keep / clear crew) */
 .choice-modal {
   position: fixed;
