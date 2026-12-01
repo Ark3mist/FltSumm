@@ -138,6 +138,107 @@
     });
   });
 
+  /**
+   * Priority-ordered keyword/phrase rules mapping free-text pilot delay remarks
+   * to all 44 standard IATA AHM 730 delay codes.
+   */
+  const IATA_REMARK_RULES = [
+    // Technical & Aircraft Equipment (specific before generic)
+    { code: '33', re: /\b(?:high\s*loader|belt\s*loader|cargo\s*loader|loading\s*equip|loader\s*(?:u\/s|fault|breakdown|lack))\b/i },
+    { code: '39', re: /\b(?:ramp\s*equip|\bgse\b|ground\s*equip|technical\s*ramp)\b/i },
+    { code: '46', re: /\b(?:aircraft\s*(?:change|swap)|a\/c\s*(?:change|swap)|tail\s*swap|equipment\s*change|change\s*of\s*aircraft)\b/i },
+    { code: '42', re: /\b(?:sched(?:uled)?\s*(?:maint(?:enance)?|mx)|daily\s*check|weekly\s*check|late\s*(?:mx|maint(?:enance)?)\s*release|hangar\s*release)\b/i },
+    { code: '43', re: /\b(?:non[\s-]*sched(?:uled)?\s*(?:maint(?:enance)?|mx)|unsched(?:uled)?\s*(?:maint(?:enance)?|mx)|additional\s*check|bird\s*strike|lightning\s*(?:strike|check)|tyre\s*change|tire\s*change|brake\s*change|eng(?:ineering)?\s*inspection)\b/i },
+    { code: '41', re: /\b(?:tech(?:nical)?|mel|snag|defect|fault|ecam|eicas|maint(?:enance)?|\bmx\b|engineer|hydraulic|bleed|apu|avionics|radar\s*fault|pack\s*fault|aog|discrepancy\s*tech)\b/i },
+
+    // Weather (specific before generic)
+    { code: '75', re: /\b(?:de[\s-]*ic(?:e|ing)|anti[\s-]*ic(?:e|ing)|glycol|wing\s*spray)\b/i },
+    { code: '76', re: /\b(?:snow\s*removal|ice\s*removal|runway\s*clear(?:ing)?|slush|standing\s*water|sand\s*removal)\b/i },
+    { code: '77', re: /\b(?:ramp\s*(?:closed|lightning|storm|weather)|lightning\s*(?:on\s*)?ramp|red\s*alert|ground\s*handling\s*(?:impaired|weather)|adverse\s*weather\s*ramp)\b/i },
+    { code: '73', re: /\b(?:en[\s-]*route\s*(?:weather|wx)|head\s*wind|strong\s*wind|turbulence|cb\s*avoid|weather\s*dev(?:iation)?|storm\s*avoid|alternate\s*(?:weather|wx)|volcanic\s*ash|typhoon|hurricane|cyclone)\b/i },
+    { code: '72', re: /\b(?:dest(?:ination)?\s*(?:weather|wx)|arr(?:ival)?\s*(?:weather|wx)|go[\s-]*around|missed\s*approach|low\s*vis(?:ibility)?\s*(?:arr|dest|landing)|fog\s*at\s*dest)\b/i },
+    { code: '71', re: /\b(?:dep(?:arture)?\s*(?:weather|wx)|origin\s*(?:weather|wx)|low\s*vis(?:ibility)?\s*dep|fog\s*at\s*dep)\b/i },
+
+    // Reactionary / Rotational (specific before generic crew/pax)
+    { code: '91', re: /\b(?:connect(?:ing|ion)\s*(?:pax|pass|load|bag)|transit\s*pax|transfer\s*pax|load\s*connection|misconnect|awaiting\s*connect)/i },
+    { code: '94', re: /\b(?:cabin\s*crew\s*rotat|cc\s*rotat|incoming\s*cabin\s*crew|late\s*inbound\s*cabin\s*crew)/i },
+    { code: '95', re: /\b(?:flight\s*deck\s*rotat|pilot\s*rotat|crew\s*rotat|incoming\s*(?:flight\s*)?crew|late\s*inbound\s*crew)/i },
+    { code: '93', re: /\b(?:late\s*inbound|inbound\s*(?:a\/c|aircraft|flt|flight)|incoming\s*(?:a\/c|aircraft)|aircraft\s*rotat|rotational|reactionary|prev(?:ious)?\s*sector|late\s*arrival\s*of|late\s*turn(?:around)?)/i },
+    { code: '96', re: /\b(?:ops\s*control|\bocc\b|rerout(?:e|ing)|re[\s-]*rout(?:e|ing)|diversion|divert|consolidation|commercial\s*change)/i },
+
+    // Flight Operations & Crewing (specific before generic boarding)
+    { code: '61', re: /\b(?:flight\s*plan|ofp|late\s*dispatch|dispatch\s*(?:paper|release|doc)|briefing\s*pack|cfp)/i },
+    { code: '62', re: /\b(?:extra\s*fuel|fuel\s*alter|payload\s*alter|operational\s*req|weight\s*restrict|perf(?:ormance)?\s*calc)/i },
+    { code: '67', re: /\b(?:cabin\s*crew\s*(?:shortage|sick|ill)|(?:fa|cc)\s*(?:shortage|sick)|standby\s*cabin\s*crew)/i },
+    { code: '66', re: /\b(?:late\s*cabin\s*crew|cabin\s*crew\s*(?:late|board|proc|brief)|cc\s*late|icc\s*late)/i },
+    { code: '64', re: /\b(?:flight\s*deck\s*(?:crew\s*)?(?:shortage|sick)|pilot\s*(?:shortage|sick|ill)|(?:capt|captain|fo)\s*sick|crew\s*shortage|\bftl\b|flight\s*time\s*limit|standby\s*(?:pilot|crew))/i },
+    { code: '63', re: /\b(?:late\s*(?:flight\s*)?crew|crew\s*(?:late|board|security|bus|transport|proc)|flight\s*crew\s*late)/i },
+    { code: '68', re: /\b(?:captain\s*discretion|pic\s*discretion|commander\s*discretion|operational\s*security|cabin\s*security\s*check)/i },
+
+    // Passenger & Baggage (11–18)
+    { code: '11', re: /\b(?:late\s*check[\s-]*in|check[\s-]*in\s*(?:late|delay|queue|system)|acceptance\s*after\s*deadline|counter\s*delay)/i },
+    { code: '14', re: /\b(?:oversale|overbook|booking\s*error|dupe\s*seat|duplicate\s*seat|denied\s*boarding)/i },
+    { code: '18', re: /\b(?:baggage|luggage|bag\s*(?:offload|sort|belt|load|reconcil)|offload\s*bag|late\s*bag|\bbhs\b|\bbrs\b)/i },
+    { code: '16', re: /\b(?:vip\b|commercial\s*publicity|passenger\s*convenience|pax\s*convenience|special\s*pax)/i },
+    { code: '15', re: /\b(?:board(?:ing)?|missing\s*(?:pax|passenger)|(?:pax|passenger)\s*(?:missing|offload|discrep|count|late)|offload\s*(?:pax|passenger)|paging|head\s*count|wchr|wheelchair|\bprm\b|gate\s*(?:delay|congestion)|late\s*(?:pax|passenger))/i },
+
+    // Cargo & Mail (21–27)
+    { code: '21', re: /\b(?:cargo\s*doc|notoc|airway\s*bill|\bawb\b|dg\s*(?:paper|doc)|dangerous\s*goods\s*doc|cargo\s*manifest)/i },
+    { code: '22', re: /\b(?:late\s*cargo|cargo\s*position|awaiting\s*cargo|cargo\s*late)/i },
+    { code: '27', re: /\b(?:cargo\s*load|mail\s*load|\bmail\b|freight|uld\s*cargo|courier)/i },
+
+    // Aircraft & Ramp Handling (31–39)
+    { code: '31', re: /\b(?:load\s*sheet|trim\s*sheet|\blmc\b|last\s*minute\s*change|weight\s*(?:and|&)\s*balance|\bw&b\b|aircraft\s*doc|late\s*paperwork|manifest)/i },
+    { code: '34', re: /\b(?:push\s*back\s*(?:tug|tractor|truck|equip|delay)|tug\b|tow\s*bar|air\s*stairs|pax\s*stairs|stairs|aerobridge|jet\s*bridge|airbridge|\bgpu\b|\basu\b|air\s*start|ground\s*power|\bpca\b|lavatory|toilet\s*serv|potable\s*water|water\s*serv|servicing\s*equip|marshaller)/i },
+    { code: '35', re: /\b(?:clean(?:ing|ers)?|cabin\s*clean|aircraft\s*clean)/i },
+    { code: '36', re: /\b(?:refuel|fuel(?:l)?ing|defuel|fuel\s*(?:truck|bowser|hydrant|uplift|delay)|bowser|late\s*fuel)/i },
+    { code: '37', re: /\b(?:catering|galley|meal\s*cart|catering\s*truck|late\s*catering)/i },
+    { code: '32', re: /\b(?:bulky\s*load|special\s*load|cabin\s*load|hold\s*load|ramp\s*load|load(?:ing)?\s*\/\s*unload|unloading|late\s*loading)/i },
+
+    // ATFM / ATC & Airport Restrictions (81–89)
+    { code: '85', re: /\b(?:security|pax\s*screen|bomb\s*threat|unattended\s*bag|security\s*(?:sweep|check|delay))/i },
+    { code: '86', re: /\b(?:immigration|customs|quarantine|health\s*check|passport|border\s*control|\bciq\b)/i },
+    { code: '84', re: /\b(?:atfm\s*(?:dest|weather)|dest(?:ination)?\s*(?:atfm|flow)\s*weather|holding\s*(?:due\s*to\s*)?weather)/i },
+    { code: '82', re: /\b(?:atc\s*(?:staff|strike|equip)|radar\s*fail|freq(?:uency)?\s*fail|controller\s*shortage)/i },
+    { code: '81', re: /\b(?:ctot|atfm|flow\s*control|oceanic\s*slot|en[\s-]*route\s*(?:atc|slot|demand|capacity)|airspace\s*(?:capacity|congestion)|atc\s*slot|slot\s*(?:restrict|delay|time))/i },
+    { code: '87', re: /\b(?:(?:stand|gate|bay)\s*(?:occupied|not\s*ready|busy|blocked|unavailable)|no\s*(?:stand|gate|bay)|wait(?:ing)?\s*(?:for\s*)?(?:stand|gate|bay)|runway\s*(?:clos|inspect)|\bfod\b|taxiway\s*clos|airport\s*facilit|curfew|vdgs)/i },
+    { code: '83', re: /\b(?:holding|hold\b|stack|metering|radar\s*vector|vector(?:s|ing)?|arrival\s*(?:flow|slot|seq|congestion|traffic|atc)|dest(?:ination)?\s*(?:atc|restrict|traffic)|late\s*descent|sequencing)/i },
+    { code: '89', re: /\b(?:push\s*back\s*clear|start(?:up|\s*up)?\s*(?:clear|delay)|taxi\s*(?:delay|congestion|traffic)|runway\s*queue|dep(?:arture)?\s*(?:queue|restrict|traffic|atc)|line[\s-]*up|late\s*(?:atc\s*)?clearance|atc\s*clearance)/i },
+
+    // Generic Weather / ATC fallbacks (resolved by dep vs arr context)
+    { code: '71', arrCode: '72', re: /\b(?:weather|\bwx\b|thunderstorm|storm|tsra|rain|fog|mist|haze|low\s*vis|rvr|crosswind|windshear|microburst|gust)/i },
+    { code: '89', arrCode: '83', re: /\b(?:atc|traffic|congestion|slot)\b/i },
+
+    // Misc / Other
+    { code: '99', re: /\b(?:other|misc)/i }
+  ];
+
+  /**
+   * Automatically infer the most appropriate IATA AHM 730 delay code from pilot remarks.
+   * Supports explicit code numbers (e.g., "IATA 15", "code 81") and natural aviation phrases.
+   * @param {string} remarks
+   * @param {'dep'|'arr'} kind
+   * @returns {string|null}
+   */
+  function inferIataDelayCode(remarks, kind) {
+    const text = String(remarks || '').trim();
+    if (!text) return null;
+
+    // 1. Explicit IATA code mention (e.g. "IATA 15", "code 81", "DL 93", "dly 36")
+    const explicit = text.match(/\b(?:iata|code|dl|dly|delay)\s*[:#-]?\s*(\d{2})\b/i);
+    if (explicit && IATA_CODE_MAP[explicit[1]]) {
+      return explicit[1];
+    }
+
+    // 2. Priority-ordered aviation phrase matching across all 44 IATA codes
+    for (const rule of IATA_REMARK_RULES) {
+      if (rule.re.test(text)) {
+        return kind === 'arr' && rule.arrCode ? rule.arrCode : rule.code;
+      }
+    }
+    return null;
+  }
+
   function getTodayUTC() {
     return new Date().toISOString().slice(0, 10);
   }
@@ -3041,31 +3142,36 @@
       });
     });
 
-    // Delay Reason Controls
-    dom.depDelayCode.addEventListener('change', () => {
-      state.depDelayCode = dom.depDelayCode.value;
-      dom.depDelayCode.classList.remove('is-invalid');
-      recalculateAndRender();
-      saveActiveFlight();
-    });
-    dom.depDelayRemarks.addEventListener('input', () => {
-      state.depDelayRemarks = dom.depDelayRemarks.value;
-      dom.depDelayRemarks.classList.remove('is-invalid');
-      recalculateAndRender();
-      saveActiveFlight();
-    });
-    dom.arrDelayCode.addEventListener('change', () => {
-      state.arrDelayCode = dom.arrDelayCode.value;
-      dom.arrDelayCode.classList.remove('is-invalid');
-      recalculateAndRender();
-      saveActiveFlight();
-    });
-    dom.arrDelayRemarks.addEventListener('input', () => {
-      state.arrDelayRemarks = dom.arrDelayRemarks.value;
-      dom.arrDelayRemarks.classList.remove('is-invalid');
-      recalculateAndRender();
-      saveActiveFlight();
-    });
+    // Delay Reason Controls (auto-match IATA code from remarks unless manually overridden)
+    const manualDelayCode = { dep: false, arr: false };
+
+    const bindDelayControls = (kind, codeEl, remarksEl, codeKey, remarksKey) => {
+      codeEl.addEventListener('change', () => {
+        state[codeKey] = codeEl.value;
+        manualDelayCode[kind] = Boolean(codeEl.value);
+        codeEl.classList.remove('is-invalid');
+        recalculateAndRender();
+        saveActiveFlight();
+      });
+
+      remarksEl.addEventListener('input', () => {
+        state[remarksKey] = remarksEl.value;
+        remarksEl.classList.remove('is-invalid');
+        if (!manualDelayCode[kind] || !state[codeKey]) {
+          const matched = inferIataDelayCode(remarksEl.value, kind);
+          if (matched && state[codeKey] !== matched) {
+            state[codeKey] = matched;
+            codeEl.value = matched;
+            codeEl.classList.remove('is-invalid');
+          }
+        }
+        recalculateAndRender();
+        saveActiveFlight();
+      });
+    };
+
+    bindDelayControls('dep', dom.depDelayCode, dom.depDelayRemarks, 'depDelayCode', 'depDelayRemarks');
+    bindDelayControls('arr', dom.arrDelayCode, dom.arrDelayRemarks, 'arrDelayCode', 'arrDelayRemarks');
 
     // Fuel Unit Toggle (KG / LBS)
     [dom.btnUnitKg, dom.btnUnitLbs].forEach((btn) => {
