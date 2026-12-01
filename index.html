@@ -1153,6 +1153,18 @@
             <button type="button" class="btn btn-sm" id="btn-reset-settings">Reset to Defaults</button>
           </div>
 
+          <h3 class="settings-subtitle">Access &amp; Session</h3>
+          <div class="cache-box">
+            <div class="cache-info">
+              <span class="cache-version mono" id="auth-status-text">Checking session&hellip;</span>
+              <span class="field-hint">Protected via Cloudflare Zero Trust Access. Offline EFB use remains active for 7 days between online sign-ins.</span>
+            </div>
+            <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+              <button type="button" class="btn btn-sm" id="btn-auth-verify">Re-verify Now</button>
+              <button type="button" class="btn btn-sm btn-danger-ghost" id="btn-auth-logout" hidden>Sign Out</button>
+            </div>
+          </div>
+
           <h3 class="settings-subtitle">App Cache</h3>
           <div class="cache-box">
             <div class="cache-info">
@@ -1201,6 +1213,18 @@
         <button type="button" class="btn btn-lg btn-primary" data-choice="keep" id="btn-new-keep-crew">Keep Crew</button>
         <button type="button" class="btn btn-lg" data-choice="clear" id="btn-new-clear-crew">Clear Crew</button>
         <button type="button" class="btn btn-lg" data-choice="cancel">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Weekly Re-Authentication Gate (triggered after 7 days offline or revoked session) -->
+  <div class="choice-modal" id="auth-lock-modal" hidden>
+    <div class="choice-modal-backdrop"></div>
+    <div class="choice-modal-panel" role="dialog" aria-modal="true" aria-labelledby="auth-lock-title" aria-describedby="auth-lock-msg">
+      <h3 class="choice-modal-title" id="auth-lock-title">Weekly Re-Authentication Required</h3>
+      <p class="choice-modal-msg" id="auth-lock-msg">Your 7-day offline EFB session has expired. Connect to Wi-Fi or cellular data and tap Re-Authenticate to verify your pilot access. Your flight data and history remain safely saved on this device.</p>
+      <div class="choice-modal-actions">
+        <button type="button" class="btn btn-lg btn-primary" id="btn-auth-relogin">Re-Authenticate</button>
       </div>
     </div>
   </div>
