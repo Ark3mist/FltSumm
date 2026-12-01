@@ -11,11 +11,8 @@
     THEME: 'fltsumm_theme_v1',
     SETTINGS: 'fltsumm_settings_v1',
     TAB: 'fltsumm_active_tab_v1',
-    PA_PREFS: 'fltsumm_custom_pa_v1',
-    AUTH_SESSION: 'fltsumm_auth_session_v1'
+    PA_PREFS: 'fltsumm_custom_pa_v1'
   };
-
-  const OFFLINE_AUTH_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 1 week offline EFB grace period
 
   const TAB_ORDER = ['ofp', 'flight', 'oooi', 'summary', 'settings'];
   /** Crew identity fields offered for carry-over when a new sector starts. */
@@ -450,12 +447,6 @@
     dom.settingsStatus = document.getElementById('settings-status');
     dom.cacheVersion = document.getElementById('cache-version');
     dom.btnClearCache = document.getElementById('btn-clear-cache');
-    dom.authStatusText = document.getElementById('auth-status-text');
-    dom.btnAuthVerify = document.getElementById('btn-auth-verify');
-    dom.btnAuthLogout = document.getElementById('btn-auth-logout');
-    dom.authLockModal = document.getElementById('auth-lock-modal');
-    dom.authLockMsg = document.getElementById('auth-lock-msg');
-    dom.btnAuthRelogin = document.getElementById('btn-auth-relogin');
 
     // OOOI
     dom.oooiOut = document.getElementById('oooi-out');
@@ -3216,129 +3207,6 @@
     }
   }
 
-  function loadAuthSession() {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEYS.AUTH_SESSION);
-      return raw ? JSON.parse(raw) : null;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  function saveAuthSession(session) {
-    try {
-      if (session) {
-        localStorage.setItem(STORAGE_KEYS.AUTH_SESSION, JSON.stringify(session));
-      } else {
-        localStorage.removeItem(STORAGE_KEYS.AUTH_SESSION);
-      }
-    } catch (_) {}
-  }
-
-  function formatRemainingTime(ms) {
-    if (ms <= 0) return 'expired';
-    const totalHours = Math.floor(ms / 3600000);
-    const days = Math.floor(totalHours / 24);
-    const hrs = totalHours % 24;
-    return days > 0 ? `${days}d ${hrs}h` : `${hrs}h`;
-  }
-
-  function showAuthLockModal(msg) {
-    if (!dom.authLockModal) return;
-    if (msg && dom.authLockMsg) dom.authLockMsg.textContent = msg;
-    dom.authLockModal.hidden = false;
-  }
-
-  function hideAuthLockModal() {
-    if (dom.authLockModal) dom.authLockModal.hidden = true;
-  }
-
-  /**
-   * Verifies Cloudflare Zero Trust Access identity (/cdn-cgi/access/get-identity).
-   * - Online & valid: caches { email, verifiedAt } for 7 days of offline EFB operation.
-   * - Online & unauthorized/revoked (401/403/redirect): clears cached session and reloads to trigger Cloudflare Access login/block.
-   * - Offline: allows access if last online verification was within 7 days; otherwise shows Weekly Re-Authentication gate.
-   * - 404 (localhost / unprotected host): leaves app unlocked and notes local mode.
-   */
-  async function verifyCloudflareAccessSession({ interactive = false } = {}) {
-    const cached = loadAuthSession();
-    const now = Date.now();
-
-    const applyOfflineCheck = (reasonPrefix) => {
-      if (cached && cached.email && now - cached.verifiedAt <= OFFLINE_AUTH_TTL_MS) {
-        const rem = formatRemainingTime(OFFLINE_AUTH_TTL_MS - (now - cached.verifiedAt));
-        if (dom.authStatusText) {
-          dom.authStatusText.textContent = `${cached.email} \u2022 ${reasonPrefix} (${rem} offline left)`;
-        }
-        if (dom.btnAuthLogout) dom.btnAuthLogout.hidden = false;
-        hideAuthLockModal();
-        return true;
-      }
-      if (cached && cached.email) {
-        if (dom.authStatusText) {
-          dom.authStatusText.textContent = `${cached.email} \u2022 7-day offline session expired`;
-        }
-        showAuthLockModal(
-          `Your 7-day offline EFB session for ${cached.email} has expired. Connect to Wi-Fi or cellular data and tap Re-Authenticate to continue.`
-        );
-        return false;
-      }
-      if (dom.authStatusText) {
-        dom.authStatusText.textContent = 'Offline \u2022 Not yet verified';
-      }
-      return true;
-    };
-
-    if (!navigator.onLine) {
-      applyOfflineCheck('Offline');
-      if (interactive) showToast('Still offline — connect to Wi-Fi or cellular to re-authenticate.');
-      return;
-    }
-
-    try {
-      const res = await fetch('/cdn-cgi/access/get-identity', {
-        cache: 'no-store',
-        credentials: 'same-origin',
-        redirect: 'manual'
-      });
-
-      if (res.type === 'opaqueredirect' || res.status === 401 || res.status === 403) {
-        saveAuthSession(null);
-        if (dom.authStatusText) dom.authStatusText.textContent = 'Session expired or revoked — redirecting...';
-        window.location.reload();
-        return;
-      }
-
-      if (res.status === 404) {
-        if (dom.authStatusText) {
-          dom.authStatusText.textContent = 'Local / Unprotected host (enable Cloudflare Access to enforce pilot login)';
-        }
-        if (dom.btnAuthLogout) dom.btnAuthLogout.hidden = true;
-        hideAuthLockModal();
-        return;
-      }
-
-      if (res.ok) {
-        const data = await res.json();
-        if (data && data.email) {
-          saveAuthSession({ email: data.email, name: data.name || '', verifiedAt: now });
-          if (dom.authStatusText) {
-            dom.authStatusText.textContent = `Signed in: ${data.email} \u2022 Offline valid 7d 0h`;
-          }
-          if (dom.btnAuthLogout) dom.btnAuthLogout.hidden = false;
-          hideAuthLockModal();
-          if (interactive) showToast(`Verified session: ${data.email}`);
-          return;
-        }
-      }
-
-      applyOfflineCheck('Cached');
-    } catch (_) {
-      applyOfflineCheck('Offline');
-      if (interactive) showToast('Unable to reach authentication server — check internet connection.');
-    }
-  }
-
   async function clearAppCache() {
     const offline = !navigator.onLine;
     const ok = window.confirm(
@@ -4053,20 +3921,6 @@
       showToast('Announcement restored to MH CAM default wording.');
     });
 
-    // Access & Session (Cloudflare Zero Trust)
-    if (dom.btnAuthVerify) {
-      dom.btnAuthVerify.addEventListener('click', () => verifyCloudflareAccessSession({ interactive: true }));
-    }
-    if (dom.btnAuthRelogin) {
-      dom.btnAuthRelogin.addEventListener('click', () => verifyCloudflareAccessSession({ interactive: true }));
-    }
-    if (dom.btnAuthLogout) {
-      dom.btnAuthLogout.addEventListener('click', () => {
-        saveAuthSession(null);
-        window.location.href = '/cdn-cgi/access/logout';
-      });
-    }
-
     // Close, Unlock, Export PDF & Print
     dom.btnCloseFlight.addEventListener('click', handleCloseFlight);
     dom.btnUnlockFlight.addEventListener('click', handleUnlockFlight);
@@ -4074,14 +3928,8 @@
     dom.btnExportPdf.addEventListener('click', () => generateFlightLogPDF(state));
     dom.btnPrintLog.addEventListener('click', () => triggerPrintFallback(state));
 
-    window.addEventListener('online', () => {
-      updateClockAndNetwork();
-      verifyCloudflareAccessSession();
-    });
-    window.addEventListener('offline', () => {
-      updateClockAndNetwork();
-      verifyCloudflareAccessSession();
-    });
+    window.addEventListener('online', updateClockAndNetwork);
+    window.addEventListener('offline', updateClockAndNetwork);
   }
 
   /* ========================================================================
@@ -4103,7 +3951,6 @@
     renderHistoryDrawer();
     bindEvents();
     updateClockAndNetwork();
-    verifyCloudflareAccessSession();
     setInterval(updateClockAndNetwork, 1000);
     registerServiceWorker();
   }
