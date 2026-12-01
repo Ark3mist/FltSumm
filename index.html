@@ -425,12 +425,18 @@
             <span class="pa-fact-value mono" id="pa-block">--:--</span>
           </div>
           <div class="pa-fact">
-            <span class="pa-fact-label">STD / STA</span>
-            <span class="pa-fact-value mono" id="pa-sched">--:--Z / --:--Z</span>
+            <span class="pa-fact-label">STD</span>
+            <div class="pa-fact-time-row">
+              <span class="pa-fact-value mono" id="pa-std">--:--Z</span>
+              <span class="pa-tminus mono" id="pa-std-tminus" hidden></span>
+            </div>
           </div>
           <div class="pa-fact">
-            <span class="pa-fact-label" id="pa-eta-label">Est. Landing</span>
-            <span class="pa-fact-value mono" id="pa-eta">--:--Z</span>
+            <span class="pa-fact-label">STA</span>
+            <div class="pa-fact-time-row">
+              <span class="pa-fact-value mono" id="pa-sta">--:--Z</span>
+              <span class="pa-tminus mono" id="pa-sta-tminus" hidden></span>
+            </div>
           </div>
         </div>
       </section>

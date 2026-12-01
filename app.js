@@ -408,9 +408,10 @@
     dom.paArrName = document.getElementById('pa-arr-name');
     dom.paArrCode = document.getElementById('pa-arr-code');
     dom.paBlock = document.getElementById('pa-block');
-    dom.paSched = document.getElementById('pa-sched');
-    dom.paEta = document.getElementById('pa-eta');
-    dom.paEtaLabel = document.getElementById('pa-eta-label');
+    dom.paStd = document.getElementById('pa-std');
+    dom.paStdTminus = document.getElementById('pa-std-tminus');
+    dom.paSta = document.getElementById('pa-sta');
+    dom.paStaTminus = document.getElementById('pa-sta-tminus');
 
     // Flight Crew Announcements (Section 2B)
     dom.paQuickChips = document.getElementById('pa-quick-chips');
@@ -1215,26 +1216,100 @@
       ? `${formatMinutesHHMM(blk.mins)}${blk.est ? '<span class="pa-est">EST</span>' : ''}`
       : '--:--';
 
-    dom.paSched.textContent = `${state.std || '--:--'}Z / ${state.sta || '--:--'}Z`;
+    dom.paStd.textContent = state.std ? `${state.std}Z` : '--:--Z';
+    dom.paSta.textContent = state.sta ? `${state.sta}Z` : '--:--Z';
+    updatePATMinus();
 
     const tOut = settingMins('taxiOutMins');
     let computedEtaStr = null;
     if (fMins !== null && isValidHHMM(state.off) && !isPlan('off')) {
       const eta = clockPlus(state.off, fMins);
-      dom.paEtaLabel.textContent = 'Est. Landing (OFF + FLT)';
       computedEtaStr = `${eta.hhmm}Z${eta.nextDay ? ' +1d' : ''}`;
-      dom.paEta.textContent = computedEtaStr;
     } else if (fMins !== null && isValidHHMM(state.std) && tOut !== null) {
       const eta = clockPlus(state.std, tOut + fMins);
-      dom.paEtaLabel.textContent = 'Est. Landing (STD + Taxi + FLT)';
       computedEtaStr = `${eta.hhmm}Z${eta.nextDay ? ' +1d' : ''}`;
-      dom.paEta.textContent = computedEtaStr;
-    } else {
-      dom.paEtaLabel.textContent = 'Est. Landing';
-      dom.paEta.textContent = '--:--Z';
     }
 
     renderPAAnnouncements(fMins, computedEtaStr);
+  }
+
+  /**
+   * Compute target UTC epoch ms for a scheduled HH:MM against state.date (when within 36h of header clock),
+   * falling back to the nearest [-12h, +12h] UTC window so sample/unmodified dates still show sensible T-minus.
+   */
+  function resolveScheduleTargetMs(dateIso, hhmm, nowMs) {
+    if (!isValidHHMM(hhmm)) return null;
+    const [hh, mm] = hhmm.split(':').map(Number);
+
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dateIso || '')) {
+      const [y, m, d] = dateIso.split('-').map(Number);
+      const exactMs = Date.UTC(y, m - 1, d, hh, mm, 0, 0);
+      if (Number.isFinite(exactMs) && Math.abs(exactMs - nowMs) <= 36 * 3600 * 1000) {
+        return exactMs;
+      }
+    }
+
+    const nowDate = new Date(nowMs);
+    let candidate = Date.UTC(
+      nowDate.getUTCFullYear(),
+      nowDate.getUTCMonth(),
+      nowDate.getUTCDate(),
+      hh,
+      mm,
+      0,
+      0
+    );
+    const halfDay = 12 * 3600 * 1000;
+    const fullDay = 24 * 3600 * 1000;
+    if (candidate - nowMs > halfDay) candidate -= fullDay;
+    else if (nowMs - candidate > halfDay) candidate += fullDay;
+    return candidate;
+  }
+
+  function formatTMinusBadge(targetMs, nowMs) {
+    const diffSec = Math.round((targetMs - nowMs) / 1000);
+    const isPast = diffSec < 0;
+    const abs = Math.abs(diffSec);
+    const hh = String(Math.floor(abs / 3600)).padStart(2, '0');
+    const mm = String(Math.floor((abs % 3600) / 60)).padStart(2, '0');
+    const ss = String(abs % 60).padStart(2, '0');
+    return {
+      text: `T${isPast ? '+' : '-'}${hh}:${mm}:${ss}`,
+      isPast
+    };
+  }
+
+  function renderSingleTMinus(badgeEl, targetMs, nowMs) {
+    if (!badgeEl) return;
+    if (targetMs === null) {
+      badgeEl.hidden = true;
+      badgeEl.textContent = '';
+      badgeEl.classList.remove('is-past');
+      return;
+    }
+    const info = formatTMinusBadge(targetMs, nowMs);
+    badgeEl.hidden = false;
+    badgeEl.textContent = info.text;
+    badgeEl.classList.toggle('is-past', info.isPast);
+  }
+
+  function updatePATMinus(nowDateObj) {
+    if (!dom.paStdTminus || !dom.paStaTminus) return;
+    const nowMs = (nowDateObj || new Date()).getTime();
+    const stdTargetMs = resolveScheduleTargetMs(state.date, state.std, nowMs);
+
+    let staTargetMs = null;
+    if (isValidHHMM(state.sta)) {
+      if (stdTargetMs !== null && isValidHHMM(state.std)) {
+        const durMins = forwardDuration(hhmmToMinutes(state.std), hhmmToMinutes(state.sta));
+        staTargetMs = stdTargetMs + durMins * 60000;
+      } else {
+        staTargetMs = resolveScheduleTargetMs(state.date, state.sta, nowMs);
+      }
+    }
+
+    renderSingleTMinus(dom.paStdTminus, stdTargetMs, nowMs);
+    renderSingleTMinus(dom.paStaTminus, staTargetMs, nowMs);
   }
 
   /* ========================================================================
@@ -1352,6 +1427,128 @@
     };
   }
 
+  function renderInlineTokens(rawStr, tokenMap) {
+    const str = String(rawStr || '');
+    const tokenRegex = /\{[A-Z_]+\}/g;
+    let html = '';
+    let lastIdx = 0;
+    let match;
+    while ((match = tokenRegex.exec(str)) !== null) {
+      html += escapeHtml(str.slice(lastIdx, match.index)).replace(/\n/g, '<br>');
+      const entry = tokenMap[match[0]];
+      if (entry) {
+        const cls = entry.filled ? 'pa-live-val' : 'pa-live-placeholder';
+        html += `<span class="${cls}">${escapeHtml(entry.val)}</span>`;
+      } else {
+        html += escapeHtml(match[0]);
+      }
+      lastIdx = match.index + match[0].length;
+    }
+    html += escapeHtml(str.slice(lastIdx)).replace(/\n/g, '<br>');
+    return html;
+  }
+
+  function renderChoiceOptionsHTML(options, tokenMap) {
+    return options
+      .map(
+        (opt, idx) =>
+          `<span class="pa-choice-opt pa-choice-opt-${idx % 3}">${renderInlineTokens(opt.trim(), tokenMap)}</span>`
+      )
+      .join('<span class="pa-choice-sep" aria-hidden="true">/</span>');
+  }
+
+  function renderClauseWithChoices(clause, tokenMap) {
+    // 1. Spaced slash choices (e.g., "runway spacing / weather conditions")
+    if (/\s+\/\s+/.test(clause)) {
+      let working = clause;
+      let prefix = '';
+      let suffix = '';
+
+      // Keep trailing sentence punctuation outside the last choice pill
+      const trailPunct = working.match(/([.!?]+)$/);
+      if (trailPunct) {
+        suffix = trailPunct[1];
+        working = working.slice(0, -suffix.length);
+      }
+
+      // Peel common introductory lead-in before Option 1
+      const introMatch = working.match(
+        /^(.*?\b(?:while we wait for|due to|because of|expected to be|forecast to be|reported to be|required to|sementara kami menunggu|disebabkan oleh|disebabkan keadaan|disebabkan|atas faktor|diramalkan|dijangka|dilaporkan)\s+)/i
+      );
+      if (introMatch && /\s+\/\s+/.test(working.slice(introMatch[1].length))) {
+        prefix = introMatch[1];
+        working = working.slice(prefix.length);
+      }
+
+      // Peel common concluding tail after the final Option
+      const outroMatch = working.match(
+        /(\s+(?:on final approach\b.*|to be completed\b.*|(?:at|in|into|di)\s+(?:\{[A-Z_]+\}|[A-Z][A-Za-z\s]*)$|selesai\b.*))$/i
+      );
+      if (outroMatch && /\s+\/\s+/.test(working.slice(0, -outroMatch[1].length))) {
+        suffix = outroMatch[1] + suffix;
+        working = working.slice(0, -outroMatch[1].length);
+      }
+
+      const opts = working.split(/\s+\/\s+/).filter(Boolean);
+      if (opts.length >= 2) {
+        return (
+          renderInlineTokens(prefix, tokenMap) +
+          renderChoiceOptionsHTML(opts, tokenMap) +
+          renderInlineTokens(suffix, tokenMap)
+        );
+      }
+    }
+
+    // 2. Compact word/word slash choices (e.g., "morning/afternoon/evening", ignoring 1-char codes like A/C, S/N)
+    const compactSlashRe = /\b([A-Za-z]{2,}(?:\/[A-Za-z]{2,})+)\b/g;
+    if (compactSlashRe.test(clause)) {
+      compactSlashRe.lastIndex = 0;
+      let out = '';
+      let last = 0;
+      let m;
+      while ((m = compactSlashRe.exec(clause)) !== null) {
+        out += renderInlineTokens(clause.slice(last, m.index), tokenMap);
+        out += renderChoiceOptionsHTML(m[1].split('/'), tokenMap);
+        last = m.index + m[0].length;
+      }
+      out += renderInlineTokens(clause.slice(last), tokenMap);
+      return out;
+    }
+
+    return renderInlineTokens(clause, tokenMap);
+  }
+
+  function renderParagraphWithChoices(para, tokenMap) {
+    // Support explicit parenthesized or bracketed choice groups first: (opt1 / opt2) or [opt1 / opt2]
+    const bracketChoiceRe = /([(\[])([^()[\]\n]*\/[^()[\]\n]*)([)\]])/g;
+    let cursor = 0;
+    let m;
+    const chunks = [];
+
+    const processUnbracketed = (segment) => {
+      if (!segment) return '';
+      // Split along clause delimiters while preserving delimiters
+      const parts = segment.split(/([.,;!?]\s+|\n)/);
+      return parts
+        .map((part, i) => (i % 2 === 1 ? escapeHtml(part).replace(/\n/g, '<br>') : renderClauseWithChoices(part, tokenMap)))
+        .join('');
+    };
+
+    while ((m = bracketChoiceRe.exec(para)) !== null) {
+      const inner = m[2];
+      // Ignore 1-char aviation codes inside parentheses like (A/C)
+      const rawOpts = inner.split(/\s*\/\s*/).filter(Boolean);
+      const isShortAbbrev = rawOpts.length === 2 && rawOpts[0].length === 1 && rawOpts[1].length === 1;
+      if (rawOpts.length >= 2 && !isShortAbbrev) {
+        chunks.push(processUnbracketed(para.slice(cursor, m.index)));
+        chunks.push(renderChoiceOptionsHTML(rawOpts, tokenMap));
+        cursor = m.index + m[0].length;
+      }
+    }
+    chunks.push(processUnbracketed(para.slice(cursor)));
+    return chunks.join('');
+  }
+
   function formatPAScriptHTML(templateText, tokenMap) {
     const paragraphs = String(templateText || '')
       .trim()
@@ -1362,26 +1559,8 @@
       return '<p class="pa-script-p is-muted">No announcement text configured. Tap "Customize Words" to write your script.</p>';
     }
 
-    const tokenRegex = /\{[A-Z_]+\}/g;
     return paragraphs
-      .map((para) => {
-        let html = '';
-        let lastIdx = 0;
-        let match;
-        while ((match = tokenRegex.exec(para)) !== null) {
-          html += escapeHtml(para.slice(lastIdx, match.index)).replace(/\n/g, '<br>');
-          const entry = tokenMap[match[0]];
-          if (entry) {
-            const cls = entry.filled ? 'pa-live-val' : 'pa-live-placeholder';
-            html += `<span class="${cls}">${escapeHtml(entry.val)}</span>`;
-          } else {
-            html += escapeHtml(match[0]);
-          }
-          lastIdx = match.index + match[0].length;
-        }
-        html += escapeHtml(para.slice(lastIdx)).replace(/\n/g, '<br>');
-        return `<p class="pa-script-p">${html}</p>`;
-      })
+      .map((para) => `<p class="pa-script-p">${renderParagraphWithChoices(para, tokenMap)}</p>`)
       .join('');
   }
 
@@ -2999,6 +3178,7 @@
     const now = new Date();
     if (dom.liveTime) dom.liveTime.textContent = formatUTCClock(now);
     if (dom.liveDate) dom.liveDate.textContent = formatUTCDateReadable(now);
+    updatePATMinus(now);
 
     const online = navigator.onLine;
     if (dom.netBadge && dom.netText) {
@@ -3008,7 +3188,7 @@
   }
 
   /** App shell files re-downloaded (bypassing the HTTP cache) when the cache is cleared. */
-  const APP_SHELL_FILES = ['./', './index.html', './styles.css', './airports.js', './parser.js', './app.js', './manifest.json', './icon.svg', './sw.js'];
+  const APP_SHELL_FILES = ['./', './index.html', './styles.css', './airports.js', './parser.js', './announcements.js', './app.js', './manifest.json', './icon.svg', './sw.js'];
 
   async function renderCacheInfo() {
     if (!dom.cacheVersion) return;

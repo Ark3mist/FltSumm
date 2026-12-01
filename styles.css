@@ -764,6 +764,32 @@ body {
   margin-left: 0.3rem;
 }
 
+.pa-fact-time-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.pa-tminus {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.08rem 0.42rem;
+  border-radius: 5px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  background-color: var(--status-ok-bg);
+  color: var(--status-ok);
+  border: 1px solid var(--status-ok-border);
+}
+
+.pa-tminus.is-past {
+  background-color: var(--status-caution-bg);
+  color: var(--status-caution);
+  border-color: var(--status-caution-border);
+}
+
 /* ==========================================================================
    Tab 4: Summary
    ========================================================================== */
@@ -1864,6 +1890,59 @@ body {
   color: var(--status-caution);
   font-weight: 600;
   border-bottom: 1px dashed var(--status-caution-border);
+}
+
+/* Slash-separated word/phrase choices in PA announcements */
+.pa-choice-opt {
+  padding: 0.06rem 0.38rem;
+  border-radius: 5px;
+  font-weight: 650;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.pa-choice-opt-0 {
+  color: hsl(158, 82%, 56%);
+  background-color: hsla(158, 82%, 48%, 0.14);
+  border: 1px solid hsla(158, 82%, 48%, 0.34);
+}
+
+.pa-choice-opt-1 {
+  color: hsl(24, 96%, 66%);
+  background-color: hsla(24, 96%, 56%, 0.15);
+  border: 1px solid hsla(24, 96%, 56%, 0.36);
+}
+
+.pa-choice-opt-2 {
+  color: hsl(196, 94%, 64%);
+  background-color: hsla(196, 94%, 56%, 0.14);
+  border: 1px solid hsla(196, 94%, 56%, 0.34);
+}
+
+[data-theme="light"] .pa-choice-opt-0 {
+  color: hsl(160, 84%, 25%);
+  background-color: hsla(160, 84%, 32%, 0.11);
+  border-color: hsla(160, 84%, 32%, 0.34);
+}
+
+[data-theme="light"] .pa-choice-opt-1 {
+  color: hsl(20, 88%, 36%);
+  background-color: hsla(24, 92%, 45%, 0.12);
+  border-color: hsla(24, 92%, 42%, 0.35);
+}
+
+[data-theme="light"] .pa-choice-opt-2 {
+  color: hsl(201, 90%, 32%);
+  background-color: hsla(201, 90%, 38%, 0.11);
+  border-color: hsla(201, 90%, 38%, 0.34);
+}
+
+.pa-choice-sep {
+  display: inline-block;
+  margin: 0 0.28rem;
+  font-weight: 800;
+  color: var(--text-muted);
+  user-select: none;
 }
 
 .pa-script-editor {
