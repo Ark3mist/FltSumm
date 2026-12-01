@@ -35,6 +35,7 @@
       /\(FPL-([A-Z0-9]{2,3}\d{1,4}[A-Z]?)-[ISVG]/i,
       /(?:FLT\s*(?:NO|NBR|#)?|FLIGHT(?:\s*NO)?|CALLSIGN|CS)\s*[:./-]?\s*([A-Z]{2,3}\s?\d{1,4}[A-Z]?)\b/i,
       /\b([A-Z]{3}\d{1,4}[A-Z]?)\s*\/\s*\d{2}[A-Z]{3}\d{2,4}\b/i,
+      /\b([A-Z]{2,3}\s?\d{1,4}[A-Z]?)\s+OFP\s+\d+\b/i,
       /\bOFP\s+\d+\s+([A-Z]{2,3}\s?\d{1,4}[A-Z]?)\b/i
     ],
 
@@ -578,11 +579,142 @@
     return pageTexts.join('\n\n');
   }
 
+  /**
+   * Preprocess an OFP screenshot on an offscreen canvas:
+   * - Automatically detects & crops to a bright white OFP paper region when surrounded
+   *   by dark iPad/mBriefing UI chrome (sidebar, top/bottom bars).
+   * - Upscales small screenshots and converts to crisp high-contrast grayscale for OCR.
+   */
+  function preprocessOFPImage(img) {
+    const srcW = img.naturalWidth || img.width;
+    const srcH = img.naturalHeight || img.height;
+
+    const probe = document.createElement('canvas');
+    probe.width = srcW;
+    probe.height = srcH;
+    const pCtx = probe.getContext('2d', { willReadFrequently: true });
+    pCtx.drawImage(img, 0, 0, srcW, srcH);
+
+    // Scan a downsampled grid to find the bright white OFP paper bounding box (if present)
+    const step = Math.max(2, Math.floor(Math.min(srcW, srcH) / 240));
+    const data = pCtx.getImageData(0, 0, srcW, srcH).data;
+    const cols = Math.ceil(srcW / step);
+    const rows = Math.ceil(srcH / step);
+    const colBright = new Uint32Array(cols);
+    const rowBright = new Uint32Array(rows);
+    let brightCount = 0;
+
+    for (let gy = 0; gy < rows; gy++) {
+      const y = gy * step;
+      for (let gx = 0; gx < cols; gx++) {
+        const x = gx * step;
+        const idx = (y * srcW + x) * 4;
+        if (data[idx] > 215 && data[idx + 1] > 215 && data[idx + 2] > 215) {
+          colBright[gx]++;
+          rowBright[gy]++;
+          brightCount++;
+        }
+      }
+    }
+
+    let cropX = 0;
+    let cropY = 0;
+    let cropW = srcW;
+    let cropH = srcH;
+
+    const brightRatio = brightCount / (cols * rows);
+    // If 18%–85% of the screenshot is bright white paper (classic dark-UI EFB screenshot), crop to the paper
+    if (brightRatio > 0.18 && brightRatio < 0.85) {
+      const colThresh = rows * 0.25;
+      const rowThresh = cols * 0.2;
+      let minGx = 0, maxGx = cols - 1, minGy = 0, maxGy = rows - 1;
+      while (minGx < cols && colBright[minGx] < colThresh) minGx++;
+      while (maxGx > minGx && colBright[maxGx] < colThresh) maxGx--;
+      while (minGy < rows && rowBright[minGy] < rowThresh) minGy++;
+      while (maxGy > minGy && rowBright[maxGy] < rowThresh) maxGy--;
+
+      const candidateW = (maxGx - minGx + 1) * step;
+      const candidateH = (maxGy - minGy + 1) * step;
+      if (candidateW > srcW * 0.28 && candidateH > srcH * 0.35) {
+        cropX = Math.max(0, minGx * step);
+        cropY = Math.max(0, minGy * step);
+        cropW = Math.min(srcW - cropX, candidateW);
+        cropH = Math.min(srcH - cropY, candidateH);
+      }
+    }
+
+    // Upscale cropped OFP to ~2200px wide for sharp monospace digit & letter OCR
+    const scale = cropW < 2000 ? Math.min(3, 2200 / cropW) : 1;
+    const outW = Math.round(cropW * scale);
+    const outH = Math.round(cropH * scale);
+
+    const out = document.createElement('canvas');
+    out.width = outW;
+    out.height = outH;
+    const ctx = out.getContext('2d', { willReadFrequently: true });
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(probe, cropX, cropY, cropW, cropH, 0, 0, outW, outH);
+
+    // Convert to clean grayscale (preserving native anti-aliasing for sharp digit/letter OCR)
+    const imgData = ctx.getImageData(0, 0, outW, outH);
+    const px = imgData.data;
+    for (let i = 0; i < px.length; i += 4) {
+      const lum = Math.round(0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]);
+      px[i] = px[i + 1] = px[i + 2] = lum;
+    }
+    ctx.putImageData(imgData, 0, 0);
+    return out;
+  }
+
+  /**
+   * Extract raw text from an uploaded OFP screenshot/image using client-side Tesseract.js OCR.
+   * @param {File|Blob} file
+   * @param {(progressPct: number, status: string) => void} [onProgress]
+   * @returns {Promise<string>}
+   */
+  async function extractTextFromImage(file, onProgress) {
+    const Tesseract = global.Tesseract;
+    if (!Tesseract || typeof Tesseract.recognize !== 'function') {
+      throw new Error(
+        'Image OCR library (Tesseract.js) is unavailable offline. Please paste OFP text, upload an OFP PDF, or enter details manually.'
+      );
+    }
+
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error('Could not decode the selected image file.'));
+        el.src = url;
+      });
+
+      const canvas = preprocessOFPImage(img);
+      const result = await Tesseract.recognize(canvas, 'eng', {
+        logger: (m) => {
+          if (typeof onProgress === 'function' && m && typeof m.progress === 'number') {
+            onProgress(Math.round(m.progress * 100), m.status || '');
+          }
+        }
+      });
+
+      const text = (result && result.data && result.data.text) ? result.data.text.trim() : '';
+      if (!text) {
+        throw new Error('No readable OFP text was detected in the image. Try a clearer screenshot of the OFP page.');
+      }
+      return text;
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
   global.OFPParser = {
     OFP_PATTERNS,
     SAMPLE_OFPS,
     normalizeRegistration,
     parseOFPText,
-    extractTextFromPDF
+    extractTextFromPDF,
+    extractTextFromImage
   };
 })(window);

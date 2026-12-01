@@ -257,6 +257,9 @@
     dom.ofpFileInput = document.getElementById('ofp-file-input');
     dom.btnUploadOfp = document.getElementById('btn-upload-ofp');
     dom.uploadOfpLabel = document.getElementById('upload-ofp-label');
+    dom.ofpImageInput = document.getElementById('ofp-image-input');
+    dom.btnUploadOfpImg = document.getElementById('btn-upload-ofp-img');
+    dom.uploadOfpImgLabel = document.getElementById('upload-ofp-img-label');
     dom.btnClearOfp = document.getElementById('btn-clear-ofp');
     dom.btnParseOfp = document.getElementById('btn-parse-ofp');
     dom.ofpFeedback = document.getElementById('ofp-parse-feedback');
@@ -1449,6 +1452,8 @@
       dom.ofpRawText,
       dom.ofpFileInput,
       dom.btnUploadOfp,
+      dom.ofpImageInput,
+      dom.btnUploadOfpImg,
       dom.btnParseOfp,
       dom.btnClearOfp
     ];
@@ -2139,16 +2144,32 @@
 
   async function handleOFPFileUpload(file) {
     if (!file || state.isClosed) return;
-    dom.uploadOfpLabel.textContent = 'Reading OFP...';
+    const lowerName = (file.name || '').toLowerCase();
+    const isPdf = file.type === 'application/pdf' || lowerName.endsWith('.pdf');
+    const isImage =
+      (file.type && file.type.startsWith('image/')) ||
+      /\.(png|jpe?g|webp|bmp|gif|heic|heif)$/i.test(lowerName);
+
+    if (isImage) {
+      dom.uploadOfpImgLabel.textContent = 'Scanning screenshot...';
+    } else {
+      dom.uploadOfpLabel.textContent = 'Reading OFP...';
+    }
     dom.btnUploadOfp.disabled = true;
+    dom.btnUploadOfpImg.disabled = true;
 
     try {
       let extractedText = '';
-      const isPdf =
-        file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
-
       if (isPdf) {
         extractedText = await window.OFPParser.extractTextFromPDF(file);
+      } else if (isImage) {
+        extractedText = await window.OFPParser.extractTextFromImage(file, (pct, status) => {
+          if (status && status.includes('recognizing')) {
+            dom.uploadOfpImgLabel.textContent = `Scanning OFP (${pct}%)...`;
+          } else {
+            dom.uploadOfpImgLabel.textContent = `Loading OCR (${pct}%)...`;
+          }
+        });
       } else {
         extractedText = await file.text();
       }
@@ -2159,11 +2180,14 @@
     } catch (err) {
       dom.ofpFeedback.hidden = false;
       dom.ofpFeedback.className = 'ofp-parse-feedback is-partial';
-      dom.ofpFeedback.textContent = err.message || 'Unable to read PDF file.';
+      dom.ofpFeedback.textContent = err.message || 'Unable to read uploaded OFP file.';
     } finally {
       dom.uploadOfpLabel.textContent = 'Select OFP PDF / TXT';
+      dom.uploadOfpImgLabel.textContent = 'Select Image / Screenshot';
       dom.btnUploadOfp.disabled = state.isClosed;
+      dom.btnUploadOfpImg.disabled = state.isClosed;
       dom.ofpFileInput.value = '';
+      dom.ofpImageInput.value = '';
     }
   }
 
@@ -2794,6 +2818,29 @@
     dom.ofpFileInput.addEventListener('change', (e) => {
       const f = e.target.files && e.target.files[0];
       if (f) handleOFPFileUpload(f);
+    });
+
+    dom.btnUploadOfpImg.addEventListener('click', () => dom.ofpImageInput.click());
+    dom.ofpImageInput.addEventListener('change', (e) => {
+      const f = e.target.files && e.target.files[0];
+      if (f) handleOFPFileUpload(f);
+    });
+
+    // Support pasting a screenshot directly on the OFP tab (Cmd+V / Ctrl+V)
+    document.addEventListener('paste', (e) => {
+      if (state.isClosed || activeTab !== 'ofp') return;
+      const items = e.clipboardData && e.clipboardData.items;
+      if (!items) return;
+      for (const item of items) {
+        if (item.type && item.type.startsWith('image/')) {
+          const file = item.getAsFile();
+          if (file) {
+            e.preventDefault();
+            handleOFPFileUpload(file);
+            break;
+          }
+        }
+      }
     });
 
     // Drag & drop OFP PDF/TXT

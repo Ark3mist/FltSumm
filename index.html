@@ -18,8 +18,9 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@600;700&display=swap">
   <link rel="stylesheet" href="./styles.css">
 
-  <!-- Client-side PDF parsing (pdf.js) & PDF generation (jsPDF) via CDN with graceful offline fallbacks -->
+  <!-- Client-side PDF parsing (pdf.js), OCR (tesseract.js) & PDF generation (jsPDF) via CDN with graceful offline fallbacks -->
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script defer src="./airports.js"></script>
   <script defer src="./parser.js"></script>
@@ -145,7 +146,7 @@
             <span class="section-tag mono">1</span>
             <h2 class="panel-title" id="heading-ofp">Parse Operational Flight Plan (OFP)</h2>
           </div>
-          <span class="field-hint" id="ofp-summary-hint">Paste text or upload LIDO / Jeppesen / Sabre PDF</span>
+          <span class="field-hint" id="ofp-summary-hint">Paste text, upload PDF, or select an OFP screenshot</span>
         </div>
 
         <div class="panel-body">
@@ -163,11 +164,11 @@
 
             <div class="ofp-dropzone" id="ofp-dropzone">
               <div class="ofp-dropzone-text">
-                <strong>Upload OFP PDF or Text File</strong>
-                Extracts flight ID, route, registration, STD/STA, and planned Block/Trip fuel entirely client-side on your device.
+                <strong>Upload OFP PDF, Text, or Screenshot</strong>
+                Extracts flight ID, route, registration, STD/STA, planned Block/Trip fuel, and PIC entirely client-side on your device.
               </div>
-              <div>
-                <input type="file" id="ofp-file-input" class="sr-only" accept=".pdf,.txt,application/pdf,text/plain">
+              <div style="display:flex; flex-direction:column; gap:0.5rem;">
+                <input type="file" id="ofp-file-input" class="sr-only" accept=".pdf,.txt,image/*,application/pdf,text/plain">
                 <button type="button" class="btn" id="btn-upload-ofp" style="width:100%;">
                   <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
@@ -175,6 +176,16 @@
                     <line x1="12" y1="3" x2="12" y2="15"/>
                   </svg>
                   <span id="upload-ofp-label">Select OFP PDF / TXT</span>
+                </button>
+
+                <input type="file" id="ofp-image-input" class="sr-only" accept="image/*">
+                <button type="button" class="btn" id="btn-upload-ofp-img" style="width:100%;">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+                    <circle cx="8.5" cy="8.5" r="1.5"/>
+                    <polyline points="21 15 16 10 5 21"/>
+                  </svg>
+                  <span id="upload-ofp-img-label">Select Image / Screenshot</span>
                 </button>
               </div>
             </div>
