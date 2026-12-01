@@ -1047,8 +1047,30 @@
     return m ? `${m[1]} ${m[2]}` : v;
   }
 
+  /** Render text as individual airport split-flap departure board tiles. */
+  function renderSplitFlap(el, text, { lightAfterSpace = false } = {}) {
+    const str = String(text || '');
+    el.setAttribute('aria-label', str);
+    let inLightSection = false;
+    const html = [];
+    for (const ch of str) {
+      if (ch === ' ') {
+        if (lightAfterSpace) inLightSection = true;
+        html.push('<span class="flap-gap" aria-hidden="true"></span>');
+        continue;
+      }
+      const classes = ['flap-cell'];
+      if (ch === ':') classes.push('flap-colon');
+      if (ch === '-') classes.push('is-empty');
+      if (inLightSection && ch !== '-') classes.push('flap-light');
+      html.push(`<span class="${classes.join(' ')}" aria-hidden="true">${escapeHtml(ch)}</span>`);
+    }
+    el.innerHTML = html.join('');
+  }
+
   function renderPACard() {
-    dom.paFlightNo.textContent = state.flightNumber ? formatFlightNoForPA(state.flightNumber) : '----';
+    const fltDisplay = state.flightNumber ? formatFlightNoForPA(state.flightNumber) : '----';
+    renderSplitFlap(dom.paFlightNo, fltDisplay, { lightAfterSpace: true });
     const depIata = (airportInfo(state.depIcao) || {}).iata || state.depIcao || '';
     const arrIata = (airportInfo(state.arrIcao) || {}).iata || state.arrIcao || '';
     dom.paFlightSub.textContent = depIata && arrIata ? `${depIata} \u2192 ${arrIata}` : 'Flight';
@@ -1057,7 +1079,8 @@
     const fMins = isValidHHMM(state.plannedFlightTime) ? hhmmToMinutes(state.plannedFlightTime) : null;
     const src = (state.fieldSources || {}).plannedFlightTime;
 
-    dom.paFlightTime.textContent = fMins !== null ? formatMinutesHHMM(fMins) : '--:--';
+    const timeDisplay = fMins !== null ? formatMinutesHHMM(fMins) : '--:--';
+    renderSplitFlap(dom.paFlightTime, timeDisplay);
     dom.paFlightWords.textContent =
       fMins !== null ? durationWords(fMins) : 'Parse an OFP or enter Flight Time (OFP) below';
     dom.paSource.textContent = fMins === null ? '' : src === 'auto' ? 'FROM OFP' : 'PILOT ENTRY';

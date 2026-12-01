@@ -568,27 +568,119 @@ body {
   text-align: right;
 }
 
-/* Flight number: same size and colour as the flight time for the PA */
+/* Split-Flap Airport Departure Board (Flight Time & Flight Number) */
+.pa-time,
 .pa-flightno {
-  font-size: clamp(3rem, 9vw, 4.6rem);
-  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.08em;
+  font-family: "Oswald", "DIN Condensed", "Arial Narrow", "Roboto Condensed", "Impact", sans-serif;
+  font-size: clamp(2.55rem, 7.6vw, 4.1rem);
+  font-weight: 700;
   line-height: 1;
-  color: var(--highlight-ofp);
-  letter-spacing: 0.02em;
   white-space: nowrap;
+}
+
+.flap-cell {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 0.78em;
+  height: 1.28em;
+  border-radius: 0.13em;
+  background: linear-gradient(
+    to bottom,
+    #26282c 0%,
+    #191b1f 49%,
+    #0b0d10 51%,
+    #121418 100%
+  );
+  color: #f7e222;
+  border: 1px solid #060709;
+  box-shadow:
+    0 3px 6px rgba(0, 0, 0, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  letter-spacing: 0;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.65);
+  overflow: hidden;
+  user-select: none;
+}
+
+/* Horizontal split-flap seam across the middle of each tile */
+.flap-cell::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 2px;
+  transform: translateY(-50%);
+  background: rgba(0, 0, 0, 0.78);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.08);
+  pointer-events: none;
+}
+
+/* Left & right mechanical flap hinge pins */
+.flap-cell::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 6px;
+  transform: translateY(-50%);
+  background:
+    linear-gradient(to right, #050608 0 3px, transparent 3px),
+    linear-gradient(to left, #050608 0 3px, transparent 3px);
+  pointer-events: none;
+  z-index: 2;
+}
+
+/* Crisp off-white tile with bold black lettering (like CEO in reference) */
+.flap-cell.flap-light {
+  background: linear-gradient(
+    to bottom,
+    #f6f7f9 0%,
+    #e9ecf0 49%,
+    #dfe3e8 51%,
+    #f0f2f5 100%
+  );
+  color: #0b0d10;
+  border-color: #cbd5e1;
+  text-shadow: none;
+  box-shadow:
+    0 3px 6px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.flap-cell.flap-light::after {
+  background: rgba(15, 23, 42, 0.22);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.75);
+}
+
+.flap-cell.flap-light::before {
+  background:
+    linear-gradient(to right, rgba(15, 23, 42, 0.4) 0 3px, transparent 3px),
+    linear-gradient(to left, rgba(15, 23, 42, 0.4) 0 3px, transparent 3px);
+}
+
+.flap-cell.flap-colon {
+  width: 0.44em;
+}
+
+.flap-cell.is-empty {
+  color: rgba(247, 226, 34, 0.3);
+}
+
+.flap-gap {
+  display: inline-block;
+  width: 0.12em;
 }
 
 .pa-flight-sub {
   color: var(--text-secondary);
   letter-spacing: 0.04em;
-}
-
-.pa-time {
-  font-size: clamp(3rem, 9vw, 4.6rem);
-  font-weight: 800;
-  line-height: 1;
-  color: var(--highlight-ofp);
-  letter-spacing: 0.02em;
 }
 
 .pa-words {
