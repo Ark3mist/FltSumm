@@ -845,9 +845,12 @@
     if (chip && !chip.hidden) chip.focus();
   }
 
-  /** OFP block time if present, else Flight Time + std Taxi-Out + std Taxi-In (flagged est). */
+  /** OFP/scheduled block time if present, else STA - STD, else Flight Time + std Taxi-Out + std Taxi-In (flagged est). */
   function resolvePlannedBlock(s) {
     if (isValidHHMM(s.plannedBlockTime)) return { mins: hhmmToMinutes(s.plannedBlockTime), est: false };
+    if (isValidHHMM(s.std) && isValidHHMM(s.sta)) {
+      return { mins: forwardDuration(hhmmToMinutes(s.std), hhmmToMinutes(s.sta)), est: false };
+    }
     const f = isValidHHMM(s.plannedFlightTime) ? hhmmToMinutes(s.plannedFlightTime) : null;
     const tOut = settingMins('taxiOutMins');
     const tIn = settingMins('taxiInMins');
@@ -2809,14 +2812,37 @@
       saveActiveFlight();
     });
 
+    const formatRegInput = (raw) => {
+      const cleaned = String(raw || '').toUpperCase().replace(/[^A-Z0-9-]/g, '');
+      if (window.OFPParser && typeof window.OFPParser.normalizeRegistration === 'function') {
+        return window.OFPParser.normalizeRegistration(cleaned);
+      }
+      return cleaned;
+    };
+
     dom.fltReg.addEventListener('input', () => {
+      const prevLen = dom.fltReg.value.length;
       const pos = dom.fltReg.selectionStart;
-      dom.fltReg.value = dom.fltReg.value.toUpperCase().replace(/\s+/g, '');
-      if (pos !== null) dom.fltReg.setSelectionRange(pos, pos);
-      state.registration = dom.fltReg.value;
+      const formatted = formatRegInput(dom.fltReg.value);
+      dom.fltReg.value = formatted;
+      if (pos !== null) {
+        const nextPos = Math.max(0, pos + (formatted.length - prevLen));
+        dom.fltReg.setSelectionRange(nextPos, nextPos);
+      }
+      state.registration = formatted;
       markFieldEdited('registration');
       recalculateAndRender();
       saveActiveFlight();
+    });
+
+    dom.fltReg.addEventListener('blur', () => {
+      const formatted = formatRegInput(dom.fltReg.value);
+      if (dom.fltReg.value !== formatted) {
+        dom.fltReg.value = formatted;
+        state.registration = formatted;
+        recalculateAndRender();
+        saveActiveFlight();
+      }
     });
 
     Object.entries(dom.crewInputs).forEach(([key, el]) => {
@@ -2857,6 +2883,19 @@
     bindIcaoInput(dom.fltDep, 'depIcao');
     bindIcaoInput(dom.fltArr, 'arrIcao');
 
+    const syncBlockTimeFromSchedule = () => {
+      if (isValidHHMM(state.std) && isValidHHMM(state.sta)) {
+        const mins = forwardDuration(hhmmToMinutes(state.std), hhmmToMinutes(state.sta));
+        const formatted = formatMinutesHHMM(mins);
+        state.plannedBlockTime = formatted;
+        if (dom.fltPlannedBlockTime) {
+          dom.fltPlannedBlockTime.value = formatted;
+          dom.fltPlannedBlockTime.classList.remove('is-invalid');
+        }
+        markFieldEdited('plannedBlockTime');
+      }
+    };
+
     // Strict 24-hour UTC HH:MM inputs (STD, STA, OUT, OFF, ON, IN)
     const bindTimeInput = (inputEl, stateKey, sourceKey) => {
       inputEl.addEventListener('input', () => {
@@ -2871,6 +2910,9 @@
         }
         inputEl.value = val;
         state[stateKey] = val;
+        if (stateKey === 'std' || stateKey === 'sta') {
+          syncBlockTimeFromSchedule();
+        }
         markActual(stateKey);
         if (sourceKey) markFieldEdited(sourceKey);
         inputEl.classList.remove('is-invalid');
@@ -2882,6 +2924,9 @@
         const normalized = normalizeHHMMInput(inputEl.value);
         inputEl.value = normalized;
         state[stateKey] = normalized;
+        if (stateKey === 'std' || stateKey === 'sta') {
+          syncBlockTimeFromSchedule();
+        }
         if (normalized && !isValidHHMM(normalized)) {
           inputEl.classList.add('is-invalid');
         } else {

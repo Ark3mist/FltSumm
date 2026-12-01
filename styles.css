@@ -29,6 +29,7 @@
   --highlight-ofp-bg: hsla(199, 89%, 56%, 0.08);
   --highlight-delay: hsl(330, 92%, 66%);
   --highlight-delay-bg: hsla(330, 92%, 66%, 0.13);
+  --highlight-ref: hsl(48, 96%, 60%);
 
   --status-ok: hsl(158, 72%, 44%);
   --status-ok-bg: hsla(158, 72%, 44%, 0.12);
@@ -72,6 +73,7 @@
   --highlight-ofp-bg: hsla(201, 90%, 36%, 0.06);
   --highlight-delay: hsl(330, 81%, 46%);
   --highlight-delay-bg: hsla(330, 81%, 46%, 0.09);
+  --highlight-ref: hsl(38, 92%, 36%);
 
   --status-ok: hsl(160, 84%, 29%);
   --status-ok-bg: hsla(160, 84%, 29%, 0.1);
@@ -1671,6 +1673,15 @@ body {
 .crew-panel .panel-body {
   padding-top: 0.75rem;
   padding-bottom: 0.85rem;
+}
+
+.crew-ref-yellow .field-label,
+.crew-ref-yellow .input-control {
+  color: var(--highlight-ref);
+}
+
+.crew-ref-yellow .input-control::placeholder {
+  color: var(--text-muted);
 }
 
 /* Generic choice dialog (New Sector: keep / clear crew) */

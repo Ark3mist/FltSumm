@@ -581,6 +581,7 @@
   global.OFPParser = {
     OFP_PATTERNS,
     SAMPLE_OFPS,
+    normalizeRegistration,
     parseOFPText,
     extractTextFromPDF
   };
