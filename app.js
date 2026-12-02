@@ -3683,47 +3683,17 @@
 
     const els = dom.liveTime.querySelectorAll('.flip-digit');
     if (els.length !== 6) {
-      dom.liveTime.textContent = `${hh}.${mm}.${ss} Z`;
+      dom.liveTime.textContent = `${hh}:${mm}:${ss} Z`;
       return;
     }
 
+    // Instant update (no flip animation / seam): steadier on iPad Safari
     digits.forEach((nextVal, idx) => {
-      const prevVal = flipClockPrevDigits[idx];
-      if (prevVal === nextVal) return;
-
+      if (flipClockPrevDigits[idx] === nextVal) return;
       const tile = els[idx];
-      const topSpan = tile.querySelector('.flap-top > span');
-      const bottomSpan = tile.querySelector('.flap-bottom > span');
-      const leafTopSpan = tile.querySelector('.flap-leaf-top > span');
-      const leafBottomSpan = tile.querySelector('.flap-leaf-bottom > span');
-
-      if (!prevVal) {
-        // Initial paint — no flip animation needed
-        if (topSpan) topSpan.textContent = nextVal;
-        if (bottomSpan) bottomSpan.textContent = nextVal;
-        if (leafTopSpan) leafTopSpan.textContent = nextVal;
-        if (leafBottomSpan) leafBottomSpan.textContent = nextVal;
-        flipClockPrevDigits[idx] = nextVal;
-        return;
-      }
-
-      // Prepare layers for 3D mechanical split-flap flip:
-      // static top = NEW, static bottom = OLD, leaf-top = OLD (folds down), leaf-bottom = NEW (drops down)
-      if (topSpan) topSpan.textContent = nextVal;
-      if (bottomSpan) bottomSpan.textContent = prevVal;
-      if (leafTopSpan) leafTopSpan.textContent = prevVal;
-      if (leafBottomSpan) leafBottomSpan.textContent = nextVal;
-
-      tile.classList.remove('is-flipping');
-      void tile.offsetWidth; // restart CSS animation cleanly
-      tile.classList.add('is-flipping');
-
-      clearTimeout(flipClockTimers[idx]);
-      flipClockTimers[idx] = setTimeout(() => {
-        if (bottomSpan) bottomSpan.textContent = nextVal;
-        tile.classList.remove('is-flipping');
-      }, 390);
-
+      tile.querySelectorAll('span > span').forEach((sp) => {
+        sp.textContent = nextVal;
+      });
       flipClockPrevDigits[idx] = nextVal;
     });
   }

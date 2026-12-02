@@ -3920,3 +3920,69 @@ body {
 .btn-erase-all:hover:not(:disabled) {
   border-color: var(--highlight-delay);
 }
+
+/* Header clock: plain tiles, no centre seam / flip animation */
+.flip-digit::before,
+.flip-digit::after {
+  display: none;
+}
+
+.flap-leaf-top,
+.flap-leaf-bottom {
+  display: none;
+}
+
+.flap-top,
+.flap-bottom {
+  background: linear-gradient(180deg, #1d2025 0%, #131519 100%);
+}
+
+.flip-sep {
+  align-self: center;
+  padding-bottom: 0;
+  margin: 0 1px;
+  transform: translateY(-1px);
+}
+
+/* Header stays on one line with the FltSumm logo */
+.efb-header-inner {
+  flex-wrap: nowrap;
+}
+
+.header-controls {
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+}
+
+@media (max-width: 1280px) {
+  .header-controls {
+    gap: 0.45rem;
+  }
+
+  .header-controls .btn {
+    padding-left: 0.7rem;
+    padding-right: 0.7rem;
+  }
+
+  #btn-erase-all > span,
+  #btn-theme-toggle > span {
+    display: none;
+  }
+}
+
+/* Whole-digit tiles (no split halves) */
+.flip-digit .flap-bottom {
+  display: none;
+}
+
+.flip-digit .flap-top {
+  height: 100%;
+  border-radius: var(--flap-radius);
+  background: linear-gradient(180deg, #23262b 0%, #121418 100%);
+}
+
+.flip-digit .flap-top > span {
+  height: var(--flap-h);
+  line-height: var(--flap-h);
+  transform: none;
+}
