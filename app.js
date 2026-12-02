@@ -2178,7 +2178,52 @@
     });
   }
 
+  /* PIC licence: remembered per PIC (staff no., else name) and carried to every sector */
+  const PIC_LICENCE_KEY = 'fltsumm_pic_licences_v1';
+
+  function picKey(rec) {
+    return String((rec && (rec.picStaffNo || rec.picName)) || '').trim().toUpperCase();
+  }
+
+  function loadPicLicences() {
+    try {
+      return JSON.parse(localStorage.getItem(PIC_LICENCE_KEY) || '{}') || {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function rememberPicLicence(rec) {
+    const k = picKey(rec);
+    const lic = String(rec.picLicence || '').trim();
+    if (!k || !lic) return;
+    const map = loadPicLicences();
+    map[k] = lic;
+    try {
+      localStorage.setItem(PIC_LICENCE_KEY, JSON.stringify(map));
+    } catch (e) {
+      /* storage unavailable */
+    }
+    // Same PIC on other sectors of the loaded duty: carry the licence across (unless closed)
+    if (dutyDay && Array.isArray(dutyDay.days)) {
+      dutyDay.days.forEach((d) =>
+        d.sectors.forEach((sec) => {
+          if (!sec.isClosed && picKey(sec) === k) sec.picLicence = lic;
+        })
+      );
+    }
+  }
+
+  function fillPicLicence(rec) {
+    if (!rec || String(rec.picLicence || '').trim() || rec.isClosed) return;
+    const k = picKey(rec);
+    if (!k) return;
+    const lic = loadPicLicences()[k];
+    if (lic) rec.picLicence = lic;
+  }
+
   function syncInputsFromState() {
+    fillPicLicence(state);
     dom.fltDate.value = state.date || getTodayUTC();
     dom.fltNumber.value = state.flightNumber || '';
     dom.fltReg.value = state.registration || '';
@@ -2348,8 +2393,7 @@
 
     dom.btnCloseFlight.hidden = locked;
     dom.btnFooterUnlock.hidden = !locked;
-    dom.btnExportPdf.disabled = !locked;
-    dom.btnPrintLog.disabled = !locked;
+    dom.btnExportPdf.disabled = false;
   }
 
   function recalculateAndRender() {
@@ -4622,7 +4666,7 @@
           <td class="mono">${escapeHtml(r.staAta)}</td>
           <td class="${r.isArrDelayed ? 'is-delay-cell' : 'is-ontime-cell'}">${delayCellHtml(r.arrDelay)}</td>
           <td class="mono" style="text-align:right;">${escapeHtml(r.pax)}</td>
-        </tr>${r.remarks ? `<tr class="icc-remarks-row"><td></td><td colspan="6"><strong>Sector remarks:</strong> ${escapeHtml(r.remarks)}</td></tr>` : ''}`
+        </tr>`
       )
       .join('');
 
@@ -4649,12 +4693,21 @@
     `;
   }
 
+  /** ASR / Commander's Discretion / sector remarks for one sector (shown under its row). */
+  function sectorNotes(sec) {
+    const notes = [];
+    if (sec.asrRaised) notes.push({ label: 'ASR raised', text: String(sec.asrRef || '').trim() || 'Yes' });
+    if (sec.ftlDiscretion) notes.push({ label: "Commander's Discretion", text: String(sec.ftlRef || '').trim() || 'Exercised' });
+    if (String(sec.remarks || '').trim()) notes.push({ label: 'Remarks', text: String(sec.remarks).trim() });
+    return notes;
+  }
+
   /** Per-sector OOOI / block / fuel for every sector of the active duty day, with day totals. */
   function buildDayFlightSummaryData() {
     const day = getSummaryDay().day;
     if (!day || !day.sectors.length) return null;
     const units = new Set();
-    const tot = { block: 0, flight: 0, tripKg: 0, blockFuelKg: 0, savedKg: 0, pax: 0, nBlock: 0, nFlight: 0, nTrip: 0, nBlockFuel: 0, nSaved: 0, nPax: 0, closed: 0, delayed: 0 };
+    const tot = { block: 0, flight: 0, tripKg: 0, blockFuelKg: 0, savedKg: 0, taxiOut: 0, taxiIn: 0, nTaxiOut: 0, nTaxiIn: 0, pax: 0, nBlock: 0, nFlight: 0, nTrip: 0, nBlockFuel: 0, nSaved: 0, nPax: 0, closed: 0, delayed: 0 };
     const toKg = (v, unit) => (unit === 'lbs' ? v * KG_PER_LB : v);
 
     const rows = day.sectors.map((sec, idx) => {
@@ -4692,6 +4745,14 @@
       }
       if (sec.isClosed) tot.closed++;
       if (m.isDepDelayed || m.isArrDelayed) tot.delayed++;
+      if (m.taxiOutMins !== null) {
+        tot.taxiOut += m.taxiOutMins;
+        tot.nTaxiOut++;
+      }
+      if (m.taxiInMins !== null) {
+        tot.taxiIn += m.taxiInMins;
+        tot.nTaxiIn++;
+      }
       const fuelTxt = (v) => (v !== null && v !== undefined ? `${formatNumber(v)} ${unit.toUpperCase()}` : '--');
       return {
         index: idx + 1,
@@ -4704,8 +4765,9 @@
         in: sec.in || '--:--',
         block: m.blockMins !== null ? formatMinutesHHMM(m.blockMins) : '--:--',
         flight: m.flightMins !== null ? formatMinutesHHMM(m.flightMins) : '--:--',
-        trip: fuelTxt(m.tripBurn),
-        blockFuel: fuelTxt(m.blockFuelUsed),
+        taxiOut: m.taxiOutMins !== null ? `${m.taxiOutMins}m` : '--',
+        taxiIn: m.taxiInMins !== null ? `${m.taxiInMins}m` : '--',
+        notes: sectorNotes(sec),
         saved: saved !== null ? `${saved > 0 ? '+' : ''}${formatNumber(saved)} ${unit.toUpperCase()}` : '--',
         savedSign: saved === null ? 0 : Math.sign(saved),
         pax: pax !== null ? String(pax) : '--',
@@ -4724,8 +4786,8 @@
       totals: {
         block: tot.nBlock ? formatMinutesHHMM(tot.block) : '--:--',
         flight: tot.nFlight ? formatMinutesHHMM(tot.flight) : '--:--',
-        trip: fuelTot(tot.tripKg, tot.nTrip),
-        blockFuel: fuelTot(tot.blockFuelKg, tot.nBlockFuel),
+        taxiOut: tot.nTaxiOut ? formatMinutesHHMM(tot.taxiOut) : '--',
+        taxiIn: tot.nTaxiIn ? formatMinutesHHMM(tot.taxiIn) : '--',
         saved: tot.nSaved ? `${tot.savedKg > 0 ? '+' : ''}${formatNumber(Math.round(fromKg(tot.savedKg)))} ${totUnit.toUpperCase()}` : '--',
         savedSign: tot.nSaved ? Math.sign(Math.round(tot.savedKg)) : 0,
         nSaved: tot.nSaved,
@@ -4750,14 +4812,14 @@
           <td class="mono">${escapeHtml(r.registration)}</td>
           <td class="mono">${escapeHtml(r.out)} / ${escapeHtml(r.off)}</td>
           <td class="mono">${escapeHtml(r.on)} / ${escapeHtml(r.in)}</td>
+          <td class="mono num">${escapeHtml(r.taxiOut)}</td>
+          <td class="mono num">${escapeHtml(r.taxiIn)}</td>
           <td class="mono num">${escapeHtml(r.block)}</td>
           <td class="mono num">${escapeHtml(r.flight)}</td>
-          <td class="mono num">${escapeHtml(r.trip)}</td>
-          <td class="mono num">${escapeHtml(r.blockFuel)}</td>
           <td class="mono num ${r.savedSign > 0 ? 'is-saved' : r.savedSign < 0 ? 'is-over' : ''}">${escapeHtml(r.saved)}</td>
           <td class="mono num">${escapeHtml(r.pax)}</td>
           <td><span class="icc-status${r.isClosed ? ' is-closed' : ''}">${escapeHtml(r.status)}</span></td>
-        </tr>`
+        </tr>${r.notes.length ? `<tr class="icc-remarks-row"><td></td><td colspan="11">${r.notes.map((n) => `<span class="icc-note"><strong>${escapeHtml(n.label)}:</strong> ${escapeHtml(n.text)}</span>`).join('')}</td></tr>` : ''}`
       )
       .join('');
     return `
@@ -4766,17 +4828,17 @@
           <thead>
             <tr>
               <th>Flight</th><th>Sector</th><th>Reg</th><th>OUT / OFF (Z)</th><th>ON / IN (Z)</th>
-              <th class="num">Block</th><th class="num">Flight</th><th class="num">Trip Burn</th><th class="num">Block Fuel</th><th class="num">Fuel Saved</th><th class="num">PAX</th><th>Status</th>
+              <th class="num">Taxi Out</th><th class="num">Taxi In</th><th class="num">Block</th><th class="num">Flight</th><th class="num">Fuel Saved</th><th class="num">PAX</th><th>Status</th>
             </tr>
           </thead>
           <tbody>${body}</tbody>
           <tfoot>
             <tr>
               <td colspan="5">Day total &bull; ${t.closed}/${t.count} closed &bull; ${t.delayed} delayed</td>
+              <td class="mono num">${escapeHtml(t.taxiOut)}</td>
+              <td class="mono num">${escapeHtml(t.taxiIn)}</td>
               <td class="mono num">${escapeHtml(t.block)}</td>
               <td class="mono num">${escapeHtml(t.flight)}</td>
-              <td class="mono num">${escapeHtml(t.trip)}</td>
-              <td class="mono num">${escapeHtml(t.blockFuel)}</td>
               <td class="mono num ${t.savedSign > 0 ? 'is-saved' : t.savedSign < 0 ? 'is-over' : ''}">${escapeHtml(t.saved)}</td>
               <td class="mono num">${escapeHtml(t.pax)}</td>
               <td></td>
@@ -4802,16 +4864,17 @@
       { label: 'Reg', w: 18, k: 'registration' },
       { label: 'OUT / OFF (Z)', w: 28, k: 'outOff' },
       { label: 'ON / IN (Z)', w: 28, k: 'onIn' },
-      { label: 'Block', w: 18, k: 'block' },
-      { label: 'Flight', w: 18, k: 'flight' },
-      { label: 'Trip Burn', w: 28, k: 'trip' },
-      { label: 'Block Fuel', w: 28, k: 'blockFuel' },
-      { label: 'Fuel Saved', w: 28, k: 'saved' },
-      { label: 'PAX', w: 14, k: 'pax' },
-      { label: 'Status', w: 21, k: 'status' }
+      { label: 'Taxi Out', w: 20, k: 'taxiOut' },
+      { label: 'Taxi In', w: 20, k: 'taxiIn' },
+      { label: 'Block', w: 20, k: 'block' },
+      { label: 'Flight', w: 20, k: 'flight' },
+      { label: 'Fuel Saved', w: 30, k: 'saved' },
+      { label: 'PAX', w: 18, k: 'pax' },
+      { label: 'Status', w: 27, k: 'status' }
     ];
     const rowH = 7;
-    const need = 14 + rowH * (data.rows.length + 2);
+    const notesRows = data.rows.reduce((n, r) => n + (r.notes.length ? 1 : 0), 0);
+    const need = 14 + rowH * (data.rows.length + 2 + notesRows);
     if (y + need > pageH - 12) {
       doc.addPage();
       y = 14;
@@ -4844,13 +4907,35 @@
     doc.setFontSize(8.4);
     drawRow(cols.map((c) => c.label), { fill: [15, 23, 42], bold: true, color: [255, 255, 255] });
     data.rows.forEach((r, idx) => {
+      const fill = idx % 2 === 1 ? [241, 245, 249] : null;
+      if (y + rowH * 2 > pageH - 12) {
+        doc.addPage();
+        y = 14;
+      }
       drawRow(
-        [r.flightNumber, r.sector, r.registration, `${r.out} / ${r.off}`, `${r.on} / ${r.in}`, r.block, r.flight, r.trip, r.blockFuel, r.saved, r.pax, r.status],
-        { fill: idx % 2 === 1 ? [241, 245, 249] : null }
+        [r.flightNumber, r.sector, r.registration, `${r.out} / ${r.off}`, `${r.on} / ${r.in}`, r.taxiOut, r.taxiIn, r.block, r.flight, r.saved, r.pax, r.status],
+        { fill }
       );
+      if (r.notes.length) {
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8);
+        const txt = r.notes.map((n) => `${n.label}: ${n.text}`).join('   |   ');
+        const lines = doc.splitTextToSize(txt, pageW - margin * 2 - cols[0].w - 4);
+        const h = Math.max(rowH, lines.length * 3.8 + 3);
+        if (fill) {
+          doc.setFillColor(...fill);
+          doc.rect(margin, y, pageW - margin * 2, h, 'F');
+        }
+        doc.setDrawColor(203, 213, 225);
+        doc.rect(margin, y, pageW - margin * 2, h);
+        doc.setTextColor(71, 85, 105);
+        doc.text(lines, margin + cols[0].w + 2, y + 4.6);
+        y += h;
+        doc.setFontSize(8.4);
+      }
     });
     const t = data.totals;
-    drawRow(['DAY TOTAL', '', '', `${t.closed}/${t.count} closed`, `${t.delayed} delayed`, t.block, t.flight, t.trip, t.blockFuel, t.saved, t.pax, ''], {
+    drawRow(['DAY TOTAL', '', '', `${t.closed}/${t.count} closed`, `${t.delayed} delayed`, t.taxiOut, t.taxiIn, t.block, t.flight, t.saved, t.pax, ''], {
       fill: [226, 232, 240],
       bold: true
     });
@@ -4887,7 +4972,7 @@
 
   function buildIccPlainText(data) {
     const lines = [];
-    lines.push(`END-OF-DAY ICC DELAY REPORT — ${data.date}`);
+    lines.push(`DUTY END REPORT SUMMARY — ${data.date}`);
     lines.push(`PIC: ${data.picName || '--'}${data.picStaffNo ? ` (${data.picStaffNo})` : ''} | FO: ${data.foName || '--'}${data.thirdCrew ? ` | Other: ${data.thirdCrew}` : ''}`);
     if (data.cabinPositionsSummary.length) {
       lines.push('');
@@ -4906,7 +4991,7 @@
       lines.push(`${r.index}. ${r.flightNumber} (${r.sector}) | PAX: ${r.pax}`);
       lines.push(`   STD/ATD: ${r.stdAtd} | Dep: ${r.depDelayText}`);
       lines.push(`   STA/ATA: ${r.staAta} | Arr: ${r.arrDelayText}`);
-      if (r.remarks) lines.push(`   Remarks: ${r.remarks}`);
+      sectorNotes(getSummaryDay().sectors[r.index - 1] || {}).forEach((n) => lines.push(`   ${n.label}: ${n.text}`));
     });
     return lines.join('\n');
   }
@@ -4962,7 +5047,7 @@
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(14);
     doc.setTextColor(15, 23, 42);
-    doc.text('END-OF-DAY ICC DELAY & CABIN CREW REPORT', margin, y);
+    doc.text('DUTY END REPORT SUMMARY', margin, y);
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9.5);
@@ -4976,6 +5061,19 @@
       margin,
       y
     );
+
+    // Reports raised across the duty (ASR / Commander's Discretion)
+    {
+      const secs = getSummaryDay().sectors;
+      const asr = secs.filter((sc) => sc.asrRaised).map((sc) => `${sc.flightNumber || '?'}${sc.asrRef ? ` (${sc.asrRef})` : ''}`);
+      const cd = secs.filter((sc) => sc.ftlDiscretion).map((sc) => `${sc.flightNumber || '?'}${sc.ftlRef ? ` (${sc.ftlRef})` : ''}`);
+      y += 5;
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(asr.length || cd.length ? 190 : 71, asr.length || cd.length ? 24 : 85, asr.length || cd.length ? 93 : 105);
+      doc.text(`ASR raised: ${asr.length ? asr.join(', ') : 'Nil'}     Commander's Discretion: ${cd.length ? cd.join(', ') : 'Nil'}`, margin, y);
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(71, 85, 105);
+    }
 
     // Cabin Crew Working Positions
     if (data.cabinPositionsSummary.length) {
@@ -5037,7 +5135,7 @@
     data.rows.forEach((r, idx) => {
       const depLines = doc.splitTextToSize(r.depDelayText, cols[3].w - 4);
       const arrLines = doc.splitTextToSize(r.arrDelayText, cols[5].w - 4);
-      const remLines = r.remarks ? doc.splitTextToSize(`Sector remarks: ${r.remarks}`, pageW - margin * 2 - cols[0].w - 4) : [];
+      const remLines = [];
       const lineCount = Math.max(1, depLines.length, arrLines.length);
       const rowH = Math.max(8.5, lineCount * 4.5 + 3.5) + remLines.length * 4.2;
       if (y + rowH > pageH - 14) {
@@ -5101,7 +5199,7 @@
       y
     );
 
-    const filename = `${(data.date || getTodayUTC()).replace(/[^0-9-]/g, '')}_ICC_All_Sectors_Report.pdf`;
+    const filename = `${(data.date || getTodayUTC()).replace(/[^0-9-]/g, '')}_Duty_End_Report.pdf`;
     doc.save(filename);
     showToast(`Exported ${filename}`);
   }
@@ -5313,6 +5411,11 @@
         if (pos !== null) el.setSelectionRange(pos, pos);
         state[key] = el.value;
         if (key === 'picName') markFieldEdited('picName');
+        if (key === 'picLicence') rememberPicLicence(state);
+        if ((key === 'picStaffNo' || key === 'picName') && !String(state.picLicence || '').trim()) {
+          fillPicLicence(state);
+          if (state.picLicence && dom.crewInputs.picLicence) dom.crewInputs.picLicence.value = state.picLicence;
+        }
         recalculateAndRender();
         saveActiveFlight();
       });
@@ -5770,8 +5873,7 @@
     dom.btnCloseFlight.addEventListener('click', handleCloseFlight);
     dom.btnUnlockFlight.addEventListener('click', handleUnlockFlight);
     dom.btnFooterUnlock.addEventListener('click', handleUnlockFlight);
-    dom.btnExportPdf.addEventListener('click', () => generateFlightLogPDF(state));
-    dom.btnPrintLog.addEventListener('click', () => triggerPrintFallback(state));
+    dom.btnExportPdf.addEventListener('click', exportIccDayReportPDF);
 
     // Duty Day Multi-Sector Strip controls
     if (dom.dutyDaySwitcher) {
@@ -5886,6 +5988,7 @@
     loadHistory();
     loadDutyDay();
     loadActiveFlight();
+    if (String(state.picLicence || '').trim()) rememberPicLicence(state);
     syncInputsFromState();
     restoreActiveTab();
     renderCacheInfo();

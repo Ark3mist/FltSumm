@@ -3711,3 +3711,8 @@ body {
 .icc-fuel-saved-banner strong {
   font-size: 1.25rem;
 }
+
+.icc-note {
+  display: inline-block;
+  margin-right: 1.1rem;
+}
