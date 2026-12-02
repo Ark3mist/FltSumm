@@ -1261,6 +1261,37 @@ body {
   gap: 0.38rem;
 }
 
+/* Grid children must be allowed to shrink: iOS Safari gives date inputs a wide intrinsic size
+   that otherwise pushes them over the neighbouring field. */
+.field-group {
+  min-width: 0;
+}
+
+.field-group > .input-control,
+.input-control[type="date"] {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.input-control[type="date"] {
+  display: block;
+  -webkit-appearance: none;
+  appearance: none;
+  text-align: left;
+}
+
+.input-control[type="date"]::-webkit-date-and-time-value {
+  text-align: left;
+  margin: 0;
+}
+
+.field-optional {
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--text-muted);
+}
+
 .field-label-row {
   display: flex;
   align-items: center;
@@ -3333,3 +3364,25 @@ body {
   overflow-y: auto;
 }
 
+
+/* Flight Crew Announcements: minimise / expand */
+.pa-collapse-btn {
+  gap: 0.35rem;
+}
+
+.pa-collapse-chevron {
+  transition: transform 0.15s ease;
+}
+
+.pa-ann-panel.is-collapsed .pa-collapse-chevron {
+  transform: rotate(180deg);
+}
+
+.pa-ann-panel.is-collapsed > .panel-body,
+.pa-ann-panel.is-collapsed .pa-hide-when-collapsed {
+  display: none;
+}
+
+.pa-ann-panel.is-collapsed > .panel-header {
+  border-bottom: none;
+}

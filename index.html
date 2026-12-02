@@ -565,18 +565,22 @@
             <span class="field-source-badge is-auto mono" id="pa-custom-badge" hidden>Customised</span>
           </div>
           <div class="pa-ann-header-actions">
-            <div class="segmented-toggle" role="group" aria-label="Announcement Language">
+            <div class="segmented-toggle pa-hide-when-collapsed" role="group" aria-label="Announcement Language">
               <button type="button" class="seg-btn seg-btn-compact mono" data-pa-lang="en" id="btn-pa-lang-en" aria-pressed="true">EN</button>
               <button type="button" class="seg-btn seg-btn-compact mono" data-pa-lang="bm" id="btn-pa-lang-bm" aria-pressed="false">BM</button>
               <button type="button" class="seg-btn seg-btn-compact mono" data-pa-lang="both" id="btn-pa-lang-both" aria-pressed="false">BM+EN</button>
             </div>
-            <button type="button" class="btn btn-sm" id="btn-pa-customize" aria-expanded="false">
+            <button type="button" class="btn btn-sm pa-hide-when-collapsed" id="btn-pa-customize" aria-expanded="false">
               Customize Words
+            </button>
+            <button type="button" class="btn btn-sm pa-collapse-btn" id="btn-pa-collapse" aria-expanded="true" aria-controls="pa-ann-body" title="Minimise / expand announcements">
+              <svg class="pa-collapse-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="18 15 12 9 6 15"/></svg>
+              <span id="btn-pa-collapse-label">Minimise</span>
             </button>
           </div>
         </div>
 
-        <div class="panel-body">
+        <div class="panel-body" id="pa-ann-body">
           <!-- One-tap Quick Selection Chips -->
           <div class="pa-quick-chips" id="pa-quick-chips" role="toolbar" aria-label="Quick Announcement Presets"></div>
 
@@ -918,7 +922,7 @@
             <!-- 3. Landing Fuel -->
             <div class="field-group" id="group-fuel-landing">
               <div class="field-label-row">
-                <label class="field-label" for="fuel-landing">3. Landing Fuel<span class="req-star">*</span></label>
+                <label class="field-label" for="fuel-landing">3. Landing Fuel <span class="field-optional">(optional)</span></label>
                 <button type="button" class="plan-badge mono" data-plan-confirm="fuelLanding" hidden title="Planned value. Tap to confirm as actual.">PLAN &#10003;</button>
               </div>
               <div class="input-with-unit">
@@ -1064,21 +1068,13 @@
       </div>
 
       <div class="tab-pane" id="tab-summary" role="tabpanel" aria-labelledby="tabbtn-summary" data-tab-label="Summary" hidden>
-      <!-- Summary View Mode Switcher (shown when a Duty Day is loaded) -->
-      <div class="summary-mode-bar" id="summary-mode-bar" hidden>
-        <div class="segmented-toggle" role="group" aria-label="Summary View Mode">
-          <button type="button" class="seg-btn" id="btn-summary-mode-sector" data-summary-mode="sector" aria-pressed="true">This Sector</button>
-          <button type="button" class="seg-btn" id="btn-summary-mode-day" data-summary-mode="day" aria-pressed="false">All Sectors</button>
-        </div>
-        <span class="field-hint" id="summary-mode-hint">ICC delay report + OOOI &amp; fuel for every sector of the day</span>
-      </div>
 
       <!-- Day Summary / ICC Delay Report Panel -->
-      <section class="panel icc-day-panel" id="day-summary-view" hidden aria-labelledby="heading-icc-summary">
+      <section class="panel icc-day-panel" id="day-summary-view" aria-labelledby="heading-icc-summary">
         <div class="panel-header">
           <div class="panel-heading-group">
-            <span class="section-tag mono">ICC</span>
-            <h2 class="panel-title" id="heading-icc-summary">End-of-Day ICC Delay Report</h2>
+            <span class="section-tag mono">4</span>
+            <h2 class="panel-title" id="heading-icc-summary">Duty Summary &mdash; ICC Delay Report</h2>
           </div>
           <div class="icc-day-actions">
             <button type="button" class="btn btn-sm btn-primary" id="btn-icc-show-screen">Show ICC</button>
@@ -1090,11 +1086,11 @@
       </section>
 
       <!-- All Sectors Flight Summary (OOOI, block/flight, fuel) -->
-      <section class="panel" id="day-flight-summary-view" hidden aria-labelledby="heading-day-flight-summary">
+      <section class="panel" id="day-flight-summary-view" aria-labelledby="heading-day-flight-summary">
         <div class="panel-header">
           <div class="panel-heading-group">
             <span class="section-tag mono">DAY</span>
-            <h2 class="panel-title" id="heading-day-flight-summary">All Sectors Flight Summary</h2>
+            <h2 class="panel-title" id="heading-day-flight-summary">Duty Summary &mdash; All Sectors</h2>
           </div>
           <span class="field-hint">UTC &bull; totals across every sector of the day</span>
         </div>
@@ -1105,14 +1101,13 @@
       <section class="panel" aria-labelledby="heading-summary">
         <div class="panel-header">
           <div class="panel-heading-group">
-            <span class="section-tag mono">4</span>
-            <h2 class="panel-title" id="heading-summary">Sector Summary</h2>
+            <span class="section-tag mono">4A</span>
+            <h2 class="panel-title" id="heading-summary">Close Out: <span id="closeout-flight-label">Current Sector</span></h2>
           </div>
           <span class="readiness-pill mono" id="summary-readiness-pill">--</span>
         </div>
         <div class="panel-body">
           <div class="summary-readiness" id="summary-readiness" role="status" aria-live="polite"></div>
-          <div class="summary-grid" id="summary-grid"></div>
 
           <!-- Safety / FTL reports raised this sector -->
           <div class="report-flags" role="group" aria-label="Reports raised this sector">
@@ -1235,11 +1230,11 @@
           <div class="settings-grid">
             <div class="field-group">
               <label class="field-label" for="set-taxi-out-fuel">Taxi-Out Fuel</label>
-              <input type="number" id="set-taxi-out-fuel" class="input-control mono" inputmode="numeric" min="0" step="1" placeholder="Not set (uses OFP taxi)">
+              <input type="number" id="set-taxi-out-fuel" class="input-control mono" inputmode="numeric" min="0" step="1" placeholder="200">
             </div>
             <div class="field-group">
               <label class="field-label" for="set-taxi-in-fuel">Taxi-In Fuel</label>
-              <input type="number" id="set-taxi-in-fuel" class="input-control mono" inputmode="numeric" min="0" step="1" placeholder="Not set">
+              <input type="number" id="set-taxi-in-fuel" class="input-control mono" inputmode="numeric" min="0" step="1" placeholder="100">
             </div>
           </div>
 

@@ -22,9 +22,10 @@
   const DEFAULT_SETTINGS = {
     taxiOutMins: 15,
     taxiInMins: 5,
-    taxiOutFuel: '',
-    taxiInFuel: '',
-    taxiFuelUnit: 'kg'
+    taxiOutFuel: 200,
+    taxiInFuel: 100,
+    taxiFuelUnit: 'kg',
+    taxiFuelDefaultsV2: true
   };
 
   /** OOOI & fuel boxes that can hold a greyed planned value until the pilot enters the actual. */
@@ -462,7 +463,7 @@
     // Summary
     dom.summaryReadiness = document.getElementById('summary-readiness');
     dom.summaryReadinessPill = document.getElementById('summary-readiness-pill');
-    dom.summaryGrid = document.getElementById('summary-grid');
+    dom.closeoutFlightLabel = document.getElementById('closeout-flight-label');
 
     // Settings
     dom.setTaxiOut = document.getElementById('set-taxi-out');
@@ -583,9 +584,9 @@
     dom.cabinPosGrid = document.getElementById('cabin-pos-grid');
 
     // Day Summary (ICC)
-    dom.summaryModeBar = document.getElementById('summary-mode-bar');
-    dom.btnSummaryModeSector = document.getElementById('btn-summary-mode-sector');
-    dom.btnSummaryModeDay = document.getElementById('btn-summary-mode-day');
+    dom.btnPaCollapse = document.getElementById('btn-pa-collapse');
+    dom.btnPaCollapseLabel = document.getElementById('btn-pa-collapse-label');
+    dom.paAnnPanel = document.getElementById('panel-pa-ann');
     dom.daySummaryView = document.getElementById('day-summary-view');
     dom.iccDayBody = document.getElementById('icc-day-body');
     dom.sectorSummaryWrap = document.getElementById('sector-summary-wrap');
@@ -836,6 +837,13 @@
           saved.taxiOutFuel = saved.taxiFuel;
         }
         if (saved) delete saved.taxiFuel;
+        // One-time: blank taxi fuel settings from earlier builds take the new 200 / 100 KG defaults
+        if (saved && !saved.taxiFuelDefaultsV2) {
+          const kgUnit = !saved.taxiFuelUnit || saved.taxiFuelUnit === 'kg';
+          if (kgUnit && (saved.taxiOutFuel === '' || saved.taxiOutFuel === null || saved.taxiOutFuel === undefined)) saved.taxiOutFuel = 200;
+          if (kgUnit && (saved.taxiInFuel === '' || saved.taxiInFuel === null || saved.taxiInFuel === undefined)) saved.taxiInFuel = 100;
+          saved.taxiFuelDefaultsV2 = true;
+        }
         settings = Object.assign({}, DEFAULT_SETTINGS, saved);
       }
     } catch (err) {
@@ -1329,7 +1337,7 @@
       const nd = dutyDay.days[nextDayIdx];
       buttons.push({ label: `Go to Day ${nextDayIdx + 1}${nd.date ? ` (${nd.date})` : ''}`, value: 'nextday', primary: true });
     }
-    buttons.push({ label: 'View All Sectors Summary', value: 'summary', primary: nextDayIdx < 0 });
+    buttons.push({ label: 'View Duty Summary', value: 'summary', primary: nextDayIdx < 0 });
     buttons.push({ label: 'Stay', value: 'stay' });
     const choice = await askChoice({
       title: `Day ${dutyDay.activeDayIndex + 1} Complete`,
@@ -1987,62 +1995,11 @@
     const fPlannedTrip = parseFuelValue(state.plannedTripFuel);
     const fOff = parseFuelValue(state.fuelOffChocks);
 
-    const cards = [];
-    cards.push(`<div class="summary-card"><div class="summary-card-title">Flight</div><dl class="summary-rows">
-      ${row('Date (UTC)', escapeHtml(state.date || '--'))}
-      ${row('Flight No', escapeHtml(state.flightNumber || '--'))}
-      ${row('Aircraft Reg', escapeHtml(state.registration || '--'))}
-      ${row('Route', `${escapeHtml(state.depIcao || '----')} \u2192 ${escapeHtml(state.arrIcao || '----')}`)}
-      ${row('Departure', escapeHtml((airportInfo(state.depIcao) || {}).name || '--'), 'is-ofp')}
-      ${row('Arrival', escapeHtml((airportInfo(state.arrIcao) || {}).name || '--'), 'is-ofp')}
-      ${row('STD / STA', `${t(state.std)} / ${t(state.sta)}`)}
-      ${row('Flight Time (OFP)', plannedFlt !== null ? formatMinutesHHMM(plannedFlt) : dash, 'is-ofp')}
-      ${row(`Block Time (${plannedBlk && plannedBlk.est ? 'Est' : 'OFP'})`, plannedBlk ? formatMinutesHHMM(plannedBlk.mins) : dash)}
-    </dl></div>`);
-
-    const pobS = pobInfo(state);
-    const crewTxt = (v) => (v ? escapeHtml(v) : dash);
-    cards.push(`<div class="summary-card"><div class="summary-card-title">Crew &amp; Load</div><dl class="summary-rows">
-      ${row('PIC', crewTxt(crewLine(state.picName, state.picStaffNo, state.picLicence)))}
-      ${row('First Officer', crewTxt(crewLine(state.foName, state.foStaffNo, '')))}
-      ${hasThirdCrew(state) ? row(`3rd Crew (${escapeHtml(state.thirdCrewRank || 'CAPT')})`, crewTxt(crewLine(state.thirdCrewName, state.thirdCrewStaffNo, ''))) : ''}
-      ${row('ICC', crewTxt(state.iccName))}
-      ${row('Crew / Pax', `${pobS.crew !== null ? pobS.crew : '--'} / ${pobS.pax !== null ? pobS.pax : '--'}`)}
-      ${row('POB', pobS.pob !== null ? String(pobS.pob) : dash, 'is-ofp')}
-    </dl></div>`);
-
-    cards.push(`<div class="summary-card"><div class="summary-card-title">OOOI Times</div><dl class="summary-rows">
-      ${row('OUT / OFF', `${t(state.out, 'out')} / ${t(state.off, 'off')}`)}
-      ${row('ON / IN', `${t(state.on, 'on')} / ${t(state.in, 'in')}`)}
-      ${row('Block Time', m.blockMins !== null ? `${formatMinutesHHMM(m.blockMins)}${plannedBlk ? delta(m.blockMins - plannedBlk.mins, 'm', 'vs plan') : ''}` : dash)}
-      ${row('Flight Time', m.flightMins !== null ? `${formatMinutesHHMM(m.flightMins)}${plannedFlt !== null ? delta(m.flightMins - plannedFlt, 'm', 'vs OFP') : ''}` : dash)}
-      ${row('Taxi-Out', m.taxiOutMins !== null ? `${m.taxiOutMins}m${tOutStd !== null ? delta(m.taxiOutMins - tOutStd, 'm', 'vs std') : ''}` : dash)}
-      ${row('Taxi-In', m.taxiInMins !== null ? `${m.taxiInMins}m${tInStd !== null ? delta(m.taxiInMins - tInStd, 'm', 'vs std') : ''}` : dash)}
-    </dl></div>`);
-
-    const delayText = (variance, delayed, code, remarks) => {
-      if (variance === null) return dash;
-      if (!delayed) return variance === 0 ? 'On time' : `<span class="is-under">${variance}m early</span>`;
-      const codeTxt = code ? ` \u2022 Code ${escapeHtml(code)}` : ' \u2022 <span class="is-over">code required</span>';
-      return `<span class="is-over">+${variance}m</span>${codeTxt}${remarks ? ` \u2022 ${escapeHtml(remarks)}` : ''}`;
-    };
-    cards.push(`<div class="summary-card"><div class="summary-card-title">Delays</div><dl class="summary-rows">
-      ${row('Departure vs STD', delayText(m.depVariance, m.isDepDelayed, state.depDelayCode, state.depDelayRemarks))}
-      ${row('Arrival vs STA', delayText(m.arrVariance, m.isArrDelayed, state.arrDelayCode, state.arrDelayRemarks))}
-    </dl></div>`);
-
-    cards.push(`<div class="summary-card"><div class="summary-card-title">Fuel (${unit})</div><dl class="summary-rows">
-      ${row('Off-Chocks (Block)', `${fuel(fOff)}${planTag('fuelOffChocks')}${fOff !== null && fPlannedBlock !== null && !isPlan('fuelOffChocks') ? delta(fOff - fPlannedBlock, '', 'vs OFP') : ''}`)}
-      ${row('Takeoff', `${fuel(parseFuelValue(state.fuelTakeoff))}${planTag('fuelTakeoff')}`)}
-      ${row('Landing', `${fuel(parseFuelValue(state.fuelLanding))}${planTag('fuelLanding')}`)}
-      ${row('On-Chocks (Shutdown)', `${fuel(parseFuelValue(state.fuelOnChocks))}${planTag('fuelOnChocks')}`)}
-      ${row('Taxi-Out Fuel', `${fuel(m.taxiFuel)}${m.taxiFuel !== null && stdTaxiFuel !== null ? delta(m.taxiFuel - stdTaxiFuel, '', 'vs std') : ''}`)}
-      ${row('Taxi-In Fuel', `${fuel(m.taxiInFuel)}${m.taxiInFuel !== null && stdTaxiInFuel !== null ? delta(m.taxiInFuel - stdTaxiInFuel, '', 'vs std') : ''}`)}
-      ${row('Trip Burn', `${fuel(m.tripBurn)}${m.tripBurn !== null && fPlannedTrip !== null ? delta(m.tripVsPlan, '', 'vs OFP') : ''}`)}
-      ${row('Block Fuel Used', fuel(m.blockFuelUsed))}
-    </dl></div>`);
-
-    dom.summaryGrid.innerHTML = cards.join('');
+    if (dom.closeoutFlightLabel) {
+      dom.closeoutFlightLabel.textContent = state.flightNumber
+        ? `${state.flightNumber} ${sectorRouteLabel(state)}`
+        : 'Current Sector';
+    }
 
     // Readiness (dry-run validation, no field highlighting)
     const pill = dom.summaryReadinessPill;
@@ -2133,8 +2090,8 @@
       if (dutyDay) {
         saveDutyDay();
         renderDutyDayStrip();
-        if (summaryMode === 'day') renderDaySummary();
       }
+      renderDaySummary();
       const nowStr = getCurrentUTCHHMM();
       if (dom.autosaveStatus) {
         dom.autosaveStatus.textContent = state.isClosed
@@ -2653,9 +2610,10 @@
     if (fTo === null || fTo < 0) {
       flagInvalid(dom.fuelTakeoff, 'group-fuel-takeoff', errors, 'Enter a valid Takeoff Fuel quantity.');
     }
+    // Landing Fuel is optional (not required to close the flight)
     const fLdg = parseFuelValue(state.fuelLanding);
-    if (fLdg === null || fLdg < 0) {
-      flagInvalid(dom.fuelLanding, 'group-fuel-landing', errors, 'Enter a valid Landing Fuel quantity.');
+    if (fLdg !== null && fLdg < 0) {
+      flagInvalid(dom.fuelLanding, 'group-fuel-landing', errors, 'Landing Fuel cannot be negative.');
     }
     if (fIn === null || fIn < 0) {
       flagInvalid(dom.fuelOnChocks, 'group-fuel-on-chocks', errors, 'Enter a valid On-Chocks (Shutdown) Fuel quantity.');
@@ -2669,6 +2627,9 @@
     }
     if (fLdg !== null && fIn !== null && fIn > fLdg) {
       flagInvalid(dom.fuelOnChocks, 'group-fuel-on-chocks', errors, 'On-Chocks Shutdown Fuel cannot exceed Landing Fuel.');
+    }
+    if (fLdg === null && fTo !== null && fIn !== null && fIn > fTo) {
+      flagInvalid(dom.fuelOnChocks, 'group-fuel-on-chocks', errors, 'On-Chocks Shutdown Fuel cannot exceed Takeoff Fuel.');
     }
 
     return { errors, metrics: m };
@@ -2687,6 +2648,12 @@
       return;
     }
 
+    // Optional Landing Fuel left as a PLAN (grey) value is cleared, not recorded as flown
+    if (isPlan('fuelLanding')) {
+      state.fuelLanding = '';
+      state.planFilled.fuelLanding = false;
+      if (dom.fuelLanding) dom.fuelLanding.value = '';
+    }
     const stillPlan = PLAN_KEYS.filter((k) => isPlan(k));
     if (stillPlan.length > 0) {
       const ok = window.confirm(
@@ -3890,15 +3857,9 @@
 
     const day = dutyDay.days[dutyDay.activeDayIndex];
     dom.dutyDayStrip.hidden = false;
-    dom.dutyStripPairing.textContent = dutyDay.pairing || 'DUTY DAY';
+    if (dom.dutyStripPairing) dom.dutyStripPairing.hidden = true;
     dom.dutyStripTitle.textContent = `Day ${dutyDay.activeDayIndex + 1} \u2022 ${day.date || 'Active Duty'}`;
-
-    const metaParts = [];
-    if (day.reportLocal) metaParts.push(`Rep ${day.reportLocal} LT`);
-    if (day.debriefLocal) metaParts.push(`Deb ${day.debriefLocal} LT`);
-    if (day.dutyHours) metaParts.push(`DH ${day.dutyHours}`);
-    if (day.hotel) metaParts.push(day.hotel);
-    dom.dutyStripSub.textContent = metaParts.join(' \u2022 ');
+    dom.dutyStripSub.textContent = day.reportLocal ? `Report ${day.reportLocal} LT` : '';
 
     // Multi-day switcher (e.g. Day 1 | Day 2)
     if (dutyDay.days.length > 1) {
@@ -4125,27 +4086,64 @@
   /* ------------------------------------------------------------------------
      End-of-Day ICC Delay Report (Local Time, Exact Columns, Show/Copy/PDF)
      ------------------------------------------------------------------------ */
+  /** Single Duty Summary: always visible on the Summary tab (duty day or same-date sectors). */
   function updateSummaryModeUI() {
-    if (!dom.summaryModeBar || !dom.daySummaryView || !dom.sectorSummaryWrap) return;
-    const hasDuty = Boolean(dutyDay && dutyDay.days && dutyDay.days[dutyDay.activeDayIndex]);
-    dom.summaryModeBar.hidden = !hasDuty;
-    if (!hasDuty) {
-      summaryMode = 'sector';
-    }
-    const isDay = hasDuty && summaryMode === 'day';
-    dom.btnSummaryModeSector.setAttribute('aria-pressed', String(!isDay));
-    dom.btnSummaryModeDay.setAttribute('aria-pressed', String(isDay));
-    dom.daySummaryView.hidden = !isDay;
-    if (dom.dayFlightSummaryView) dom.dayFlightSummaryView.hidden = !isDay;
-    dom.sectorSummaryWrap.hidden = isDay;
-    if (isDay) {
-      renderDaySummary();
+    if (dom.daySummaryView) dom.daySummaryView.hidden = false;
+    if (dom.dayFlightSummaryView) dom.dayFlightSummaryView.hidden = false;
+    renderDaySummary();
+  }
+
+  function setSummaryMode() {
+    updateSummaryModeUI();
+  }
+
+  const PA_COLLAPSE_KEY = 'fltsumm_pa_collapsed_v1';
+
+  function setPaCollapsed(collapsed, persist = true) {
+    if (!dom.paAnnPanel) return;
+    dom.paAnnPanel.classList.toggle('is-collapsed', collapsed);
+    if (dom.btnPaCollapse) dom.btnPaCollapse.setAttribute('aria-expanded', String(!collapsed));
+    if (dom.btnPaCollapseLabel) dom.btnPaCollapseLabel.textContent = collapsed ? 'Expand' : 'Minimise';
+    if (persist) {
+      try {
+        localStorage.setItem(PA_COLLAPSE_KEY, collapsed ? '1' : '0');
+      } catch (e) {
+        /* storage unavailable */
+      }
     }
   }
 
-  function setSummaryMode(mode) {
-    summaryMode = mode === 'day' && dutyDay ? 'day' : 'sector';
-    updateSummaryModeUI();
+  function restorePaCollapsed() {
+    let collapsed = false;
+    try {
+      collapsed = localStorage.getItem(PA_COLLAPSE_KEY) === '1';
+    } catch (e) {
+      collapsed = false;
+    }
+    setPaCollapsed(collapsed, false);
+  }
+
+  /**
+   * Sectors that make up the Duty Summary.
+   * Duty Day loaded -> that day's sectors. Otherwise -> every History sector with the same
+   * UTC date as the active sector, plus the active sector itself, in schedule order.
+   */
+  function getSummaryDay() {
+    if (dutyDay && dutyDay.days && dutyDay.days[dutyDay.activeDayIndex]) {
+      syncStateIntoDutyDay();
+      const day = dutyDay.days[dutyDay.activeDayIndex];
+      return { day, sectors: day.sectors, dayNumber: dutyDay.activeDayIndex + 1, isDuty: true };
+    }
+    const date = state.date || getTodayUTC();
+    const hasActive = Boolean(state.flightNumber || state.depIcao || state.out);
+    const sectors = historyRecords.filter((r) => r.date === date && r.recordId !== state.recordId);
+    if (hasActive || sectors.length === 0) sectors.push(state);
+    const key = (r) => {
+      const t = hhmmToMinutes(r.std) ?? hhmmToMinutes(r.out);
+      return t === null ? 9999 : t;
+    };
+    sectors.sort((a, b) => key(a) - key(b));
+    return { day: { date, sectors }, sectors, dayNumber: null, isDuty: false };
   }
 
   function formatDelayCell(variance, isDelayed, code, remarks) {
@@ -4176,9 +4174,9 @@
   }
 
   function buildIccDayReportData() {
-    if (!dutyDay || !dutyDay.days[dutyDay.activeDayIndex]) return null;
-    syncStateIntoDutyDay();
-    const day = dutyDay.days[dutyDay.activeDayIndex];
+    const ctx = getSummaryDay();
+    const day = ctx.day;
+    if (!day || !day.sectors.length) return null;
     const CR = window.CrewReportParser;
 
     let delayedCount = 0;
@@ -4286,10 +4284,10 @@
     const thirdSec = day.sectors.find((sec) => hasThirdCrew(sec));
 
     return {
-      dayNumber: dutyDay.activeDayIndex + 1,
+      dayNumber: ctx.dayNumber,
       date: day.date || firstSec.date || getTodayUTC(),
-      picName: firstSec.picName || dutyDay.pilotName || '',
-      picStaffNo: firstSec.picStaffNo || dutyDay.pilotStaffNo || '',
+      picName: firstSec.picName || (dutyDay && dutyDay.pilotName) || '',
+      picStaffNo: firstSec.picStaffNo || (dutyDay && dutyDay.pilotStaffNo) || '',
       foName: firstSec.foName || '',
       foStaffNo: firstSec.foStaffNo || '',
       thirdCrew: thirdSec ? thirdCrewLabel(thirdSec) : '',
@@ -4370,8 +4368,8 @@
 
   /** Per-sector OOOI / block / fuel for every sector of the active duty day, with day totals. */
   function buildDayFlightSummaryData() {
-    if (!dutyDay || !dutyDay.days[dutyDay.activeDayIndex]) return null;
-    const day = dutyDay.days[dutyDay.activeDayIndex];
+    const day = getSummaryDay().day;
+    if (!day || !day.sectors.length) return null;
     const units = new Set();
     const tot = { block: 0, flight: 0, tripKg: 0, blockFuelKg: 0, pax: 0, nBlock: 0, nFlight: 0, nTrip: 0, nBlockFuel: 0, nPax: 0, closed: 0, delayed: 0 };
     const toKg = (v, unit) => (unit === 'lbs' ? v * KG_PER_LB : v);
@@ -5513,11 +5511,8 @@
     }
 
     // Summary Mode Switcher & End-of-Day ICC Delay Report Actions
-    if (dom.btnSummaryModeSector) {
-      dom.btnSummaryModeSector.addEventListener('click', () => setSummaryMode('sector'));
-    }
-    if (dom.btnSummaryModeDay) {
-      dom.btnSummaryModeDay.addEventListener('click', () => setSummaryMode('day'));
+    if (dom.btnPaCollapse) {
+      dom.btnPaCollapse.addEventListener('click', () => setPaCollapsed(!(dom.paAnnPanel && dom.paAnnPanel.classList.contains('is-collapsed'))));
     }
     if (dom.btnIccShowScreen) {
       dom.btnIccShowScreen.addEventListener('click', openIccShowModal);
@@ -5576,6 +5571,8 @@
     renderCacheInfo();
     renderHistoryDrawer();
     bindEvents();
+    restorePaCollapsed();
+    updateSummaryModeUI();
     updateClockAndNetwork();
     setInterval(updateClockAndNetwork, 1000);
     registerServiceWorker();
