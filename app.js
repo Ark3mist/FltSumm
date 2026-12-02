@@ -3790,7 +3790,76 @@
       `<strong>Crew Trip Report Loaded — Day ${safeDayIdx + 1} (${activeDay.sectors.length} sectors):</strong> ${escapeHtml(fltList)}.` +
       `<br>PIC, FO, ICC &amp; B737 cabin roster auto-filled${escapeHtml(stepDownNote)}. Upload each sector's OFP PDF as fuel is finalized to sync UTC &amp; Local Time.`;
     showToast(`Duty Day loaded: ${activeDay.sectors.length} sectors ready`);
-    maybePromptThirdCrew();
+    runCrewLoadPrompts();
+  }
+
+  async function runCrewLoadPrompts() {
+    await maybePromptThirdCrew();
+    await maybePromptIccChoice();
+  }
+
+  /** LS / IFS on board are ICC candidates (other senior cabin ranks only if no LS / IFS). */
+  function iccCandidates(sec) {
+    const cabin = Array.isArray(sec.cabinCrew) ? sec.cabinCrew : [];
+    const primary = cabin.filter((c) => ['LS', 'IFS'].includes(String(c.rank || '').toUpperCase()));
+    return primary.length ? primary : cabin.filter((c) => c.isIcc);
+  }
+
+  function applyIccToSector(sec, member) {
+    sec.iccName = member.name || '';
+    sec.iccStaffNo = member.id || '';
+    sec.cabinPositions = Object.assign({ P1: '', P2: '', P3: '', P4: '', A1: '', A2: '' }, sec.cabinPositions || {});
+    // The chosen ICC takes P1; if they were in another slot, clear it there
+    Object.keys(sec.cabinPositions).forEach((k) => {
+      if (k !== 'P1' && sec.cabinPositions[k] === member.id) sec.cabinPositions[k] = '';
+    });
+    sec.cabinPositions.P1 = member.id || '';
+  }
+
+  /**
+   * One LS / IFS on a sector -> they are the ICC (already set by the parser).
+   * Two or more -> ask the pilot which one is ICC, once per distinct group of candidates.
+   */
+  async function maybePromptIccChoice() {
+    if (!dutyDay || !Array.isArray(dutyDay.days)) return;
+    const groups = new Map();
+    dutyDay.days.forEach((d) =>
+      d.sectors.forEach((sec) => {
+        const cands = iccCandidates(sec);
+        if (cands.length === 1 && sec.iccStaffNo !== cands[0].id) applyIccToSector(sec, cands[0]);
+        if (cands.length < 2) return;
+        const key = cands.map((c) => c.id || c.name).sort().join('|');
+        if (!groups.has(key)) groups.set(key, { cands, sectors: [] });
+        groups.get(key).sectors.push(sec);
+      })
+    );
+
+    for (const g of groups.values()) {
+      const flights = g.sectors.map((sec) => sec.flightNumber || '?');
+      const choice = await askChoice({
+        title: 'Confirm ICC',
+        message: `${g.cands.length} senior cabin crew (LS / IFS) are on ${flights.join(', ')}:\n\n${g.cands
+          .map((c) => `\u2022 ${c.name} (${c.rank}${c.id ? `, S/N ${c.id}` : ''})`)
+          .join('\n')}\n\nWho is the In-Charge Cabin Crew?`,
+        buttons: g.cands.map((c, i) => ({ label: `${c.name} (${c.rank})`, value: String(i), primary: i === 0 }))
+      });
+      const idx = parseInt(choice, 10);
+      if (!Number.isFinite(idx) || !g.cands[idx]) continue; // cancelled: keep the parser's default
+      g.sectors.forEach((sec) => {
+        const member = (sec.cabinCrew || []).find((c) => (c.id || c.name) === (g.cands[idx].id || g.cands[idx].name));
+        if (member) applyIccToSector(sec, member);
+      });
+    }
+
+    const cur = dutyDay.days[dutyDay.activeDayIndex].sectors[dutyDay.activeSectorIndex];
+    if (cur) {
+      state.iccName = cur.iccName || '';
+      state.iccStaffNo = cur.iccStaffNo || '';
+      state.cabinPositions = Object.assign({}, cur.cabinPositions || {});
+    }
+    syncInputsFromState();
+    renderCabinPositions();
+    saveActiveFlight();
   }
 
   function switchDutyDay(dayIndex) {
