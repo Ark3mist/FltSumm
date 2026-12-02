@@ -3671,9 +3671,66 @@
     applyTheme(saved);
   }
 
+  const flipClockPrevDigits = ['', '', '', '', '', ''];
+  const flipClockTimers = [null, null, null, null, null, null];
+
+  function updateFlipClock(dateObj) {
+    if (!dom.liveTime) return;
+    const hh = String(dateObj.getUTCHours()).padStart(2, '0');
+    const mm = String(dateObj.getUTCMinutes()).padStart(2, '0');
+    const ss = String(dateObj.getUTCSeconds()).padStart(2, '0');
+    const digits = `${hh}${mm}${ss}`.split('');
+
+    const els = dom.liveTime.querySelectorAll('.flip-digit');
+    if (els.length !== 6) {
+      dom.liveTime.textContent = `${hh}.${mm}.${ss} Z`;
+      return;
+    }
+
+    digits.forEach((nextVal, idx) => {
+      const prevVal = flipClockPrevDigits[idx];
+      if (prevVal === nextVal) return;
+
+      const tile = els[idx];
+      const topSpan = tile.querySelector('.flap-top > span');
+      const bottomSpan = tile.querySelector('.flap-bottom > span');
+      const leafTopSpan = tile.querySelector('.flap-leaf-top > span');
+      const leafBottomSpan = tile.querySelector('.flap-leaf-bottom > span');
+
+      if (!prevVal) {
+        // Initial paint — no flip animation needed
+        if (topSpan) topSpan.textContent = nextVal;
+        if (bottomSpan) bottomSpan.textContent = nextVal;
+        if (leafTopSpan) leafTopSpan.textContent = nextVal;
+        if (leafBottomSpan) leafBottomSpan.textContent = nextVal;
+        flipClockPrevDigits[idx] = nextVal;
+        return;
+      }
+
+      // Prepare layers for 3D mechanical split-flap flip:
+      // static top = NEW, static bottom = OLD, leaf-top = OLD (folds down), leaf-bottom = NEW (drops down)
+      if (topSpan) topSpan.textContent = nextVal;
+      if (bottomSpan) bottomSpan.textContent = prevVal;
+      if (leafTopSpan) leafTopSpan.textContent = prevVal;
+      if (leafBottomSpan) leafBottomSpan.textContent = nextVal;
+
+      tile.classList.remove('is-flipping');
+      void tile.offsetWidth; // restart CSS animation cleanly
+      tile.classList.add('is-flipping');
+
+      clearTimeout(flipClockTimers[idx]);
+      flipClockTimers[idx] = setTimeout(() => {
+        if (bottomSpan) bottomSpan.textContent = nextVal;
+        tile.classList.remove('is-flipping');
+      }, 390);
+
+      flipClockPrevDigits[idx] = nextVal;
+    });
+  }
+
   function updateClockAndNetwork() {
     const now = new Date();
-    if (dom.liveTime) dom.liveTime.textContent = formatUTCClock(now);
+    updateFlipClock(now);
     if (dom.liveDate) dom.liveDate.textContent = formatUTCDateReadable(now);
     updatePATMinus(now);
 
@@ -3685,7 +3742,7 @@
   }
 
   /** App shell files re-downloaded (bypassing the HTTP cache) when the cache is cleared. */
-  const APP_SHELL_FILES = ['./', './index.html', './styles.css', './airports.js', './parser.js', './announcements.js', './app.js', './manifest.json', './icon.svg', './sw.js'];
+  const APP_SHELL_FILES = ['./', './index.html', './styles.css', './airports.js', './parser.js', './crew_report.js', './announcements.js', './app.js', './manifest.json', './icon.svg', './sw.js'];
 
   async function renderCacheInfo() {
     if (!dom.cacheVersion) return;

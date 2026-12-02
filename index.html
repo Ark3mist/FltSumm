@@ -54,7 +54,17 @@
 
       <div class="header-controls">
         <div class="utc-clock-box" aria-label="Current UTC Time">
-          <span class="utc-clock-time mono" id="live-utc-time">--:--:-- Z</span>
+          <div class="flip-board" id="live-utc-time" aria-live="off">
+            <span class="flip-digit" data-flip-idx="0"><span class="flap-top"><span>-</span></span><span class="flap-bottom"><span>-</span></span><span class="flap-leaf-top"><span>-</span></span><span class="flap-leaf-bottom"><span>-</span></span></span>
+            <span class="flip-digit" data-flip-idx="1"><span class="flap-top"><span>-</span></span><span class="flap-bottom"><span>-</span></span><span class="flap-leaf-top"><span>-</span></span><span class="flap-leaf-bottom"><span>-</span></span></span>
+            <span class="flip-sep" aria-hidden="true">.</span>
+            <span class="flip-digit" data-flip-idx="2"><span class="flap-top"><span>-</span></span><span class="flap-bottom"><span>-</span></span><span class="flap-leaf-top"><span>-</span></span><span class="flap-leaf-bottom"><span>-</span></span></span>
+            <span class="flip-digit" data-flip-idx="3"><span class="flap-top"><span>-</span></span><span class="flap-bottom"><span>-</span></span><span class="flap-leaf-top"><span>-</span></span><span class="flap-leaf-bottom"><span>-</span></span></span>
+            <span class="flip-sep" aria-hidden="true">.</span>
+            <span class="flip-digit" data-flip-idx="4"><span class="flap-top"><span>-</span></span><span class="flap-bottom"><span>-</span></span><span class="flap-leaf-top"><span>-</span></span><span class="flap-leaf-bottom"><span>-</span></span></span>
+            <span class="flip-digit" data-flip-idx="5"><span class="flap-top"><span>-</span></span><span class="flap-bottom"><span>-</span></span><span class="flap-leaf-top"><span>-</span></span><span class="flap-leaf-bottom"><span>-</span></span></span>
+            <span class="flip-z mono" aria-label="Zulu time">Z</span>
+          </div>
           <span class="utc-clock-date mono" id="live-utc-date">---- -- -- UTC</span>
         </div>
 
