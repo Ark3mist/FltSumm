@@ -3716,3 +3716,13 @@ body {
   display: inline-block;
   margin-right: 1.1rem;
 }
+
+/* Sector tab: on-time badge */
+.sector-pill-badge.is-otp {
+  color: var(--status-ok);
+  background: var(--status-ok-bg);
+}
+
+.btn-clear-history {
+  color: var(--highlight-delay);
+}

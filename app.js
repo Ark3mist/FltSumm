@@ -261,18 +261,35 @@
   }
 
   function formatUTCDateReadable(dateObj) {
-    const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
     const dd = String(dateObj.getUTCDate()).padStart(2, '0');
-    const mon = months[dateObj.getUTCMonth()];
-    const yyyy = dateObj.getUTCFullYear();
-    return `${dd} ${mon} ${yyyy} UTC`;
+    const mm = String(dateObj.getUTCMonth() + 1).padStart(2, '0');
+    return `${dd}/${mm}/${dateObj.getUTCFullYear()} UTC`;
+  }
+
+  /** Display any stored ISO date (YYYY-MM-DD) as DD/MM/YYYY. */
+  function fmtDate(iso) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ''));
+    return m ? `${m[3]}/${m[2]}/${m[1]}` : String(iso || '');
+  }
+
+  /** Parse DD/MM/YYYY (or D/M/YYYY, DD-MM-YYYY, DD.MM.YYYY) to ISO; null if invalid. */
+  function parseDmyToIso(str) {
+    const m = /^\s*(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})\s*$/.exec(String(str || ''));
+    if (!m) return null;
+    const d = +m[1];
+    const mo = +m[2];
+    const y = +m[3];
+    const dt = new Date(Date.UTC(y, mo - 1, d));
+    if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return null;
+    return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
   }
 
   function formatClosedTimestamp(isoStr) {
     if (!isoStr) return '';
     const d = new Date(isoStr);
     if (Number.isNaN(d.getTime())) return isoStr;
-    return `${d.toISOString().slice(0, 19).replace('T', ' ')} UTC`;
+    const iso = d.toISOString();
+    return `${fmtDate(iso.slice(0, 10))} ${iso.slice(11, 19)} UTC`;
   }
 
   function createBlankFlightState() {
@@ -563,9 +580,7 @@
     dom.drawerBackdrop = document.getElementById('drawer-backdrop');
     dom.historyDrawer = document.getElementById('history-drawer');
     dom.historyList = document.getElementById('history-list');
-    dom.btnExportJson = document.getElementById('btn-export-json');
-    dom.btnImportJson = document.getElementById('btn-import-json');
-    dom.importJsonInput = document.getElementById('import-json-input');
+    dom.btnClearHistory = document.getElementById('btn-clear-history');
 
     // Duty Day Multi-Sector Strip
     dom.dutyDayStrip = document.getElementById('duty-day-strip');
@@ -1343,7 +1358,7 @@
     const buttons = [];
     if (nextDayIdx >= 0) {
       const nd = dutyDay.days[nextDayIdx];
-      buttons.push({ label: `Go to Day ${nextDayIdx + 1}${nd.date ? ` (${nd.date})` : ''}`, value: 'nextday', primary: true });
+      buttons.push({ label: `Go to Day ${nextDayIdx + 1}${nd.date ? ` (${fmtDate(nd.date)})` : ''}`, value: 'nextday', primary: true });
     }
     buttons.push({ label: 'View Duty Summary', value: 'summary', primary: nextDayIdx < 0 });
     buttons.push({ label: 'Stay', value: 'stay' });
@@ -2224,7 +2239,7 @@
 
   function syncInputsFromState() {
     fillPicLicence(state);
-    dom.fltDate.value = state.date || getTodayUTC();
+    dom.fltDate.value = fmtDate(state.date || getTodayUTC());
     dom.fltNumber.value = state.flightNumber || '';
     dom.fltReg.value = state.registration || '';
     dom.fltDep.value = state.depIcao || '';
@@ -2583,7 +2598,7 @@
     };
 
     if (!/^\d{4}-\d{2}-\d{2}$/.test(state.date)) {
-      flagInvalid(dom.fltDate, 'group-date', errors, 'Enter a valid UTC Flight Date.');
+      flagInvalid(dom.fltDate, 'group-date', errors, 'Enter a valid UTC Flight Date (DD/MM/YYYY).');
     }
 
     if (!state.flightNumber.trim()) {
@@ -2873,7 +2888,7 @@
           <article class="history-item ${isCurrent ? 'is-active' : ''}" data-record-id="${escapeHtml(rec.recordId)}">
             <div class="history-item-top">
               <span class="history-flt-title mono">${escapeHtml(rec.flightNumber || 'FLT')} &bull; ${escapeHtml(rec.depIcao || '----')}&rarr;${escapeHtml(rec.arrIcao || '----')}</span>
-              <span class="history-date mono">${escapeHtml(rec.date || '')}</span>
+              <span class="history-date mono">${escapeHtml(fmtDate(rec.date))}</span>
             </div>
             <div class="history-meta-row mono">
               <span>BLK ${escapeHtml(blockStr)}</span>
@@ -2903,6 +2918,28 @@
     dom.historyDrawer.classList.remove('is-open');
     dom.historyDrawer.setAttribute('aria-hidden', 'true');
     dom.btnOpenHistory.setAttribute('aria-expanded', 'false');
+  }
+
+  async function clearHistory() {
+    if (!historyRecords.length) {
+      showToast('Flight History is already empty.');
+      return;
+    }
+    const n = historyRecords.length;
+    const choice = await askChoice({
+      title: 'Clear Flight History?',
+      message: `Delete all ${n} closed flight${n === 1 ? '' : 's'} from History on this device?\n\nThe sector you are working on and the loaded duty day are not affected.\n\nThis cannot be undone.`,
+      buttons: [
+        { label: `Delete ${n} Record${n === 1 ? '' : 's'}`, value: 'clear', primary: true },
+        { label: 'Cancel', value: 'cancel' }
+      ]
+    });
+    if (choice !== 'clear') return;
+    historyRecords = [];
+    saveHistory();
+    renderHistoryDrawer();
+    renderDaySummary();
+    showToast('Flight History cleared.');
   }
 
   function exportHistoryJSON() {
@@ -3212,7 +3249,7 @@
           <div style="font-size:10pt; color:#334155; margin-top:2px;">
             <strong>${escapeHtml(rec.flightNumber || '--')}</strong> &bull;
             ${escapeHtml(rec.depIcao || '----')} &rarr; ${escapeHtml(rec.arrIcao || '----')} &bull;
-            Date: ${escapeHtml(rec.date || '--')} UTC
+            Date: ${escapeHtml(fmtDate(rec.date) || '--')} UTC
           </div>
         </div>
         <div style="text-align:right; font-size:9pt; color:#475569;">
@@ -3225,7 +3262,7 @@
         <div class="print-section-title">1. Flight Identification &amp; Schedule (UTC)</div>
         <table class="print-table">
           <tr>
-            <th>Flight Date (UTC)</th><td>${escapeHtml(rec.date || '--')}</td>
+            <th>Flight Date (UTC)</th><td>${escapeHtml(fmtDate(rec.date) || '--')}</td>
             <th>Flight Number</th><td><strong>${escapeHtml(rec.flightNumber || '--')}</strong></td>
           </tr>
           <tr>
@@ -3375,7 +3412,7 @@
     doc.setFontSize(9.5);
     doc.setTextColor(186, 230, 253);
     doc.text(
-      `FLIGHT: ${rec.flightNumber || '--'}   |   ROUTE: ${rec.depIcao || '----'} - ${rec.arrIcao || '----'}   |   DATE: ${rec.date || '--'} UTC`,
+      `FLIGHT: ${rec.flightNumber || '--'}   |   ROUTE: ${rec.depIcao || '----'} - ${rec.arrIcao || '----'}   |   DATE: ${fmtDate(rec.date) || '--'} UTC`,
       margin + 6,
       y + 17.5
     );
@@ -3451,7 +3488,7 @@
 
     // 1. Flight Identification
     drawSectionHeader('1. Flight Identification & Scheduled Times (UTC)');
-    drawDualRow('Date (UTC)', rec.date || '--', 'Flight Number', rec.flightNumber || '--', true);
+    drawDualRow('Date (UTC)', fmtDate(rec.date) || '--', 'Flight Number', rec.flightNumber || '--', true);
     drawDualRow(
       'Route (DEP -> ARR)',
       `${rec.depIcao || '----'} -> ${rec.arrIcao || '----'}`,
@@ -3774,7 +3811,7 @@
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `btn btn-lg choice-day-option ${idx === 0 ? 'btn-primary' : ''}`;
-      btn.innerHTML = `<strong class="choice-day-title">Day ${idx + 1}: ${escapeHtml(d.date || 'Duty Day')} (${d.sectors.length} sectors)</strong><small class="choice-day-route">${escapeHtml(flts)}</small>`;
+      btn.innerHTML = `<strong class="choice-day-title">Day ${idx + 1}: ${escapeHtml(fmtDate(d.date) || 'Duty Day')} (${d.sectors.length} sectors)</strong><small class="choice-day-route">${escapeHtml(flts)}</small>`;
       btn.addEventListener('click', () => {
         closeCrewDayPicker();
         applyCrewReportToDutyDay(parsed, idx);
@@ -4054,7 +4091,7 @@
     clearValidationHighlights();
     syncInputsFromState();
     saveActiveFlight();
-    showToast(`Switched to Day ${dayIndex + 1} (${targetDay.date || `${targetDay.sectors.length} sectors`})`);
+    showToast(`Switched to Day ${dayIndex + 1} (${fmtDate(targetDay.date) || `${targetDay.sectors.length} sectors`})`);
   }
 
   function switchDutySector(sectorIndex, opts) {
@@ -4166,13 +4203,15 @@
     if (!dom.dutyDayStrip) return;
     if (!dutyDay || !Array.isArray(dutyDay.days) || !dutyDay.days[dutyDay.activeDayIndex]) {
       dom.dutyDayStrip.hidden = true;
+      if (dom.btnNewFlight) dom.btnNewFlight.hidden = false;
       return;
     }
 
     const day = dutyDay.days[dutyDay.activeDayIndex];
     dom.dutyDayStrip.hidden = false;
+    if (dom.btnNewFlight) dom.btnNewFlight.hidden = true;
     if (dom.dutyStripPairing) dom.dutyStripPairing.hidden = true;
-    dom.dutyStripTitle.textContent = `Day ${dutyDay.activeDayIndex + 1} \u2022 ${day.date || 'Active Duty'}`;
+    dom.dutyStripTitle.textContent = `Day ${dutyDay.activeDayIndex + 1} \u2022 ${fmtDate(day.date) || 'Active Duty'}`;
     dom.dutyStripSub.textContent = day.reportLocal ? `Report ${day.reportLocal} LT` : '';
 
     // Multi-day switcher (e.g. Day 1 | Day 2)
@@ -4199,8 +4238,15 @@
         const routeLbl = `${sec.depIata || sec.depIcao || '---'}\u2192${sec.arrIata || sec.arrIcao || '---'}`;
         const statusIcon = sec.isClosed ? '\u2713' : isActive ? '\u25CF' : '\u25CB';
         const badges = [];
-        if (sec.ofpAttached) badges.push('<span class="sector-pill-badge is-ofp">OFP</span>');
-        if (isDelayed) badges.push('<span class="sector-pill-badge is-delay">DLY</span>');
+        const flown = Boolean(sec.out && sec.in);
+        if (isDelayed) {
+          if (sec.ofpAttached) badges.push('<span class="sector-pill-badge is-ofp">OFP</span>');
+          badges.push('<span class="sector-pill-badge is-delay">DLY</span>');
+        } else if (flown) {
+          badges.push('<span class="sector-pill-badge is-otp">OTP</span>');
+        } else if (sec.ofpAttached) {
+          badges.push('<span class="sector-pill-badge is-ofp">OFP</span>');
+        }
         if (needsReassign) badges.push('<span class="sector-pill-badge is-warn">CREW</span>');
         return `<button type="button" role="tab" aria-selected="${isActive}" class="sector-pill${isActive ? ' is-active' : ''}${sec.isClosed ? ' is-closed' : ''}" data-sector-idx="${idx}">
           <span class="sector-pill-status mono">${statusIcon}</span>
@@ -4632,7 +4678,7 @@
     }
 
     const metaItems = [
-      `<div><span class="icc-meta-label">Date</span><strong class="mono">${escapeHtml(data.date)}</strong></div>`,
+      `<div><span class="icc-meta-label">Date</span><strong class="mono">${escapeHtml(fmtDate(data.date))}</strong></div>`,
       `<div><span class="icc-meta-label">PIC</span><strong>${escapeHtml(data.picName || '--')}${data.picStaffNo ? ` (${escapeHtml(data.picStaffNo)})` : ''}</strong></div>`,
       `<div><span class="icc-meta-label">FO</span><strong>${escapeHtml(data.foName || '--')}${data.foStaffNo ? ` (${escapeHtml(data.foStaffNo)})` : ''}</strong></div>`,
       data.thirdCrew ? `<div><span class="icc-meta-label">Other Crew</span><strong>${escapeHtml(data.thirdCrew)}</strong></div>` : ''
@@ -4950,7 +4996,7 @@
     if (dom.dayFlightSummaryBody) dom.dayFlightSummaryBody.innerHTML = buildDayFlightSummaryHtml(buildDayFlightSummaryData());
     if (dom.iccShowModal && !dom.iccShowModal.hidden && dom.iccShowBody) {
       dom.iccShowBody.innerHTML = html;
-      dom.iccShowSub.textContent = data ? `${data.date} \u2022 ${data.rows.length} Sectors` : '';
+      dom.iccShowSub.textContent = data ? `${fmtDate(data.date)} \u2022 ${data.rows.length} Sectors` : '';
     }
   }
 
@@ -4961,7 +5007,7 @@
       showToast('Load a Crew Trip Report first.');
       return;
     }
-    dom.iccShowSub.textContent = `${data.date} \u2022 ${data.rows.length} Sectors (Local Time)`;
+    dom.iccShowSub.textContent = `${fmtDate(data.date)} \u2022 ${data.rows.length} Sectors (Local Time)`;
     dom.iccShowBody.innerHTML = buildIccDayReportHtml(data);
     dom.iccShowModal.hidden = false;
   }
@@ -4972,7 +5018,7 @@
 
   function buildIccPlainText(data) {
     const lines = [];
-    lines.push(`DUTY END REPORT SUMMARY — ${data.date}`);
+    lines.push(`DUTY END REPORT SUMMARY — ${fmtDate(data.date)}`);
     lines.push(`PIC: ${data.picName || '--'}${data.picStaffNo ? ` (${data.picStaffNo})` : ''} | FO: ${data.foName || '--'}${data.thirdCrew ? ` | Other: ${data.thirdCrew}` : ''}`);
     if (data.cabinPositionsSummary.length) {
       lines.push('');
@@ -5053,7 +5099,7 @@
     doc.setFontSize(9.5);
     doc.setTextColor(71, 85, 105);
     y += 5.5;
-    doc.text(`Date: ${data.date}`, margin, y);
+    doc.text(`Date: ${fmtDate(data.date)}`, margin, y);
 
     y += 5;
     doc.text(
@@ -5234,12 +5280,7 @@
       }
     });
 
-    dom.btnExportJson.addEventListener('click', exportHistoryJSON);
-    dom.btnImportJson.addEventListener('click', () => dom.importJsonInput.click());
-    dom.importJsonInput.addEventListener('change', (e) => {
-      const f = e.target.files && e.target.files[0];
-      if (f) importHistoryJSON(f);
-    });
+    if (dom.btnClearHistory) dom.btnClearHistory.addEventListener('click', clearHistory);
 
     dom.historyList.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-history-action]');
@@ -5257,11 +5298,11 @@
         renderHistoryDrawer();
         closeHistoryDrawer();
         switchTab('summary');
-        showToast(`Loaded ${state.flightNumber} (${state.date}).`);
+        showToast(`Loaded ${state.flightNumber} (${fmtDate(state.date)}).`);
       } else if (action === 'pdf') {
         generateFlightLogPDF(targetRec);
       } else if (action === 'delete') {
-        const ok = window.confirm(`Delete closed flight ${targetRec.flightNumber} (${targetRec.date}) from history?`);
+        const ok = window.confirm(`Delete closed flight ${targetRec.flightNumber} (${fmtDate(targetRec.date)}) from history?`);
         if (!ok) return;
         historyRecords = historyRecords.filter((r) => r.recordId !== recId);
         saveHistory();
@@ -5351,8 +5392,21 @@
     });
 
     // Flight ID inputs (auto-save on every keystroke)
-    dom.fltDate.addEventListener('input', () => {
-      state.date = dom.fltDate.value;
+    dom.fltDate.addEventListener('blur', () => {
+      if (state.date) dom.fltDate.value = fmtDate(state.date);
+    });
+    dom.fltDate.addEventListener('input', (e) => {
+      // DD/MM/YYYY entry: digits only, slashes inserted automatically
+      const raw = dom.fltDate.value;
+      if (!e.inputType || !e.inputType.startsWith('delete')) {
+        const digits = raw.replace(/\D/g, '').slice(0, 8);
+        let v = digits.slice(0, 2);
+        if (digits.length > 2) v += `/${digits.slice(2, 4)}`;
+        if (digits.length > 4) v += `/${digits.slice(4)}`;
+        if (digits.length === 2 || digits.length === 4) v += '/';
+        if (/^[\d/]*$/.test(raw) || raw.replace(/\D/g, '') !== digits) dom.fltDate.value = v;
+      }
+      state.date = parseDmyToIso(dom.fltDate.value) || '';
       markFieldEdited('date');
       dom.fltDate.classList.remove('is-invalid');
       recalculateAndRender();

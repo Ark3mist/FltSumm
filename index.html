@@ -251,7 +251,7 @@
                   <label class="field-label" for="flt-date">Date (UTC)<span class="req-star">*</span></label>
                   <span class="field-source-badge" id="badge-date" hidden></span>
                 </div>
-                <input type="date" id="flt-date" class="input-control mono" required>
+                <input type="text" id="flt-date" class="input-control mono" inputmode="numeric" placeholder="DD/MM/YYYY" maxlength="10" autocomplete="off" required>
               </div>
 
               <!-- Flight Number -->
@@ -1268,12 +1268,8 @@
     </div>
 
     <div class="drawer-backup-bar">
-      <span class="field-hint">Backup or restore local logbook JSON</span>
-      <div style="display:flex; gap:0.45rem;">
-        <button type="button" class="btn btn-sm" id="btn-export-json">Export JSON</button>
-        <input type="file" id="import-json-input" class="sr-only" accept=".json,application/json">
-        <button type="button" class="btn btn-sm" id="btn-import-json">Import JSON</button>
-      </div>
+      <span class="field-hint">Closed flights stored on this device</span>
+      <button type="button" class="btn btn-sm btn-clear-history" id="btn-clear-history">Clear History</button>
     </div>
 
     <div class="drawer-body" id="history-list"></div>
