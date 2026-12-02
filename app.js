@@ -4238,12 +4238,18 @@
         const routeLbl = `${sec.depIata || sec.depIcao || '---'}\u2192${sec.arrIata || sec.arrIcao || '---'}`;
         const statusIcon = sec.isClosed ? '\u2713' : isActive ? '\u25CF' : '\u25CB';
         const badges = [];
-        const flown = Boolean(sec.out && sec.in);
-        if (isDelayed) {
-          if (sec.ofpAttached) badges.push('<span class="sector-pill-badge is-ofp">OFP</span>');
-          badges.push('<span class="sector-pill-badge is-delay">DLY</span>');
-        } else if (flown) {
-          badges.push('<span class="sector-pill-badge is-otp">OTP</span>');
+        // Departure badge, then arrival badge: OTP (green) / DLY (red); both delayed -> single DLY
+        const pf = sec.planFilled || {};
+        const depKnown = m.depVariance !== null && m.depVariance !== undefined && !pf.out;
+        const arrKnown = m.arrVariance !== null && m.arrVariance !== undefined && !pf.in;
+        const otp = '<span class="sector-pill-badge is-otp" title="On time">OTP</span>';
+        const dly = '<span class="sector-pill-badge is-delay" title="Delayed">DLY</span>';
+        if (depKnown && arrKnown) {
+          if (m.isDepDelayed && m.isArrDelayed) badges.push(dly);
+          else if (!m.isDepDelayed && !m.isArrDelayed) badges.push(otp);
+          else badges.push(m.isDepDelayed ? dly : otp, m.isArrDelayed ? dly : otp);
+        } else if (depKnown) {
+          badges.push(m.isDepDelayed ? dly : otp);
         } else if (sec.ofpAttached) {
           badges.push('<span class="sector-pill-badge is-ofp">OFP</span>');
         }
@@ -5952,7 +5958,10 @@
         const pill = e.target.closest('[data-sector-idx]');
         if (!pill) return;
         const idx = parseInt(pill.getAttribute('data-sector-idx'), 10);
-        if (Number.isFinite(idx)) switchDutySector(idx);
+        if (Number.isFinite(idx)) {
+          switchDutySector(idx);
+          switchTab('oooi');
+        }
       });
     }
     if (dom.btnDutyIccJump) {
