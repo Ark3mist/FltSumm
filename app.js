@@ -326,6 +326,7 @@
       plannedBlockFuel: '',
       plannedTripFuel: '',
       plannedTaxiFuel: '',
+      plannedDistanceNm: '',
       planFilled: {}, // PLAN_KEYS currently showing a planned (greyed) value
       remarks: '',
       asrRaised: false,
@@ -1522,7 +1523,12 @@
       fMins !== null ? durationWords(fMins) : 'Parse an OFP or enter Flight Time (OFP) on the OFP tab';
     dom.paSource.textContent = fMins === null ? '' : src === 'auto' ? 'FROM OFP' : 'PILOT ENTRY';
 
-    dom.paRoute.textContent = `${state.depIcao || '----'} \u2192 ${state.arrIcao || '----'}`;
+    const distNm = parseFuelValue(state.plannedDistanceNm);
+    if (distNm !== null && distNm > 0) {
+      dom.paRoute.innerHTML = `${formatNumber(distNm * 1.852)} KM <span class="pa-dist-nm">${formatNumber(distNm)} NM</span>`;
+    } else {
+      dom.paRoute.innerHTML = '-- KM <span class="pa-dist-nm">from OFP</span>';
+    }
 
     const blk = resolvePlannedBlock(state);
     dom.paBlock.innerHTML = blk
@@ -3008,6 +3014,7 @@
     applyField('plannedBlockFuel', ext.plannedBlockFuel);
     applyField('plannedTripFuel', ext.plannedTripFuel);
     applyField('plannedTaxiFuel', ext.plannedTaxiFuel);
+    applyField('plannedDistanceNm', ext.plannedDistanceNm);
     const prevPic = String(state.picName || '').trim().toUpperCase();
     applyField('picName', ext.picName);
     const picChanged = Boolean(ext.picName && prevPic && prevPic !== String(ext.picName).toUpperCase());
@@ -4145,7 +4152,7 @@
       dom.cabinPosAlert.hidden = true;
       dom.cabinPosGrid.innerHTML = `<div class="cabin-pos-card is-icc">
           <div class="cabin-pos-card-top">
-            <label class="cabin-pos-label" for="cabin-p1-manual"><span class="cabin-pos-code mono">P1</span></label>
+            <label class="cabin-pos-label" for="cabin-p1-manual"><span class="cabin-pos-code mono">P1 (ICC)</span></label>
           </div>
           <input type="text" id="cabin-p1-manual" class="input-control cabin-pos-select uppercase-input" placeholder="ICC name" maxlength="60" autocomplete="off" spellcheck="false" value="${escapeHtml(state.iccName || '')}"${state.isClosed ? ' disabled' : ''}>
         </div>`;
@@ -4174,7 +4181,7 @@
     }
 
     const slotDefs = (window.CrewReportParser && window.CrewReportParser.B737_CABIN_POSITIONS) || [
-      { key: 'P1', label: 'P1', door: 'D1L' },
+      { key: 'P1', label: 'P1 (ICC)', door: 'D1L' },
       { key: 'P2', label: 'P2', door: 'D2L' },
       { key: 'P3', label: 'P3', door: 'D2R' },
       { key: 'P4', label: 'P4', door: 'D1R' },

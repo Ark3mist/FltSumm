@@ -272,6 +272,31 @@
    * @param {string} rawText
    * @returns {object}
    */
+  /**
+   * Planned route distance from an OFP, in NM. Prefers ground / great-circle / planned distance,
+   * then a plain DIST/DISTANCE label, then air distance. Values given in KM are converted to NM.
+   */
+  function parseOfpDistanceNm(text) {
+    const NUM = '(\\d{1,3}(?:,\\d{3})+|\\d{2,5})';
+    const UNIT = '[^\\S\\n]*(NM|KM|N\\.?M\\.?)?';
+    const SEP = '[^\\S\\n]*[:=./-]?[^\\S\\n]*';
+    const rules = [
+      new RegExp('\\b(?:GND|GROUND|G\\/C|GC|GCD|GREAT[^\\S\\n]*CIRCLE|PLN|PLANNED|ROUTE|RTE|TRIP|FPL|TOTAL)[^\\S\\n]*DIST(?:ANCE)?\\b' + SEP + NUM + UNIT, 'i'),
+      new RegExp('\\b(?:GDIST?|GDIS|GNDDIST|GCDIST)\\b' + SEP + NUM + UNIT, 'i'),
+      new RegExp('(?:^|[^A-Z])DIST(?:ANCE)?\\b' + SEP + NUM + UNIT, 'i'),
+      new RegExp('\\b(?:AIR[^\\S\\n]*DIST(?:ANCE)?|ADIST?|AIRD)\\b' + SEP + NUM + UNIT, 'i')
+    ];
+    for (const re of rules) {
+      const m = text.match(re);
+      if (!m) continue;
+      const n = parseInt(m[1].replace(/,/g, ''), 10);
+      if (!Number.isFinite(n) || n < 20 || n > 12000) continue;
+      const isKm = m[2] && /^KM$/i.test(m[2]);
+      return String(isKm ? Math.round(n / 1.852) : n);
+    }
+    return null;
+  }
+
   function parseOFPText(rawText) {
     const text = String(rawText || '').replace(/\r\n/g, '\n');
     const extracted = {
@@ -288,7 +313,8 @@
       plannedTripFuel: null,
       plannedTaxiFuel: null,
       picName: null,
-      fuelUnit: null
+      fuelUnit: null,
+      plannedDistanceNm: null
     };
 
     if (!text.trim()) {
@@ -498,6 +524,9 @@
         break;
       }
     }
+
+    // 11. Planned distance (ground / great-circle preferred over air distance). Stored in NM.
+    extracted.plannedDistanceNm = parseOfpDistanceNm(text);
 
     const trackableKeys = [
       'date',
