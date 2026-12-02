@@ -403,8 +403,6 @@
       picLicence: document.getElementById('crew-pic-lic'),
       foName: document.getElementById('crew-fo-name'),
       foStaffNo: document.getElementById('crew-fo-sn'),
-      iccName: document.getElementById('crew-icc-name'),
-      iccStaffNo: document.getElementById('crew-icc-sn'),
       thirdCrewName: document.getElementById('crew-third-name'),
       thirdCrewStaffNo: document.getElementById('crew-third-sn')
     };
@@ -1188,7 +1186,7 @@
     return Boolean(rec && (String(rec.thirdCrewName || '').trim() || String(rec.thirdCrewStaffNo || '').trim()));
   }
 
-  const OTHER_CREW_ROLE_LABELS = { SNY: 'SNY', CHECKER: 'Checker', OBS: 'Obs' };
+  const OTHER_CREW_ROLE_LABELS = { SNY: 'SNY', SFP: 'SFP', CHECKER: 'Checker', OBS: 'Obs' };
 
   /** Other Crew role, mapping values saved by earlier builds (CAPT / FO / SO). */
   function otherCrewRole(v) {
@@ -3788,7 +3786,7 @@
     dom.ofpFeedback.className = 'ofp-parse-feedback is-ok';
     dom.ofpFeedback.innerHTML =
       `<strong>Crew Trip Report Loaded — Day ${safeDayIdx + 1} (${activeDay.sectors.length} sectors):</strong> ${escapeHtml(fltList)}.` +
-      `<br>PIC, FO, ICC &amp; B737 cabin roster auto-filled${escapeHtml(stepDownNote)}. Upload each sector's OFP PDF as fuel is finalized to sync UTC &amp; Local Time.`;
+      `<br>PIC, FO, ICC &amp; cabin crew auto-filled${escapeHtml(stepDownNote)}. Upload each sector's OFP PDF as fuel is finalized to sync UTC &amp; Local Time.`;
     showToast(`Duty Day loaded: ${activeDay.sectors.length} sectors ready`);
     runCrewLoadPrompts();
   }
@@ -4139,12 +4137,21 @@
   function renderCabinPositions() {
     if (!dom.cabinPosSection || !dom.cabinPosGrid) return;
     const roster = Array.isArray(state.cabinCrew) ? state.cabinCrew : [];
+    dom.cabinPosSection.hidden = false;
     if (roster.length === 0) {
-      dom.cabinPosSection.hidden = true;
+      // No Crew Trip Report roster: P1 (ICC) is typed in by hand
+      dom.cabinPosCount.textContent = '';
+      dom.cabinPosCount.hidden = true;
+      dom.cabinPosAlert.hidden = true;
+      dom.cabinPosGrid.innerHTML = `<div class="cabin-pos-card is-icc">
+          <div class="cabin-pos-card-top">
+            <label class="cabin-pos-label" for="cabin-p1-manual"><span class="cabin-pos-code mono">P1</span></label>
+          </div>
+          <input type="text" id="cabin-p1-manual" class="input-control cabin-pos-select uppercase-input" placeholder="ICC name" maxlength="60" autocomplete="off" spellcheck="false" value="${escapeHtml(state.iccName || '')}"${state.isClosed ? ' disabled' : ''}>
+        </div>`;
       return;
     }
-
-    dom.cabinPosSection.hidden = false;
+    dom.cabinPosCount.hidden = false;
     dom.cabinPosCount.textContent = `${roster.length} Cabin Crew`;
 
     const positions = state.cabinPositions || { P1: '', P2: '', P3: '', P4: '', A1: '', A2: '' };
@@ -4167,7 +4174,7 @@
     }
 
     const slotDefs = (window.CrewReportParser && window.CrewReportParser.B737_CABIN_POSITIONS) || [
-      { key: 'P1', label: 'P1 (ICC)', door: 'D1L' },
+      { key: 'P1', label: 'P1', door: 'D1L' },
       { key: 'P2', label: 'P2', door: 'D2L' },
       { key: 'P3', label: 'P3', door: 'D2R' },
       { key: 'P4', label: 'P4', door: 'D1R' },
@@ -4206,11 +4213,10 @@
             })
             .join('');
 
-        return `<div class="cabin-pos-card${needsReassign ? ' is-reassign' : ''}">
+        return `<div class="cabin-pos-card${needsReassign ? ' is-reassign' : ''}${slot.key === 'P1' ? ' is-icc' : ''}">
           <div class="cabin-pos-card-top">
             <label class="cabin-pos-label" for="cabin-pos-${slot.key}">
               <span class="cabin-pos-code mono">${escapeHtml(slot.label)}</span>
-              <span class="cabin-pos-door mono">${escapeHtml(slot.door)}</span>
             </label>
             ${needsReassign ? '<span class="cabin-reassign-pill mono">Re-assign</span>' : stepBadge}
           </div>
@@ -4452,19 +4458,19 @@
 
     const cabinHtml = data.cabinPositionsSummary.length
       ? `<div class="icc-cabin-block">
-          <div class="icc-sub-title">B737 Cabin Crew Working Positions</div>
+          <div class="icc-sub-title">Cabin Crew</div>
           <div class="icc-cabin-chips">
             ${data.cabinPositionsSummary
               .map(
                 (p) => `<div class="icc-cabin-chip">
-                  <span class="icc-cabin-pos mono">${escapeHtml(p.label)} &bull; ${escapeHtml(p.door)}</span>
+                  <span class="icc-cabin-pos mono">${escapeHtml(p.label)}</span>
                   <span class="icc-cabin-name">${escapeHtml(p.name)}</span>
                   ${p.stepsDownAfter ? `<span class="cabin-step-badge mono">Off after ${escapeHtml(p.stepsDownAfter)}</span>` : ''}
                 </div>`
               )
               .join('')}
           </div>
-          ${data.doorChanges.length ? `<div class="icc-door-changes"><strong>Mid-day door updates:</strong> ${escapeHtml(data.doorChanges.join(' | '))}</div>` : ''}
+          ${data.doorChanges.length ? `<div class="icc-door-changes"><strong>Mid-day position updates:</strong> ${escapeHtml(data.doorChanges.join(' | '))}</div>` : ''}
         </div>`
       : '';
 
@@ -4727,10 +4733,10 @@
     lines.push(`PIC: ${data.picName || '--'}${data.picStaffNo ? ` (${data.picStaffNo})` : ''} | FO: ${data.foName || '--'}${data.thirdCrew ? ` | Other: ${data.thirdCrew}` : ''}`);
     if (data.cabinPositionsSummary.length) {
       lines.push('');
-      lines.push('B737 CABIN POSITIONS:');
+      lines.push('CABIN CREW:');
       data.cabinPositionsSummary.forEach((p) => {
         const off = p.stepsDownAfter ? ` [Off after ${p.stepsDownAfter}]` : '';
-        lines.push(`  ${p.label} (${p.door}): ${p.name}${off}`);
+        lines.push(`  ${p.label}: ${p.name}${off}`);
       });
       if (data.doorChanges.length) {
         lines.push(`  Mid-day updates: ${data.doorChanges.join(' | ')}`);
@@ -4819,7 +4825,7 @@
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(10);
       doc.setTextColor(15, 23, 42);
-      doc.text('B737 Cabin Crew Working Positions', margin, y);
+      doc.text('Cabin Crew', margin, y);
       y += 4.5;
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8.8);
@@ -4831,13 +4837,13 @@
         const cx = margin + col * colW;
         const cy = y + row * 5.2;
         const off = p.stepsDownAfter ? ` [Off after ${p.stepsDownAfter}]` : '';
-        doc.text(`${p.label} (${p.door}): ${p.name}${off}`, cx, cy);
+        doc.text(`${p.label}: ${p.name}${off}`, cx, cy);
       });
       y += Math.ceil(data.cabinPositionsSummary.length / 3) * 5.2 + 2;
       if (data.doorChanges.length) {
         doc.setFontSize(8.2);
         doc.setTextColor(146, 64, 14);
-        doc.text(`Mid-day door updates: ${data.doorChanges.join(' | ')}`, margin, y);
+        doc.text(`Mid-day position updates: ${data.doorChanges.join(' | ')}`, margin, y);
         y += 5;
       }
     }
@@ -5651,6 +5657,18 @@
         const sel = e.target.closest('[data-cabin-slot]');
         if (!sel) return;
         handleCabinPositionChange(sel.getAttribute('data-cabin-slot'), sel.value);
+      });
+      // Manual P1 (ICC) name when no crew roster is loaded
+      dom.cabinPosGrid.addEventListener('input', (e) => {
+        if (e.target.id !== 'cabin-p1-manual') return;
+        const el = e.target;
+        const pos = el.selectionStart;
+        el.value = el.value.toUpperCase();
+        if (pos !== null) el.setSelectionRange(pos, pos);
+        state.iccName = el.value;
+        state.iccStaffNo = '';
+        recalculateAndRender();
+        saveActiveFlight();
       });
     }
 

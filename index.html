@@ -515,18 +515,10 @@
               <label class="field-label" for="crew-third-rank">Role</label>
               <select id="crew-third-rank" class="input-control">
                 <option value="SNY">SNY</option>
+                <option value="SFP">SFP</option>
                 <option value="CHECKER">Checker</option>
                 <option value="OBS">Obs</option>
               </select>
-            </div>
-
-            <div class="field-group cc-name cf-icc crew-ref-yellow">
-              <label class="field-label" for="crew-icc-name">ICC</label>
-              <input type="text" id="crew-icc-name" class="input-control uppercase-input" placeholder="In-charge cabin crew" maxlength="60" autocomplete="off" spellcheck="false">
-            </div>
-            <div class="field-group cf-iccsn">
-              <label class="field-label" for="crew-icc-sn">ICC S/N</label>
-              <input type="text" id="crew-icc-sn" class="input-control mono uppercase-input" placeholder="S/N" maxlength="20" autocomplete="off" spellcheck="false">
             </div>
 
             <div class="field-group cf-crew">
@@ -547,13 +539,13 @@
           </div>
 
           <!-- B737 Cabin Crew Working Positions (P1-P4, A1-A2) -->
-          <div class="cabin-pos-section" id="cabin-pos-section" hidden>
+          <div class="cabin-pos-section" id="cabin-pos-section">
             <div class="cabin-pos-header">
               <div class="cabin-pos-title-group">
-                <span class="cabin-pos-title">B737 Cabin Crew Positions</span>
+                <span class="cabin-pos-title">Cabin Crew</span>
                 <span class="cabin-pos-count mono" id="cabin-pos-count"></span>
               </div>
-              <span class="field-hint" id="cabin-pos-hint">Pre-flight cabin check &bull; P1–P4 &amp; A1–A2 carry over across sectors</span>
+              <span class="field-hint" id="cabin-pos-hint">P1 is the ICC &bull; positions carry over across sectors</span>
             </div>
             <div class="cabin-pos-alert" id="cabin-pos-alert" hidden role="status"></div>
             <div class="cabin-pos-grid" id="cabin-pos-grid"></div>

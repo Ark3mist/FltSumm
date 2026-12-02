@@ -1790,7 +1790,7 @@ body {
   grid-column: span 2;
 }
 
-/* Landscape: PIC | S/N | Licence | Crew | Pax  /  FO | S/N | ICC | S/N  /  Other Crew | S/N | Role | POB */
+/* Landscape: PIC | S/N | Licence | Crew | Pax  /  FO | S/N | POB  /  Other Crew | S/N | Role */
 .crew-compact .cf-pic { order: 1; }
 .crew-compact .cf-picsn { order: 2; }
 .crew-compact .cf-piclic { order: 3; }
@@ -1798,23 +1798,20 @@ body {
 .crew-compact .cf-pax { order: 5; }
 .crew-compact .cf-fo { order: 6; }
 .crew-compact .cf-fosn { order: 7; }
-.crew-compact .cf-icc { order: 8; }
-.crew-compact .cf-iccsn { order: 9; }
-.crew-compact .cf-oth { order: 10; }
+.crew-compact .cf-pob { order: 8; grid-column: span 2; }
+.crew-compact .cf-oth { order: 10; grid-column: 1 / span 2; }
 .crew-compact .cf-othsn { order: 11; }
 .crew-compact .cf-othrole { order: 12; }
-.crew-compact .cf-pob { order: 13; grid-column: span 2; }
 
 @media (max-width: 960px) {
   .crew-compact .cf-oth { order: 8; }
   .crew-compact .cf-othsn { order: 9; }
   .crew-compact .cf-othrole { order: 10; }
-  .crew-compact .cf-icc { order: 11; }
-  .crew-compact .cf-iccsn { order: 12; }
   .crew-compact .cf-crew { order: 13; }
   .crew-compact .cf-pax { order: 14; }
   .crew-compact .cf-pob { order: 15; }
 }
+
 
 .crew-compact .field-group {
   gap: 0.25rem;
@@ -3615,4 +3612,10 @@ body {
   .tab-pane {
     gap: 0.6rem;
   }
+}
+
+/* P1 (ICC) uses the same reference colour as the PIC */
+.cabin-pos-card.is-icc .cabin-pos-code,
+.cabin-pos-card.is-icc .cabin-pos-select {
+  color: var(--highlight-ref);
 }

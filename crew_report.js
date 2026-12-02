@@ -33,7 +33,7 @@
 
   /** B737 Cabin Crew working positions in briefing order. */
   const B737_CABIN_POSITIONS = [
-    { key: 'P1', label: 'P1 (ICC)', door: 'D1L', required: true },
+    { key: 'P1', label: 'P1', door: 'D1L', required: true },
     { key: 'P2', label: 'P2', door: 'D2L', required: true },
     { key: 'P3', label: 'P3', door: 'D2R', required: true },
     { key: 'P4', label: 'P4', door: 'D1R', required: true },
