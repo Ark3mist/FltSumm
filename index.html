@@ -24,6 +24,7 @@
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script defer src="./airports.js"></script>
   <script defer src="./parser.js"></script>
+  <script defer src="./crew_report.js"></script>
   <script defer src="./announcements.js"></script>
   <script defer src="./app.js"></script>
 </head>
@@ -111,6 +112,23 @@
        Main EFB Workspace
        ==================================================================== -->
   <main class="efb-main">
+    <!-- Duty Day Multi-Sector Strip (shown when a Crew Trip Report is loaded) -->
+    <section class="duty-strip" id="duty-day-strip" hidden aria-label="Duty Day Sectors">
+      <div class="duty-strip-top">
+        <div class="duty-strip-meta">
+          <span class="duty-pill-tag mono" id="duty-strip-pairing">DUTY DAY</span>
+          <span class="duty-strip-title" id="duty-strip-title">--</span>
+          <span class="duty-strip-sub mono" id="duty-strip-sub"></span>
+        </div>
+        <div class="duty-strip-actions">
+          <div class="duty-day-switcher" id="duty-day-switcher" hidden role="group" aria-label="Switch Duty Day"></div>
+          <button type="button" class="btn btn-sm" id="btn-duty-icc-jump" title="Open End-of-Day ICC Delay Report">ICC Report</button>
+          <button type="button" class="btn btn-sm btn-danger-ghost" id="btn-clear-duty-day" title="Exit Duty Day mode">Exit Day</button>
+        </div>
+      </div>
+      <div class="duty-sector-tabs" id="duty-sector-tabs" role="tablist" aria-label="Sectors in this Duty Day"></div>
+    </section>
+
     <!-- Closed & Locked Flight Banner -->
     <section class="status-strip" id="closed-status-strip" hidden aria-live="polite">
       <div class="status-strip-info">
@@ -147,38 +165,38 @@
           <div class="panel-header">
             <div class="panel-heading-group">
               <span class="section-tag mono">1</span>
-              <h2 class="panel-title" id="heading-ofp">Parse Operational Flight Plan (OFP)</h2>
+              <h2 class="panel-title" id="heading-ofp">Parse OFP or Crew Trip Report</h2>
             </div>
-            <span class="field-hint" id="ofp-summary-hint">Paste text, upload PDF, or select an OFP screenshot</span>
+            <span class="field-hint" id="ofp-summary-hint">Upload iFlightNEO Crew Report PDF (all sectors) or per-sector OFP PDF / text / screenshot</span>
           </div>
 
           <div class="panel-body">
             <div class="ofp-grid">
               <div>
                 <label for="ofp-raw-text" class="field-label" style="display:block; margin-bottom:0.4rem;">
-                  Paste Raw OFP / Dispatch Briefing Text
+                  Paste Raw OFP or iFlightNEO Crew Trip Report Text
                 </label>
                 <textarea
                   id="ofp-raw-text"
                   class="ofp-textarea mono"
-                  placeholder="Paste LIDO, Jeppesen, Sabre, or ICAO ATS flight plan text here..."
+                  placeholder="Paste LIDO, Jeppesen, Sabre, ICAO ATS flight plan, or iFlightNEO Crew Trip Report text here..."
                 ></textarea>
               </div>
 
               <div class="ofp-dropzone" id="ofp-dropzone">
                 <div class="ofp-dropzone-text">
-                  <strong>Upload OFP PDF, Text, or Screenshot</strong>
-                  Extracts flight ID, route, registration, STD/STA, planned Block/Trip fuel, and PIC entirely client-side on your device.
+                  <strong>Upload Crew Trip Report or OFP PDF</strong>
+                  Auto-detects Crew Report (loads all sectors &amp; cabin crew) or matches an OFP directly to its sector. 100% client-side.
                 </div>
                 <div style="display:flex; flex-direction:column; gap:0.5rem;">
-                  <input type="file" id="ofp-file-input" class="sr-only" accept=".pdf,.txt,image/*,application/pdf,text/plain">
+                  <input type="file" id="ofp-file-input" class="sr-only" accept=".pdf,.txt,.md,image/*,application/pdf,text/plain">
                   <button type="button" class="btn" id="btn-upload-ofp" style="width:100%;">
                     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                       <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
                       <polyline points="17 8 12 3 7 8"/>
                       <line x1="12" y1="3" x2="12" y2="15"/>
                     </svg>
-                    <span id="upload-ofp-label">Select OFP PDF / TXT</span>
+                    <span id="upload-ofp-label">Select OFP / Crew Report PDF</span>
                   </button>
 
                   <input type="file" id="ofp-image-input" class="sr-only" accept="image/*">
@@ -197,6 +215,7 @@
             <div class="ofp-toolbar">
               <div class="ofp-samples">
                 <span class="ofp-samples-label">Test format:</span>
+                <button type="button" class="btn btn-sm" data-sample="crewreport" id="btn-sample-crewreport">Crew Report</button>
                 <button type="button" class="btn btn-sm" data-sample="lido" id="btn-sample-lido">LIDO Sample</button>
                 <button type="button" class="btn btn-sm" data-sample="jeppesen" id="btn-sample-jeppesen">Jeppesen Sample</button>
                 <button type="button" class="btn btn-sm" data-sample="sabre" id="btn-sample-sabre">Sabre Sample</button>
@@ -495,6 +514,19 @@
                 <span class="pob-label">Crew + Pax</span>
               </div>
             </div>
+          </div>
+
+          <!-- B737 Cabin Crew Working Positions (P1-P4, A1-A2) -->
+          <div class="cabin-pos-section" id="cabin-pos-section" hidden>
+            <div class="cabin-pos-header">
+              <div class="cabin-pos-title-group">
+                <span class="cabin-pos-title">B737 Cabin Crew Positions</span>
+                <span class="cabin-pos-count mono" id="cabin-pos-count"></span>
+              </div>
+              <span class="field-hint" id="cabin-pos-hint">Pre-flight cabin check &bull; P1–P4 &amp; A1–A2 carry over across sectors</span>
+            </div>
+            <div class="cabin-pos-alert" id="cabin-pos-alert" hidden role="status"></div>
+            <div class="cabin-pos-grid" id="cabin-pos-grid"></div>
           </div>
         </div>
       </section>
@@ -1007,6 +1039,32 @@
       </div>
 
       <div class="tab-pane" id="tab-summary" role="tabpanel" aria-labelledby="tabbtn-summary" data-tab-label="Summary" hidden>
+      <!-- Summary View Mode Switcher (shown when a Duty Day is loaded) -->
+      <div class="summary-mode-bar" id="summary-mode-bar" hidden>
+        <div class="segmented-toggle" role="group" aria-label="Summary View Mode">
+          <button type="button" class="seg-btn" id="btn-summary-mode-sector" data-summary-mode="sector" aria-pressed="true">This Sector</button>
+          <button type="button" class="seg-btn" id="btn-summary-mode-day" data-summary-mode="day" aria-pressed="false">Day Summary (ICC)</button>
+        </div>
+        <span class="field-hint" id="summary-mode-hint">All sectors in Local Time for ICC handover</span>
+      </div>
+
+      <!-- Day Summary / ICC Delay Report Panel -->
+      <section class="panel icc-day-panel" id="day-summary-view" hidden aria-labelledby="heading-icc-summary">
+        <div class="panel-header">
+          <div class="panel-heading-group">
+            <span class="section-tag mono">ICC</span>
+            <h2 class="panel-title" id="heading-icc-summary">End-of-Day ICC Delay Report</h2>
+          </div>
+          <div class="icc-day-actions">
+            <button type="button" class="btn btn-sm btn-primary" id="btn-icc-show-screen">Show ICC</button>
+            <button type="button" class="btn btn-sm" id="btn-icc-copy-text">Copy Text</button>
+            <button type="button" class="btn btn-sm" id="btn-icc-export-pdf">Export ICC PDF</button>
+          </div>
+        </div>
+        <div class="panel-body" id="icc-day-body"></div>
+      </section>
+
+      <div id="sector-summary-wrap">
       <section class="panel" aria-labelledby="heading-summary">
         <div class="panel-header">
           <div class="panel-heading-group">
@@ -1097,6 +1155,7 @@
           </button>
         </div>
       </section>
+      </div>
       </div>
     </form>
 
@@ -1202,6 +1261,35 @@
         <button type="button" class="btn btn-lg" data-choice="clear" id="btn-new-clear-crew">Clear Crew</button>
         <button type="button" class="btn btn-lg" data-choice="cancel">Cancel</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Crew Trip Report Multi-Day Picker Modal -->
+  <div class="choice-modal" id="crew-day-modal" hidden>
+    <div class="choice-modal-backdrop" data-crew-day-close></div>
+    <div class="choice-modal-panel" role="dialog" aria-modal="true" aria-labelledby="crew-day-title" aria-describedby="crew-day-msg">
+      <h3 class="choice-modal-title" id="crew-day-title">Select Duty Day to Load</h3>
+      <p class="choice-modal-msg" id="crew-day-msg"></p>
+      <div class="choice-modal-actions" id="crew-day-options"></div>
+    </div>
+  </div>
+
+  <!-- Full-Screen "Show ICC" End-of-Day Handover Modal -->
+  <div class="icc-show-modal" id="icc-show-modal" hidden>
+    <div class="icc-show-backdrop" data-icc-show-close></div>
+    <div class="icc-show-sheet" role="dialog" aria-modal="true" aria-labelledby="icc-show-title">
+      <div class="icc-show-header">
+        <div>
+          <h3 class="icc-show-title" id="icc-show-title">End-of-Day ICC Delay Report</h3>
+          <span class="icc-show-sub mono" id="icc-show-sub"></span>
+        </div>
+        <div class="icc-show-actions">
+          <button type="button" class="btn btn-sm" id="btn-icc-modal-copy">Copy Text</button>
+          <button type="button" class="btn btn-sm btn-primary" id="btn-icc-modal-pdf">Export PDF</button>
+          <button type="button" class="btn btn-sm" data-icc-show-close>Close &times;</button>
+        </div>
+      </div>
+      <div class="icc-show-body" id="icc-show-body"></div>
     </div>
   </div>
 

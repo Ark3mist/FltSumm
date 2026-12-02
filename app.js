@@ -11,7 +11,8 @@
     THEME: 'fltsumm_theme_v1',
     SETTINGS: 'fltsumm_settings_v1',
     TAB: 'fltsumm_active_tab_v1',
-    PA_PREFS: 'fltsumm_custom_pa_v1'
+    PA_PREFS: 'fltsumm_custom_pa_v1',
+    DUTY_DAY: 'fltsumm_duty_day_v1'
   };
 
   const TAB_ORDER = ['ofp', 'flight', 'oooi', 'summary', 'settings'];
@@ -289,10 +290,20 @@
       paxCount: '',
       depIcao: '',
       arrIcao: '',
+      depIata: '',
+      arrIata: '',
       std: '',
       sta: '',
+      stdLocal: '',
+      staLocal: '',
+      depTzOffsetMins: null,
+      arrTzOffsetMins: null,
       plannedFlightTime: '',
       plannedBlockTime: '',
+      cabinCrew: [],
+      cabinPositions: { P1: '', P2: '', P3: '', P4: '', A1: '', A2: '' },
+      cabinPositionsReassign: [],
+      ofpAttached: false,
       out: '',
       off: '',
       on: '',
@@ -323,6 +334,9 @@
   }
 
   let state = createBlankFlightState();
+  let dutyDay = null;
+  let summaryMode = 'sector'; // 'sector' | 'day'
+  let pendingCrewReport = null;
   let historyRecords = [];
   let settings = Object.assign({}, DEFAULT_SETTINGS);
   let activeTab = 'ofp';
@@ -536,6 +550,44 @@
     dom.btnExportJson = document.getElementById('btn-export-json');
     dom.btnImportJson = document.getElementById('btn-import-json');
     dom.importJsonInput = document.getElementById('import-json-input');
+
+    // Duty Day Multi-Sector Strip
+    dom.dutyDayStrip = document.getElementById('duty-day-strip');
+    dom.dutyStripPairing = document.getElementById('duty-strip-pairing');
+    dom.dutyStripTitle = document.getElementById('duty-strip-title');
+    dom.dutyStripSub = document.getElementById('duty-strip-sub');
+    dom.dutyDaySwitcher = document.getElementById('duty-day-switcher');
+    dom.dutySectorTabs = document.getElementById('duty-sector-tabs');
+    dom.btnDutyIccJump = document.getElementById('btn-duty-icc-jump');
+    dom.btnClearDutyDay = document.getElementById('btn-clear-duty-day');
+
+    // B737 Cabin Crew Working Positions
+    dom.cabinPosSection = document.getElementById('cabin-pos-section');
+    dom.cabinPosCount = document.getElementById('cabin-pos-count');
+    dom.cabinPosHint = document.getElementById('cabin-pos-hint');
+    dom.cabinPosAlert = document.getElementById('cabin-pos-alert');
+    dom.cabinPosGrid = document.getElementById('cabin-pos-grid');
+
+    // Day Summary (ICC)
+    dom.summaryModeBar = document.getElementById('summary-mode-bar');
+    dom.btnSummaryModeSector = document.getElementById('btn-summary-mode-sector');
+    dom.btnSummaryModeDay = document.getElementById('btn-summary-mode-day');
+    dom.daySummaryView = document.getElementById('day-summary-view');
+    dom.iccDayBody = document.getElementById('icc-day-body');
+    dom.sectorSummaryWrap = document.getElementById('sector-summary-wrap');
+    dom.btnIccShowScreen = document.getElementById('btn-icc-show-screen');
+    dom.btnIccCopyText = document.getElementById('btn-icc-copy-text');
+    dom.btnIccExportPdf = document.getElementById('btn-icc-export-pdf');
+
+    // Crew Day Picker & Show ICC Modals
+    dom.crewDayModal = document.getElementById('crew-day-modal');
+    dom.crewDayMsg = document.getElementById('crew-day-msg');
+    dom.crewDayOptions = document.getElementById('crew-day-options');
+    dom.iccShowModal = document.getElementById('icc-show-modal');
+    dom.iccShowSub = document.getElementById('icc-show-sub');
+    dom.iccShowBody = document.getElementById('icc-show-body');
+    dom.btnIccModalCopy = document.getElementById('btn-icc-modal-copy');
+    dom.btnIccModalPdf = document.getElementById('btn-icc-modal-pdf');
 
     // Toast & Print
     dom.toast = document.getElementById('app-toast');
@@ -1788,9 +1840,54 @@
   /* ========================================================================
      Persistence (localStorage)
      ======================================================================== */
+  function saveDutyDay() {
+    try {
+      if (dutyDay) {
+        localStorage.setItem(STORAGE_KEYS.DUTY_DAY, JSON.stringify(dutyDay));
+      } else {
+        localStorage.removeItem(STORAGE_KEYS.DUTY_DAY);
+      }
+    } catch (err) {
+      console.warn('localStorage dutyDay save failed:', err);
+    }
+  }
+
+  function loadDutyDay() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.DUTY_DAY);
+      if (!raw) {
+        dutyDay = null;
+        return;
+      }
+      const parsed = JSON.parse(raw);
+      if (parsed && Array.isArray(parsed.days) && parsed.days.length > 0) {
+        dutyDay = parsed;
+      } else {
+        dutyDay = null;
+      }
+    } catch (err) {
+      dutyDay = null;
+    }
+  }
+
+  function syncStateIntoDutyDay() {
+    if (!dutyDay || !Array.isArray(dutyDay.days)) return;
+    const day = dutyDay.days[dutyDay.activeDayIndex];
+    if (!day || !Array.isArray(day.sectors)) return;
+    if (dutyDay.activeSectorIndex >= 0 && dutyDay.activeSectorIndex < day.sectors.length) {
+      day.sectors[dutyDay.activeSectorIndex] = Object.assign({}, state);
+    }
+  }
+
   function saveActiveFlight() {
     try {
+      syncStateIntoDutyDay();
       localStorage.setItem(STORAGE_KEYS.ACTIVE_FLIGHT, JSON.stringify(state));
+      if (dutyDay) {
+        saveDutyDay();
+        renderDutyDayStrip();
+        if (summaryMode === 'day') renderDaySummary();
+      }
       const nowStr = getCurrentUTCHHMM();
       if (dom.autosaveStatus) {
         dom.autosaveStatus.textContent = state.isClosed
@@ -1908,6 +2005,9 @@
     updateFieldSourceBadges();
     updateLockUI();
     recalculateAndRender();
+    renderDutyDayStrip();
+    renderCabinPositions();
+    updateSummaryModeUI();
   }
 
   function updateFuelUnitUI() {
@@ -2616,19 +2716,47 @@
   };
 
   function runOFPParse() {
-    if (state.isClosed) return;
     const raw = dom.ofpRawText.value;
-    state.ofpRawText = raw;
 
     if (!raw.trim()) {
       dom.ofpFeedback.hidden = false;
       dom.ofpFeedback.className = 'ofp-parse-feedback is-partial';
-      dom.ofpFeedback.textContent = 'Paste OFP text or upload an OFP PDF first.';
+      dom.ofpFeedback.textContent = 'Paste OFP or Crew Trip Report text, or upload a PDF first.';
       return;
     }
 
+    // 1. Auto-detect iFlightNEO Crew Trip Report (allowed even if previous sector is closed)
+    if (window.CrewReportParser && window.CrewReportParser.isCrewTripReport(raw)) {
+      handleCrewTripReportParsed(raw);
+      return;
+    }
+
+    if (state.isClosed) return;
+    state.ofpRawText = raw;
+
     const result = window.OFPParser.parseOFPText(raw);
     const ext = result.extracted;
+
+    // 2. If a Duty Day is active, auto-match OFP to the sector with the same Flight Number
+    let matchedSectorNote = '';
+    if (dutyDay && ext.flightNumber) {
+      const day = dutyDay.days[dutyDay.activeDayIndex];
+      if (day && Array.isArray(day.sectors)) {
+        const targetFlt = ext.flightNumber.replace(/\s+/g, '').toUpperCase();
+        const matchIdx = day.sectors.findIndex(
+          (s) => String(s.flightNumber || '').replace(/\s+/g, '').toUpperCase() === targetFlt
+        );
+        if (matchIdx >= 0 && matchIdx !== dutyDay.activeSectorIndex) {
+          if (!day.sectors[matchIdx].isClosed) {
+            switchDutySector(matchIdx, { silent: true });
+            state.ofpRawText = raw;
+            matchedSectorNote = `Matched to Sector ${matchIdx + 1} (${targetFlt})`;
+          }
+        } else if (matchIdx === dutyDay.activeSectorIndex) {
+          matchedSectorNote = `Matched to Sector ${matchIdx + 1} (${targetFlt})`;
+        }
+      }
+    }
 
     const newSources = {};
     const applyField = (stateKey, val) => {
@@ -2660,6 +2788,28 @@
       state.fuelUnit = ext.fuelUnit;
     }
 
+    if (result.autoFilledFields.length > 0) {
+      state.ofpAttached = true;
+    }
+
+    // 3. Auto-derive exact Dep/Arr Local Time offsets from Crew Report (LT) vs OFP (UTC)
+    let tzNote = '';
+    if (window.CrewReportParser) {
+      if (state.stdLocal && state.std) {
+        const depOff = window.CrewReportParser.deriveOffsetMinutes(state.stdLocal, state.std);
+        if (depOff !== null) state.depTzOffsetMins = depOff;
+      }
+      if (state.staLocal && state.sta) {
+        const arrOff = window.CrewReportParser.deriveOffsetMinutes(state.staLocal, state.sta);
+        if (arrOff !== null) state.arrTzOffsetMins = arrOff;
+      }
+      if (state.depTzOffsetMins !== null || state.arrTzOffsetMins !== null) {
+        const depTag = state.depTzOffsetMins !== null ? `${state.depIata || state.depIcao || 'DEP'} ${window.CrewReportParser.formatOffsetLabel(state.depTzOffsetMins)}` : '';
+        const arrTag = state.arrTzOffsetMins !== null ? `${state.arrIata || state.arrIcao || 'ARR'} ${window.CrewReportParser.formatOffsetLabel(state.arrTzOffsetMins)}` : '';
+        tzNote = [depTag, arrTag].filter(Boolean).join(' / ');
+      }
+    }
+
     state.fieldSources = newSources;
     clearValidationHighlights();
     syncInputsFromState();
@@ -2681,6 +2831,10 @@
       dom.ofpFeedback.innerHTML = `No standard OFP patterns matched. Please enter Flight Identification fields manually in Section 2 below.`;
     }
 
+    if (matchedSectorNote || tzNote) {
+      const parts = [matchedSectorNote, tzNote ? `Local Time synced (${tzNote})` : ''].filter(Boolean);
+      dom.ofpFeedback.innerHTML += `<br><strong>Duty Day:</strong> ${escapeHtml(parts.join(' \u2022 '))}.`;
+    }
     if (picChanged) {
       dom.ofpFeedback.innerHTML += `<br><strong>PIC name changed to the OFP's (${escapeHtml(ext.picName)})</strong> \u2014 check PIC S/N and licence on the Flight tab.`;
     }
@@ -2692,12 +2846,12 @@
     if (filledNames.length > 0) {
       const identPanel = document.getElementById('panel-ident');
       if (identPanel) identPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      showToast(`OFP parsed: ${filledNames.length}/${filledNames.length + missingNames.length} fields auto-filled below`);
+      showToast(matchedSectorNote ? `${matchedSectorNote} \u2014 OFP parsed` : `OFP parsed: ${filledNames.length}/${filledNames.length + missingNames.length} fields auto-filled below`);
     }
   }
 
   async function handleOFPFileUpload(file) {
-    if (!file || state.isClosed) return;
+    if (!file) return;
     const lowerName = (file.name || '').toLowerCase();
     const isPdf = file.type === 'application/pdf' || lowerName.endsWith('.pdf');
     const isImage =
@@ -2707,7 +2861,7 @@
     if (isImage) {
       dom.uploadOfpImgLabel.textContent = 'Scanning screenshot...';
     } else {
-      dom.uploadOfpLabel.textContent = 'Reading OFP...';
+      dom.uploadOfpLabel.textContent = 'Reading PDF...';
     }
     dom.btnUploadOfp.disabled = true;
     dom.btnUploadOfpImg.disabled = true;
@@ -2719,7 +2873,7 @@
       } else if (isImage) {
         extractedText = await window.OFPParser.extractTextFromImage(file, (pct, status) => {
           if (status && status.includes('recognizing')) {
-            dom.uploadOfpImgLabel.textContent = `Scanning OFP (${pct}%)...`;
+            dom.uploadOfpImgLabel.textContent = `Scanning (${pct}%)...`;
           } else {
             dom.uploadOfpImgLabel.textContent = `Loading OCR (${pct}%)...`;
           }
@@ -2729,14 +2883,13 @@
       }
 
       dom.ofpRawText.value = extractedText;
-      state.ofpRawText = extractedText;
       runOFPParse();
     } catch (err) {
       dom.ofpFeedback.hidden = false;
       dom.ofpFeedback.className = 'ofp-parse-feedback is-partial';
-      dom.ofpFeedback.textContent = err.message || 'Unable to read uploaded OFP file.';
+      dom.ofpFeedback.textContent = err.message || 'Unable to read uploaded file.';
     } finally {
-      dom.uploadOfpLabel.textContent = 'Select OFP PDF / TXT';
+      dom.uploadOfpLabel.textContent = 'Select OFP / Crew Report PDF';
       dom.uploadOfpImgLabel.textContent = 'Select Image / Screenshot';
       dom.btnUploadOfp.disabled = state.isClosed;
       dom.btnUploadOfpImg.disabled = state.isClosed;
@@ -3277,6 +3430,926 @@
   }
 
   /* ========================================================================
+     Duty Day Multi-Sector Manager, B737 Cabin Crew Positions & ICC Day Report
+     ======================================================================== */
+  function buildFlightStateFromCrewSector(sec) {
+    const base = createBlankFlightState();
+    base.date = sec.date || getTodayUTC();
+    base.flightNumber = sec.flightNumber || '';
+    base.registration = sec.registration || '';
+    base.depIata = sec.depIata || '';
+    base.arrIata = sec.arrIata || '';
+    base.depIcao = sec.depIcao || '';
+    base.arrIcao = sec.arrIcao || '';
+    base.stdLocal = sec.stdLocal || '';
+    base.staLocal = sec.staLocal || '';
+    base.picName = sec.picName || '';
+    base.picStaffNo = sec.picStaffNo || '';
+    base.foName = sec.foName || '';
+    base.foStaffNo = sec.foStaffNo || '';
+    base.iccName = sec.iccName || '';
+    base.crewCount = sec.crewCount || '';
+    base.cabinCrew = Array.isArray(sec.cabinCrew) ? sec.cabinCrew.map((c) => Object.assign({}, c)) : [];
+    base.cabinPositions = Object.assign(
+      { P1: '', P2: '', P3: '', P4: '', A1: '', A2: '' },
+      sec.cabinPositions || {}
+    );
+    base.cabinPositionsReassign = [];
+    base.ofpAttached = false;
+    return base;
+  }
+
+  function handleCrewTripReportParsed(rawText) {
+    if (!window.CrewReportParser) return;
+    const parsed = window.CrewReportParser.parseCrewTripReport(rawText);
+    if (!parsed || !parsed.days || parsed.days.length === 0) {
+      dom.ofpFeedback.hidden = false;
+      dom.ofpFeedback.className = 'ofp-parse-feedback is-partial';
+      dom.ofpFeedback.textContent = 'Detected a Crew Trip Report, but no flight sectors could be parsed. Check the text format.';
+      return;
+    }
+
+    if (parsed.days.length > 1) {
+      pendingCrewReport = parsed;
+      openCrewDayPicker(parsed);
+    } else {
+      applyCrewReportToDutyDay(parsed, 0);
+    }
+  }
+
+  function openCrewDayPicker(parsed) {
+    if (!dom.crewDayModal || !dom.crewDayOptions) {
+      applyCrewReportToDutyDay(parsed, 0);
+      return;
+    }
+    const pilotStr = parsed.pilotName ? `${parsed.pilotName}` : 'Crew Trip Report';
+    const pairingStr = parsed.pairing ? ` (${parsed.pairing})` : '';
+    dom.crewDayMsg.textContent = `${pilotStr}${pairingStr} — ${parsed.days.length} duty days found. Choose which duty day to start with (you can switch days anytime from the top strip):`;
+
+    dom.crewDayOptions.innerHTML = '';
+    parsed.days.forEach((d, idx) => {
+      const flts = d.sectors.map((s) => `${s.flightNumber} ${s.depIata}\u2192${s.arrIata}`).join(' \u2022 ');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `btn btn-lg ${idx === 0 ? 'btn-primary' : ''}`;
+      btn.style.textAlign = 'left';
+      btn.innerHTML = `<strong>Day ${idx + 1}: ${escapeHtml(d.date || 'Duty Day')} (${d.sectors.length} sectors)</strong><br><small style="opacity:0.85;">${escapeHtml(flts)}</small>`;
+      btn.addEventListener('click', () => {
+        closeCrewDayPicker();
+        applyCrewReportToDutyDay(parsed, idx);
+      });
+      dom.crewDayOptions.appendChild(btn);
+    });
+
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'btn btn-lg';
+    cancelBtn.textContent = 'Cancel';
+    cancelBtn.addEventListener('click', closeCrewDayPicker);
+    dom.crewDayOptions.appendChild(cancelBtn);
+
+    dom.crewDayModal.hidden = false;
+  }
+
+  function closeCrewDayPicker() {
+    if (dom.crewDayModal) dom.crewDayModal.hidden = true;
+    pendingCrewReport = null;
+  }
+
+  function applyCrewReportToDutyDay(parsed, dayIndex) {
+    const safeDayIdx = Math.max(0, Math.min(dayIndex || 0, parsed.days.length - 1));
+    dutyDay = {
+      pairing: parsed.pairing || '',
+      pilotName: parsed.pilotName || '',
+      pilotStaffNo: parsed.pilotStaffNo || '',
+      fleet: parsed.fleet || '',
+      base: parsed.base || '',
+      activeDayIndex: safeDayIdx,
+      activeSectorIndex: 0,
+      days: parsed.days.map((d) => ({
+        date: d.date || '',
+        reportLocal: d.reportLocal || '',
+        debriefLocal: d.debriefLocal || '',
+        dutyHours: d.dutyHours || '',
+        hotel: d.hotel || '',
+        sectors: d.sectors.map((s) => buildFlightStateFromCrewSector(s))
+      }))
+    };
+
+    const activeDay = dutyDay.days[dutyDay.activeDayIndex];
+    if (activeDay && activeDay.sectors.length > 0) {
+      state = Object.assign(createBlankFlightState(), activeDay.sectors[0]);
+    }
+
+    summaryMode = 'sector';
+    clearValidationHighlights();
+    syncInputsFromState();
+    saveActiveFlight();
+
+    const fltList = activeDay.sectors.map((s) => `${s.flightNumber} (${s.depIata}\u2192${s.arrIata})`).join(', ');
+    const cabinMax = activeDay.sectors.reduce((mx, s) => Math.max(mx, (s.cabinCrew || []).length), 0);
+    const cabinMin = activeDay.sectors.reduce((mn, s) => Math.min(mn, (s.cabinCrew || []).length), cabinMax);
+    const stepDownNote =
+      cabinMax > cabinMin ? ` \u2022 Cabin crew steps down ${cabinMax} \u2192 ${cabinMin} mid-day` : '';
+
+    dom.ofpFeedback.hidden = false;
+    dom.ofpFeedback.className = 'ofp-parse-feedback is-ok';
+    dom.ofpFeedback.innerHTML =
+      `<strong>Crew Trip Report Loaded — Day ${safeDayIdx + 1} (${activeDay.sectors.length} sectors):</strong> ${escapeHtml(fltList)}.` +
+      `<br>PIC, FO, ICC &amp; B737 cabin roster auto-filled${escapeHtml(stepDownNote)}. Upload each sector's OFP PDF as fuel is finalized to sync UTC &amp; Local Time.`;
+    showToast(`Duty Day loaded: ${activeDay.sectors.length} sectors ready`);
+  }
+
+  function switchDutyDay(dayIndex) {
+    if (!dutyDay || !dutyDay.days[dayIndex]) return;
+    syncStateIntoDutyDay();
+    dutyDay.activeDayIndex = dayIndex;
+    dutyDay.activeSectorIndex = 0;
+    const targetDay = dutyDay.days[dayIndex];
+    if (targetDay.sectors.length > 0) {
+      state = Object.assign(createBlankFlightState(), targetDay.sectors[0]);
+    }
+    clearValidationHighlights();
+    syncInputsFromState();
+    saveActiveFlight();
+    showToast(`Switched to Day ${dayIndex + 1} (${targetDay.date || `${targetDay.sectors.length} sectors`})`);
+  }
+
+  function switchDutySector(sectorIndex, opts) {
+    if (!dutyDay) return;
+    const day = dutyDay.days[dutyDay.activeDayIndex];
+    if (!day || !day.sectors[sectorIndex]) return;
+    syncStateIntoDutyDay();
+    dutyDay.activeSectorIndex = sectorIndex;
+    state = Object.assign(createBlankFlightState(), day.sectors[sectorIndex]);
+    clearValidationHighlights();
+    syncInputsFromState();
+    saveActiveFlight();
+    if (!opts || !opts.silent) {
+      showToast(`Sector ${sectorIndex + 1}: ${state.flightNumber || 'New Sector'}`);
+    }
+  }
+
+  function addSectorToDutyDay() {
+    if (!dutyDay) return;
+    syncStateIntoDutyDay();
+    const day = dutyDay.days[dutyDay.activeDayIndex];
+    if (!day) return;
+    const prev = day.sectors[day.sectors.length - 1] || state;
+    const next = createBlankFlightState();
+    next.date = day.date || prev.date || getTodayUTC();
+    next.depIcao = prev.arrIcao || '';
+    next.depIata = prev.arrIata || '';
+    next.registration = prev.registration || '';
+    CREW_KEEP_KEYS.forEach((k) => {
+      next[k] = prev[k] || '';
+    });
+    next.crewCount = prev.crewCount || '';
+    next.cabinCrew = Array.isArray(prev.cabinCrew) ? prev.cabinCrew.map((c) => Object.assign({}, c, { stepsDownAfter: '' })) : [];
+    next.cabinPositions = Object.assign({ P1: '', P2: '', P3: '', P4: '', A1: '', A2: '' }, prev.cabinPositions || {});
+    day.sectors.push(next);
+    switchDutySector(day.sectors.length - 1);
+  }
+
+  function clearDutyDay() {
+    if (!dutyDay) return;
+    if (!window.confirm('Exit Duty Day mode? Your current active sector stays open, and closed flights remain in History.')) {
+      return;
+    }
+    dutyDay = null;
+    summaryMode = 'sector';
+    saveDutyDay();
+    renderDutyDayStrip();
+    renderCabinPositions();
+    updateSummaryModeUI();
+    showToast('Exited Duty Day mode.');
+  }
+
+  function renderDutyDayStrip() {
+    if (!dom.dutyDayStrip) return;
+    if (!dutyDay || !Array.isArray(dutyDay.days) || !dutyDay.days[dutyDay.activeDayIndex]) {
+      dom.dutyDayStrip.hidden = true;
+      return;
+    }
+
+    const day = dutyDay.days[dutyDay.activeDayIndex];
+    dom.dutyDayStrip.hidden = false;
+    dom.dutyStripPairing.textContent = dutyDay.pairing || 'DUTY DAY';
+    dom.dutyStripTitle.textContent = `Day ${dutyDay.activeDayIndex + 1} \u2022 ${day.date || 'Active Duty'}`;
+
+    const metaParts = [];
+    if (day.reportLocal) metaParts.push(`Rep ${day.reportLocal} LT`);
+    if (day.debriefLocal) metaParts.push(`Deb ${day.debriefLocal} LT`);
+    if (day.dutyHours) metaParts.push(`DH ${day.dutyHours}`);
+    if (day.hotel) metaParts.push(day.hotel);
+    dom.dutyStripSub.textContent = metaParts.join(' \u2022 ');
+
+    // Multi-day switcher (e.g. Day 1 | Day 2)
+    if (dutyDay.days.length > 1) {
+      dom.dutyDaySwitcher.hidden = false;
+      dom.dutyDaySwitcher.innerHTML = dutyDay.days
+        .map(
+          (d, idx) =>
+            `<button type="button" class="btn btn-sm ${idx === dutyDay.activeDayIndex ? 'btn-primary' : ''}" data-duty-day-idx="${idx}">Day ${idx + 1}</button>`
+        )
+        .join('');
+    } else {
+      dom.dutyDaySwitcher.hidden = true;
+      dom.dutyDaySwitcher.innerHTML = '';
+    }
+
+    // Sector pills
+    const pillsHtml = day.sectors
+      .map((sec, idx) => {
+        const isActive = idx === dutyDay.activeSectorIndex;
+        const m = computeDerivedMetrics(sec);
+        const isDelayed = m.isDepDelayed || m.isArrDelayed;
+        const needsReassign = Array.isArray(sec.cabinPositionsReassign) && sec.cabinPositionsReassign.length > 0;
+        const routeLbl = `${sec.depIata || sec.depIcao || '---'}\u2192${sec.arrIata || sec.arrIcao || '---'}`;
+        const statusIcon = sec.isClosed ? '\u2713' : isActive ? '\u25CF' : '\u25CB';
+        const badges = [];
+        if (sec.ofpAttached) badges.push('<span class="sector-pill-badge is-ofp">OFP</span>');
+        if (isDelayed) badges.push('<span class="sector-pill-badge is-delay">DLY</span>');
+        if (needsReassign) badges.push('<span class="sector-pill-badge is-warn">CREW</span>');
+        return `<button type="button" role="tab" aria-selected="${isActive}" class="sector-pill${isActive ? ' is-active' : ''}${sec.isClosed ? ' is-closed' : ''}" data-sector-idx="${idx}">
+          <span class="sector-pill-status mono">${statusIcon}</span>
+          <span class="sector-pill-flt mono">${idx + 1}. ${escapeHtml(sec.flightNumber || 'SECTOR')}</span>
+          <span class="sector-pill-route mono">${escapeHtml(routeLbl)}</span>
+          ${badges.join('')}
+        </button>`;
+      })
+      .join('');
+
+    dom.dutySectorTabs.innerHTML =
+      pillsHtml +
+      `<button type="button" class="sector-pill sector-pill-add" id="btn-duty-add-sector" title="Add extra sector / diversion">+ Sector</button>`;
+  }
+
+  /* ------------------------------------------------------------------------
+     B737 Cabin Crew Working Positions (P1-P4, A1-A2) + 6->4 Step-Down Logic
+     ------------------------------------------------------------------------ */
+  function findCabinMemberById(cabinList, idOrName) {
+    if (!idOrName) return null;
+    const list = Array.isArray(cabinList) ? cabinList : [];
+    return list.find((c) => c.id === idOrName || c.name === idOrName) || null;
+  }
+
+  function propagateCabinPositionsForward(fromSectorIndex) {
+    if (!dutyDay) return;
+    const day = dutyDay.days[dutyDay.activeDayIndex];
+    if (!day || !Array.isArray(day.sectors)) return;
+    const srcSec = day.sectors[fromSectorIndex];
+    if (!srcSec || !srcSec.cabinPositions) return;
+
+    for (let i = fromSectorIndex + 1; i < day.sectors.length; i++) {
+      const dst = day.sectors[i];
+      if (dst.isClosed) continue;
+      const dstRoster = Array.isArray(dst.cabinCrew) ? dst.cabinCrew : [];
+      const activeIds = new Set(dstRoster.map((c) => c.id));
+      const newPos = { P1: '', P2: '', P3: '', P4: '', A1: '', A2: '' };
+      const reassignSlots = [];
+
+      for (const slot of ['P1', 'P2', 'P3', 'P4', 'A1', 'A2']) {
+        const assignedId = srcSec.cabinPositions[slot] || '';
+        if (!assignedId) continue;
+
+        if (activeIds.has(assignedId)) {
+          newPos[slot] = assignedId;
+        } else {
+          // Crew member stepped down before this sector!
+          // If they were A1/A2 -> cleanly omitted on 4-crew sector.
+          // If they were P1-P4 -> clear slot and flag for 1-tap re-assignment!
+          if (slot === 'P1' || slot === 'P2' || slot === 'P3' || slot === 'P4') {
+            newPos[slot] = '';
+            reassignSlots.push(slot);
+          }
+        }
+      }
+
+      // Ensure P1 defaults to ICC if vacated and ICC is present
+      if (!newPos.P1) {
+        const icc = dstRoster.find((c) => c.isIcc);
+        if (icc) {
+          newPos.P1 = icc.id;
+          const idx = reassignSlots.indexOf('P1');
+          if (idx >= 0) reassignSlots.splice(idx, 1);
+        }
+      }
+
+      dst.cabinPositions = newPos;
+      dst.cabinPositionsReassign = reassignSlots;
+      const p1Member = findCabinMemberById(dstRoster, newPos.P1);
+      if (p1Member) dst.iccName = p1Member.name;
+    }
+  }
+
+  function handleCabinPositionChange(slotKey, selectedId) {
+    if (state.isClosed) return;
+    if (!state.cabinPositions) {
+      state.cabinPositions = { P1: '', P2: '', P3: '', P4: '', A1: '', A2: '' };
+    }
+
+    // Prevent the same crew member from being assigned to two doors at once
+    if (selectedId) {
+      for (const k of Object.keys(state.cabinPositions)) {
+        if (k !== slotKey && state.cabinPositions[k] === selectedId) {
+          state.cabinPositions[k] = '';
+        }
+      }
+    }
+
+    state.cabinPositions[slotKey] = selectedId;
+    if (Array.isArray(state.cabinPositionsReassign)) {
+      state.cabinPositionsReassign = state.cabinPositionsReassign.filter((k) => k !== slotKey);
+    }
+
+    // Keep ICC name field synced with P1 (ICC / D1L)
+    if (slotKey === 'P1') {
+      const m = findCabinMemberById(state.cabinCrew, selectedId);
+      if (m) {
+        state.iccName = m.name;
+        if (dom.crewInputs.iccName) dom.crewInputs.iccName.value = m.name;
+      }
+    }
+
+    syncStateIntoDutyDay();
+    if (dutyDay) {
+      propagateCabinPositionsForward(dutyDay.activeSectorIndex);
+    }
+    saveActiveFlight();
+    renderCabinPositions();
+  }
+
+  function renderCabinPositions() {
+    if (!dom.cabinPosSection || !dom.cabinPosGrid) return;
+    const roster = Array.isArray(state.cabinCrew) ? state.cabinCrew : [];
+    if (roster.length === 0) {
+      dom.cabinPosSection.hidden = true;
+      return;
+    }
+
+    dom.cabinPosSection.hidden = false;
+    dom.cabinPosCount.textContent = `${roster.length} Cabin Crew`;
+
+    const positions = state.cabinPositions || { P1: '', P2: '', P3: '', P4: '', A1: '', A2: '' };
+    const reassignList = Array.isArray(state.cabinPositionsReassign) ? state.cabinPositionsReassign : [];
+    const showA1 = roster.length >= 5 || Boolean(positions.A1);
+    const showA2 = roster.length >= 6 || Boolean(positions.A2);
+
+    const steppingDown = roster.filter((c) => c.stepsDownAfter);
+    if (reassignList.length > 0) {
+      dom.cabinPosAlert.hidden = false;
+      dom.cabinPosAlert.className = 'cabin-pos-alert is-warn';
+      dom.cabinPosAlert.textContent = `Crew step-down detected — please re-assign: ${reassignList.join(', ')}.`;
+    } else if (steppingDown.length > 0) {
+      dom.cabinPosAlert.hidden = false;
+      dom.cabinPosAlert.className = 'cabin-pos-alert is-info';
+      const names = steppingDown.map((c) => `${c.name} (off after ${c.stepsDownAfter})`).join(', ');
+      dom.cabinPosAlert.textContent = `Mid-day step-down: ${names}.`;
+    } else {
+      dom.cabinPosAlert.hidden = true;
+    }
+
+    const slotDefs = (window.CrewReportParser && window.CrewReportParser.B737_CABIN_POSITIONS) || [
+      { key: 'P1', label: 'P1 (ICC)', door: 'D1L' },
+      { key: 'P2', label: 'P2', door: 'D2L' },
+      { key: 'P3', label: 'P3', door: 'D2R' },
+      { key: 'P4', label: 'P4', door: 'D1R' },
+      { key: 'A1', label: 'A1', door: 'Addl 1' },
+      { key: 'A2', label: 'A2', door: 'Addl 2' }
+    ];
+
+    const visibleSlots = slotDefs.filter((s) => {
+      if (s.key === 'A1') return showA1;
+      if (s.key === 'A2') return showA2;
+      return true;
+    });
+
+    const assignedSet = new Set(Object.values(positions).filter(Boolean));
+
+    dom.cabinPosGrid.innerHTML = visibleSlots
+      .map((slot) => {
+        const curVal = positions[slot.key] || '';
+        const needsReassign = reassignList.includes(slot.key);
+        const curMember = findCabinMemberById(roster, curVal);
+        const stepBadge =
+          curMember && curMember.stepsDownAfter
+            ? `<span class="cabin-step-badge mono">Off after ${escapeHtml(curMember.stepsDownAfter)}</span>`
+            : '';
+
+        const optionsHtml =
+          `<option value="">— Select crew —</option>` +
+          roster
+            .map((c) => {
+              const isSelected = c.id === curVal;
+              const usedElsewhere = !isSelected && assignedSet.has(c.id);
+              const suffix = c.stepsDownAfter ? ` [Off after ${c.stepsDownAfter}]` : '';
+              const rankTag = c.rank ? ` (${c.rank})` : '';
+              const takenTag = usedElsewhere ? ' • assigned' : '';
+              return `<option value="${escapeHtml(c.id)}"${isSelected ? ' selected' : ''}>${escapeHtml(c.name)}${escapeHtml(rankTag)}${escapeHtml(suffix)}${escapeHtml(takenTag)}</option>`;
+            })
+            .join('');
+
+        return `<div class="cabin-pos-card${needsReassign ? ' is-reassign' : ''}">
+          <div class="cabin-pos-card-top">
+            <label class="cabin-pos-label" for="cabin-pos-${slot.key}">
+              <span class="cabin-pos-code mono">${escapeHtml(slot.label)}</span>
+              <span class="cabin-pos-door mono">${escapeHtml(slot.door)}</span>
+            </label>
+            ${needsReassign ? '<span class="cabin-reassign-pill mono">Re-assign</span>' : stepBadge}
+          </div>
+          <select id="cabin-pos-${slot.key}" class="input-control cabin-pos-select" data-cabin-slot="${slot.key}"${state.isClosed ? ' disabled' : ''}>
+            ${optionsHtml}
+          </select>
+        </div>`;
+      })
+      .join('');
+  }
+
+  /* ------------------------------------------------------------------------
+     End-of-Day ICC Delay Report (Local Time, Exact Columns, Show/Copy/PDF)
+     ------------------------------------------------------------------------ */
+  function updateSummaryModeUI() {
+    if (!dom.summaryModeBar || !dom.daySummaryView || !dom.sectorSummaryWrap) return;
+    const hasDuty = Boolean(dutyDay && dutyDay.days && dutyDay.days[dutyDay.activeDayIndex]);
+    dom.summaryModeBar.hidden = !hasDuty;
+    if (!hasDuty) {
+      summaryMode = 'sector';
+    }
+    const isDay = hasDuty && summaryMode === 'day';
+    dom.btnSummaryModeSector.setAttribute('aria-pressed', String(!isDay));
+    dom.btnSummaryModeDay.setAttribute('aria-pressed', String(isDay));
+    dom.daySummaryView.hidden = !isDay;
+    dom.sectorSummaryWrap.hidden = isDay;
+    if (isDay) {
+      renderDaySummary();
+    }
+  }
+
+  function setSummaryMode(mode) {
+    summaryMode = mode === 'day' && dutyDay ? 'day' : 'sector';
+    updateSummaryModeUI();
+  }
+
+  function formatDelayCell(variance, isDelayed, code, remarks) {
+    if (variance === null || variance === undefined) return { short: '--', isDelayed: false };
+    if (!isDelayed) {
+      return {
+        short: variance === 0 ? 'On Time' : `${variance}m early`,
+        isDelayed: false
+      };
+    }
+    const codePart = code ? `Code ${code}` : 'No code';
+    const remPart = remarks ? ` — ${remarks}` : '';
+    return {
+      short: `+${variance}m (${codePart}${remPart})`,
+      isDelayed: true
+    };
+  }
+
+  function buildIccDayReportData() {
+    if (!dutyDay || !dutyDay.days[dutyDay.activeDayIndex]) return null;
+    syncStateIntoDutyDay();
+    const day = dutyDay.days[dutyDay.activeDayIndex];
+    const CR = window.CrewReportParser;
+
+    let totalBlockMins = 0;
+    let totalFlightMins = 0;
+    let delayedCount = 0;
+
+    const rows = day.sectors.map((sec, idx) => {
+      const m = computeDerivedMetrics(sec);
+      if (m.blockMins !== null) totalBlockMins += m.blockMins;
+      if (m.flightMins !== null) totalFlightMins += m.flightMins;
+      if (m.isDepDelayed || m.isArrDelayed) delayedCount++;
+
+      // Resolve Dep/Arr Local Time offsets (re-derive if std/sta entered manually)
+      let depOff = sec.depTzOffsetMins;
+      let arrOff = sec.arrTzOffsetMins;
+      if (CR) {
+        if (depOff === null && sec.stdLocal && sec.std) {
+          depOff = CR.deriveOffsetMinutes(sec.stdLocal, sec.std);
+        }
+        if (arrOff === null && sec.staLocal && sec.sta) {
+          arrOff = CR.deriveOffsetMinutes(sec.staLocal, sec.sta);
+        }
+      }
+
+      const stdLt = sec.stdLocal || (depOff !== null && sec.std ? CR.utcToLocalHHMM(sec.std, depOff) : sec.std ? `${sec.std}Z` : '--:--');
+      const staLt = sec.staLocal || (arrOff !== null && sec.sta ? CR.utcToLocalHHMM(sec.sta, arrOff) : sec.sta ? `${sec.sta}Z` : '--:--');
+
+      const atdLt = sec.out
+        ? depOff !== null && CR
+          ? CR.utcToLocalHHMM(sec.out, depOff)
+          : `${sec.out}Z`
+        : '--:--';
+      const ataLt = sec.in
+        ? arrOff !== null && CR
+          ? CR.utcToLocalHHMM(sec.in, arrOff)
+          : `${sec.in}Z`
+        : '--:--';
+
+      const depIata = sec.depIata || (CR ? CR.resolveIataFromIcao(sec.depIcao) : '') || sec.depIcao || '---';
+      const arrIata = sec.arrIata || (CR ? CR.resolveIataFromIcao(sec.arrIcao) : '') || sec.arrIcao || '---';
+
+      const depDly = formatDelayCell(m.depVariance, m.isDepDelayed, sec.depDelayCode, sec.depDelayRemarks);
+      const arrDly = formatDelayCell(m.arrVariance, m.isArrDelayed, sec.arrDelayCode, sec.arrDelayRemarks);
+
+      return {
+        index: idx + 1,
+        flightNumber: sec.flightNumber || `SEC ${idx + 1}`,
+        sector: `${depIata}-${arrIata}`,
+        registration: sec.registration || '--',
+        stdLt,
+        atdLt,
+        stdAtd: `${stdLt} / ${atdLt}`,
+        depDelayText: depDly.short,
+        isDepDelayed: depDly.isDelayed,
+        staLt,
+        ataLt,
+        staAta: `${staLt} / ${ataLt}`,
+        arrDelayText: arrDly.short,
+        isArrDelayed: arrDly.isDelayed,
+        pax: sec.paxCount !== '' && sec.paxCount !== null && sec.paxCount !== undefined ? String(sec.paxCount) : '--',
+        isClosed: Boolean(sec.isClosed)
+      };
+    });
+
+    // Compile B737 Cabin Crew & Door Positions across the day (with step-down tags & mid-day changes)
+    const firstSec = day.sectors[0] || {};
+    const firstRoster = Array.isArray(firstSec.cabinCrew) ? firstSec.cabinCrew : [];
+    const firstPos = firstSec.cabinPositions || {};
+    const slotDefs = (CR && CR.B737_CABIN_POSITIONS) || [];
+
+    const cabinPositionsSummary = slotDefs
+      .map((slot) => {
+        const id = firstPos[slot.key] || '';
+        const member = findCabinMemberById(firstRoster, id);
+        if (!member && (slot.key === 'A1' || slot.key === 'A2')) return null;
+        return {
+          key: slot.key,
+          label: slot.label,
+          door: slot.door,
+          name: member ? member.name : 'Unassigned',
+          id: member ? member.id : '',
+          stepsDownAfter: member ? member.stepsDownAfter : ''
+        };
+      })
+      .filter(Boolean);
+
+    // Detect any P1-P4 door reassignments on later sectors
+    const doorChanges = [];
+    for (let i = 1; i < day.sectors.length; i++) {
+      const sec = day.sectors[i];
+      const prev = day.sectors[i - 1];
+      const changes = [];
+      for (const slot of ['P1', 'P2', 'P3', 'P4']) {
+        const curId = (sec.cabinPositions && sec.cabinPositions[slot]) || '';
+        const prevId = (prev.cabinPositions && prev.cabinPositions[slot]) || '';
+        if (curId && curId !== prevId) {
+          const m = findCabinMemberById(sec.cabinCrew, curId);
+          changes.push(`${slot} \u2192 ${m ? m.name : curId}`);
+        }
+      }
+      if (changes.length > 0) {
+        doorChanges.push(`${sec.flightNumber || `Sector ${i + 1}`}: ${changes.join(', ')}`);
+      }
+    }
+
+    return {
+      date: day.date || firstSec.date || getTodayUTC(),
+      pairing: dutyDay.pairing || '',
+      reportLocal: day.reportLocal || '',
+      debriefLocal: day.debriefLocal || '',
+      dutyHours: day.dutyHours || '',
+      hotel: day.hotel || '',
+      picName: firstSec.picName || dutyDay.pilotName || '',
+      picStaffNo: firstSec.picStaffNo || dutyDay.pilotStaffNo || '',
+      foName: firstSec.foName || '',
+      foStaffNo: firstSec.foStaffNo || '',
+      iccName: firstSec.iccName || '',
+      totalBlock: totalBlockMins > 0 ? formatMinutesHHMM(totalBlockMins) : '--:--',
+      totalFlight: totalFlightMins > 0 ? formatMinutesHHMM(totalFlightMins) : '--:--',
+      delayedCount,
+      rows,
+      cabinPositionsSummary,
+      doorChanges
+    };
+  }
+
+  function buildIccDayReportHtml(data) {
+    if (!data) {
+      return '<p class="field-hint">Upload an iFlightNEO Crew Trip Report PDF on Tab 1 to generate the End-of-Day ICC Delay Report.</p>';
+    }
+
+    const metaItems = [
+      `<div><span class="icc-meta-label">Date</span><strong class="mono">${escapeHtml(data.date)}</strong></div>`,
+      data.pairing ? `<div><span class="icc-meta-label">Pairing</span><strong class="mono">${escapeHtml(data.pairing)}</strong></div>` : '',
+      data.reportLocal ? `<div><span class="icc-meta-label">Report / Debrief</span><strong class="mono">${escapeHtml(data.reportLocal)} / ${escapeHtml(data.debriefLocal || '--:--')} LT</strong></div>` : '',
+      `<div><span class="icc-meta-label">PIC</span><strong>${escapeHtml(data.picName || '--')}${data.picStaffNo ? ` (${escapeHtml(data.picStaffNo)})` : ''}</strong></div>`,
+      `<div><span class="icc-meta-label">FO</span><strong>${escapeHtml(data.foName || '--')}${data.foStaffNo ? ` (${escapeHtml(data.foStaffNo)})` : ''}</strong></div>`,
+      `<div><span class="icc-meta-label">Total Block / Flt</span><strong class="mono">${escapeHtml(data.totalBlock)} / ${escapeHtml(data.totalFlight)}</strong></div>`
+    ].filter(Boolean);
+
+    const cabinHtml = data.cabinPositionsSummary.length
+      ? `<div class="icc-cabin-block">
+          <div class="icc-sub-title">B737 Cabin Crew Working Positions</div>
+          <div class="icc-cabin-chips">
+            ${data.cabinPositionsSummary
+              .map(
+                (p) => `<div class="icc-cabin-chip">
+                  <span class="icc-cabin-pos mono">${escapeHtml(p.label)} &bull; ${escapeHtml(p.door)}</span>
+                  <span class="icc-cabin-name">${escapeHtml(p.name)}</span>
+                  ${p.stepsDownAfter ? `<span class="cabin-step-badge mono">Off after ${escapeHtml(p.stepsDownAfter)}</span>` : ''}
+                </div>`
+              )
+              .join('')}
+          </div>
+          ${data.doorChanges.length ? `<div class="icc-door-changes"><strong>Mid-day door updates:</strong> ${escapeHtml(data.doorChanges.join(' | '))}</div>` : ''}
+        </div>`
+      : '';
+
+    const tableRowsHtml = data.rows
+      .map(
+        (r) => `<tr>
+          <td class="mono"><strong>${escapeHtml(r.flightNumber)}</strong></td>
+          <td class="mono">${escapeHtml(r.sector)}</td>
+          <td class="mono">${escapeHtml(r.stdAtd)}</td>
+          <td class="${r.isDepDelayed ? 'is-delay-cell' : 'is-ontime-cell'}">${escapeHtml(r.depDelayText)}</td>
+          <td class="mono">${escapeHtml(r.staAta)}</td>
+          <td class="${r.isArrDelayed ? 'is-delay-cell' : 'is-ontime-cell'}">${escapeHtml(r.arrDelayText)}</td>
+          <td class="mono" style="text-align:right;">${escapeHtml(r.pax)}</td>
+        </tr>`
+      )
+      .join('');
+
+    return `
+      <div class="icc-meta-grid">${metaItems.join('')}</div>
+      ${cabinHtml}
+      <div class="icc-table-wrap">
+        <table class="icc-table">
+          <thead>
+            <tr>
+              <th>Flight</th>
+              <th>Sector</th>
+              <th>STD / ATD (LT)</th>
+              <th>Dep Delay &amp; Reason</th>
+              <th>STA / ATA (LT)</th>
+              <th>Arr Delay &amp; Reason</th>
+              <th style="text-align:right;">PAX</th>
+            </tr>
+          </thead>
+          <tbody>${tableRowsHtml}</tbody>
+        </table>
+      </div>
+      <div class="icc-footnote">All times shown in Local Time (LT) derived from Crew Report &amp; OFP. Values marked with <code>Z</code> are awaiting OFP UTC offset.</div>
+    `;
+  }
+
+  function renderDaySummary() {
+    if (!dom.iccDayBody) return;
+    const data = buildIccDayReportData();
+    const html = buildIccDayReportHtml(data);
+    dom.iccDayBody.innerHTML = html;
+    if (dom.iccShowModal && !dom.iccShowModal.hidden && dom.iccShowBody) {
+      dom.iccShowBody.innerHTML = html;
+      dom.iccShowSub.textContent = data ? `${data.date}${data.pairing ? ` \u2022 ${data.pairing}` : ''} \u2022 ${data.rows.length} Sectors` : '';
+    }
+  }
+
+  function openIccShowModal() {
+    if (!dom.iccShowModal || !dom.iccShowBody) return;
+    const data = buildIccDayReportData();
+    if (!data) {
+      showToast('Load a Crew Trip Report first.');
+      return;
+    }
+    dom.iccShowSub.textContent = `${data.date}${data.pairing ? ` \u2022 ${data.pairing}` : ''} \u2022 ${data.rows.length} Sectors (Local Time)`;
+    dom.iccShowBody.innerHTML = buildIccDayReportHtml(data);
+    dom.iccShowModal.hidden = false;
+  }
+
+  function closeIccShowModal() {
+    if (dom.iccShowModal) dom.iccShowModal.hidden = true;
+  }
+
+  function buildIccPlainText(data) {
+    const lines = [];
+    lines.push(`END-OF-DAY ICC DELAY REPORT — ${data.date}${data.pairing ? ` (${data.pairing})` : ''}`);
+    if (data.reportLocal) {
+      lines.push(`Duty: Report ${data.reportLocal} LT | Debrief ${data.debriefLocal || '--:--'} LT${data.dutyHours ? ` | DH ${data.dutyHours}` : ''}`);
+    }
+    lines.push(`PIC: ${data.picName || '--'}${data.picStaffNo ? ` (${data.picStaffNo})` : ''} | FO: ${data.foName || '--'}`);
+    if (data.cabinPositionsSummary.length) {
+      lines.push('');
+      lines.push('B737 CABIN POSITIONS:');
+      data.cabinPositionsSummary.forEach((p) => {
+        const off = p.stepsDownAfter ? ` [Off after ${p.stepsDownAfter}]` : '';
+        lines.push(`  ${p.label} (${p.door}): ${p.name}${off}`);
+      });
+      if (data.doorChanges.length) {
+        lines.push(`  Mid-day updates: ${data.doorChanges.join(' | ')}`);
+      }
+    }
+    lines.push('');
+    lines.push('SECTORS (LOCAL TIME):');
+    data.rows.forEach((r) => {
+      lines.push(`${r.index}. ${r.flightNumber} (${r.sector}) | PAX: ${r.pax}`);
+      lines.push(`   STD/ATD: ${r.stdAtd} | Dep: ${r.depDelayText}`);
+      lines.push(`   STA/ATA: ${r.staAta} | Arr: ${r.arrDelayText}`);
+    });
+    return lines.join('\n');
+  }
+
+  async function copyIccDayReportText() {
+    const data = buildIccDayReportData();
+    if (!data) {
+      showToast('No Duty Day loaded.');
+      return;
+    }
+    const text = buildIccPlainText(data);
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        showToast('ICC Delay Report copied — ready to paste into WhatsApp / Notes.');
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        showToast('ICC Delay Report copied.');
+      }
+    } catch (err) {
+      showToast('Unable to copy automatically — open Show ICC to share.');
+    }
+  }
+
+  function exportIccDayReportPDF() {
+    const data = buildIccDayReportData();
+    if (!data) {
+      showToast('No Duty Day loaded.');
+      return;
+    }
+
+    const jspdfNS = window.jspdf;
+    if (!jspdfNS || !jspdfNS.jsPDF) {
+      showToast('jsPDF unavailable offline — opening Show ICC view.');
+      openIccShowModal();
+      return;
+    }
+
+    const { jsPDF } = jspdfNS;
+    const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+    const pageW = doc.internal.pageSize.getWidth(); // 297mm
+    const margin = 12;
+    let y = 14;
+
+    // Header
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(14);
+    doc.setTextColor(15, 23, 42);
+    doc.text('END-OF-DAY ICC DELAY & CABIN CREW REPORT', margin, y);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9.5);
+    doc.setTextColor(71, 85, 105);
+    const subParts = [
+      `Date: ${data.date}`,
+      data.pairing ? `Pairing: ${data.pairing}` : '',
+      data.reportLocal ? `Report: ${data.reportLocal} LT` : '',
+      data.debriefLocal ? `Debrief: ${data.debriefLocal} LT` : '',
+      `Total Block: ${data.totalBlock} | Flt: ${data.totalFlight}`
+    ].filter(Boolean);
+    y += 5.5;
+    doc.text(subParts.join('   |   '), margin, y);
+
+    y += 5;
+    doc.text(
+      `PIC: ${data.picName || '--'}${data.picStaffNo ? ` (${data.picStaffNo})` : ''}     FO: ${data.foName || '--'}${data.foStaffNo ? ` (${data.foStaffNo})` : ''}`,
+      margin,
+      y
+    );
+
+    // Cabin Crew Working Positions
+    if (data.cabinPositionsSummary.length) {
+      y += 7;
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10);
+      doc.setTextColor(15, 23, 42);
+      doc.text('B737 Cabin Crew Working Positions', margin, y);
+      y += 4.5;
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.8);
+      doc.setTextColor(30, 41, 59);
+      const colW = (pageW - margin * 2) / 3;
+      data.cabinPositionsSummary.forEach((p, idx) => {
+        const col = idx % 3;
+        const row = Math.floor(idx / 3);
+        const cx = margin + col * colW;
+        const cy = y + row * 5.2;
+        const off = p.stepsDownAfter ? ` [Off after ${p.stepsDownAfter}]` : '';
+        doc.text(`${p.label} (${p.door}): ${p.name}${off}`, cx, cy);
+      });
+      y += Math.ceil(data.cabinPositionsSummary.length / 3) * 5.2 + 2;
+      if (data.doorChanges.length) {
+        doc.setFontSize(8.2);
+        doc.setTextColor(146, 64, 14);
+        doc.text(`Mid-day door updates: ${data.doorChanges.join(' | ')}`, margin, y);
+        y += 5;
+      }
+    }
+
+    // Table Header (Exact Requested Columns)
+    y += 4;
+    const cols = [
+      { label: 'Flight', w: 22 },
+      { label: 'Sector', w: 24 },
+      { label: 'STD / ATD (LT)', w: 32 },
+      { label: 'Dep Delay & Reason', w: 69 },
+      { label: 'STA / ATA (LT)', w: 32 },
+      { label: 'Arr Delay & Reason', w: 69 },
+      { label: 'PAX', w: 25 }
+    ];
+
+    doc.setFillColor(15, 23, 42);
+    doc.rect(margin, y, pageW - margin * 2, 7.5, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.8);
+    doc.setTextColor(255, 255, 255);
+    let x = margin;
+    cols.forEach((c) => {
+      doc.text(c.label, x + 2, y + 5.1);
+      x += c.w;
+    });
+    y += 7.5;
+
+    // Table Rows
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.6);
+    data.rows.forEach((r, idx) => {
+      const depLines = doc.splitTextToSize(r.depDelayText, cols[3].w - 4);
+      const arrLines = doc.splitTextToSize(r.arrDelayText, cols[5].w - 4);
+      const lineCount = Math.max(1, depLines.length, arrLines.length);
+      const rowH = Math.max(8.5, lineCount * 4.5 + 3.5);
+
+      if (idx % 2 === 1) {
+        doc.setFillColor(241, 245, 249);
+        doc.rect(margin, y, pageW - margin * 2, rowH, 'F');
+      }
+      doc.setDrawColor(203, 213, 225);
+      doc.rect(margin, y, pageW - margin * 2, rowH);
+
+      let cx = margin;
+      doc.setTextColor(15, 23, 42);
+      doc.setFont('helvetica', 'bold');
+      doc.text(r.flightNumber, cx + 2, y + 5.2);
+      cx += cols[0].w;
+
+      doc.setFont('helvetica', 'normal');
+      doc.text(r.sector, cx + 2, y + 5.2);
+      cx += cols[1].w;
+
+      doc.text(r.stdAtd, cx + 2, y + 5.2);
+      cx += cols[2].w;
+
+      doc.setTextColor(r.isDepDelayed ? 190 : 21, r.isDepDelayed ? 24 : 128, r.isDepDelayed ? 93 : 61);
+      doc.text(depLines, cx + 2, y + 5.2);
+      cx += cols[3].w;
+
+      doc.setTextColor(15, 23, 42);
+      doc.text(r.staAta, cx + 2, y + 5.2);
+      cx += cols[4].w;
+
+      doc.setTextColor(r.isArrDelayed ? 190 : 21, r.isArrDelayed ? 24 : 128, r.isArrDelayed ? 93 : 61);
+      doc.text(arrLines, cx + 2, y + 5.2);
+      cx += cols[5].w;
+
+      doc.setTextColor(15, 23, 42);
+      doc.text(r.pax, cx + 2, y + 5.2);
+
+      y += rowH;
+    });
+
+    // Footer
+    y += 7;
+    doc.setFontSize(8);
+    doc.setTextColor(100, 116, 139);
+    doc.text(
+      `Generated by FltSumm EFB (${getCurrentUTCHHMM()}Z) — All sector times in Local Time (LT).`,
+      margin,
+      y
+    );
+
+    const filename = `${(data.date || getTodayUTC()).replace(/[^0-9-]/g, '')}_ICC_Delay_Report.pdf`;
+    doc.save(filename);
+    showToast(`Exported ${filename}`);
+  }
+
+  /* ========================================================================
      Event Listeners
      ======================================================================== */
   function markFieldEdited(fieldKey) {
@@ -3358,8 +4431,13 @@
 
     document.querySelectorAll('[data-sample]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        if (state.isClosed) return;
         const key = btn.getAttribute('data-sample');
+        if (key === 'crewreport' && window.CrewReportParser) {
+          dom.ofpRawText.value = window.CrewReportParser.SAMPLE_CREW_REPORT;
+          runOFPParse();
+          return;
+        }
+        if (state.isClosed) return;
         const sampleText = window.OFPParser.SAMPLE_OFPS[key];
         if (sampleText) {
           dom.ofpRawText.value = sampleText;
@@ -3928,6 +5006,87 @@
     dom.btnExportPdf.addEventListener('click', () => generateFlightLogPDF(state));
     dom.btnPrintLog.addEventListener('click', () => triggerPrintFallback(state));
 
+    // Duty Day Multi-Sector Strip controls
+    if (dom.dutyDaySwitcher) {
+      dom.dutyDaySwitcher.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-duty-day-idx]');
+        if (!btn) return;
+        const idx = parseInt(btn.getAttribute('data-duty-day-idx'), 10);
+        if (Number.isFinite(idx)) switchDutyDay(idx);
+      });
+    }
+    if (dom.dutySectorTabs) {
+      dom.dutySectorTabs.addEventListener('click', (e) => {
+        if (e.target.closest('#btn-duty-add-sector')) {
+          addSectorToDutyDay();
+          return;
+        }
+        const pill = e.target.closest('[data-sector-idx]');
+        if (!pill) return;
+        const idx = parseInt(pill.getAttribute('data-sector-idx'), 10);
+        if (Number.isFinite(idx)) switchDutySector(idx);
+      });
+    }
+    if (dom.btnDutyIccJump) {
+      dom.btnDutyIccJump.addEventListener('click', () => {
+        switchTab('summary');
+        setSummaryMode('day');
+      });
+    }
+    if (dom.btnClearDutyDay) {
+      dom.btnClearDutyDay.addEventListener('click', clearDutyDay);
+    }
+
+    // B737 Cabin Crew Working Positions dropdowns
+    if (dom.cabinPosGrid) {
+      dom.cabinPosGrid.addEventListener('change', (e) => {
+        const sel = e.target.closest('[data-cabin-slot]');
+        if (!sel) return;
+        handleCabinPositionChange(sel.getAttribute('data-cabin-slot'), sel.value);
+      });
+    }
+
+    // Summary Mode Switcher & End-of-Day ICC Delay Report Actions
+    if (dom.btnSummaryModeSector) {
+      dom.btnSummaryModeSector.addEventListener('click', () => setSummaryMode('sector'));
+    }
+    if (dom.btnSummaryModeDay) {
+      dom.btnSummaryModeDay.addEventListener('click', () => setSummaryMode('day'));
+    }
+    if (dom.btnIccShowScreen) {
+      dom.btnIccShowScreen.addEventListener('click', openIccShowModal);
+    }
+    if (dom.btnIccCopyText) {
+      dom.btnIccCopyText.addEventListener('click', copyIccDayReportText);
+    }
+    if (dom.btnIccExportPdf) {
+      dom.btnIccExportPdf.addEventListener('click', exportIccDayReportPDF);
+    }
+    if (dom.btnIccModalCopy) {
+      dom.btnIccModalCopy.addEventListener('click', copyIccDayReportText);
+    }
+    if (dom.btnIccModalPdf) {
+      dom.btnIccModalPdf.addEventListener('click', exportIccDayReportPDF);
+    }
+
+    // Modals close handlers (Crew Day Picker & Show ICC)
+    if (dom.crewDayModal) {
+      dom.crewDayModal.addEventListener('click', (e) => {
+        if (e.target.closest('[data-crew-day-close]')) closeCrewDayPicker();
+      });
+    }
+    if (dom.iccShowModal) {
+      dom.iccShowModal.addEventListener('click', (e) => {
+        if (e.target.closest('[data-icc-show-close]')) closeIccShowModal();
+      });
+    }
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if (dom.iccShowModal && !dom.iccShowModal.hidden) closeIccShowModal();
+        if (dom.crewDayModal && !dom.crewDayModal.hidden) closeCrewDayPicker();
+      }
+    });
+
     window.addEventListener('online', updateClockAndNetwork);
     window.addEventListener('offline', updateClockAndNetwork);
   }
@@ -3944,6 +5103,7 @@
     loadSettings();
     syncSettingsUI();
     loadHistory();
+    loadDutyDay();
     loadActiveFlight();
     syncInputsFromState();
     restoreActiveTab();
