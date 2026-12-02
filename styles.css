@@ -3600,7 +3600,31 @@ body {
     font-size: 1.2rem;
   }
 
-  .pa-dist-nm {
+  .crew-role-panel {
+  width: min(560px, 100%);
+}
+
+.crew-role-grid {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.55rem 0.8rem;
+  align-items: center;
+}
+
+.crew-role-other-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 9.5rem;
+  gap: 0.5rem;
+}
+
+.crew-role-error {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--highlight-delay);
+}
+
+.pa-dist-nm {
     margin-left: 0.3rem;
     font-size: 0.72em;
     font-weight: 600;
@@ -3659,4 +3683,31 @@ body {
 .cabin-pos-card.is-icc .cabin-pos-code,
 .cabin-pos-card.is-icc .cabin-pos-select {
   color: var(--highlight-ref);
+}
+
+/* Duty Summary: fuel saved */
+.icc-table .is-saved,
+.icc-fuel-saved-banner.is-saved strong {
+  color: var(--status-ok);
+}
+
+.icc-table .is-over,
+.icc-fuel-saved-banner.is-over strong {
+  color: var(--highlight-delay);
+}
+
+.icc-fuel-saved-banner {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.8rem;
+  margin-top: 0.7rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--border-default);
+  border-radius: 10px;
+  background: var(--bg-panel-elevated);
+}
+
+.icc-fuel-saved-banner strong {
+  font-size: 1.25rem;
 }

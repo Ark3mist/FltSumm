@@ -437,7 +437,7 @@
         <div class="pa-facts">
           <div class="pa-fact">
             <span class="pa-fact-label">Distance</span>
-            <span class="pa-fact-value mono" id="pa-route">-- KM</span>
+            <span class="pa-fact-value mono" id="pa-route">-- NM / -- KM</span>
           </div>
           <div class="pa-fact">
             <span class="pa-fact-label">Block Time</span>
@@ -516,8 +516,8 @@
               <select id="crew-third-rank" class="input-control">
                 <option value="SNY">SNY</option>
                 <option value="SFP">SFP</option>
-                <option value="CHECKER">Checker</option>
-                <option value="OBS">Obs</option>
+                <option value="CHECKER">CHECKER</option>
+                <option value="OBS">OBS</option>
               </select>
             </div>
 
@@ -1289,6 +1289,36 @@
         <button type="button" class="btn btn-lg btn-primary" data-choice="keep" id="btn-new-keep-crew">Keep Crew</button>
         <button type="button" class="btn btn-lg" data-choice="clear" id="btn-new-clear-crew">Clear Crew</button>
         <button type="button" class="btn btn-lg" data-choice="cancel">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Crew Trip Report: confirm flight-deck roles -->
+  <div class="choice-modal" id="crew-role-modal" hidden>
+    <div class="choice-modal-backdrop" data-crew-role-cancel></div>
+    <div class="choice-modal-panel crew-role-panel" role="dialog" aria-modal="true" aria-labelledby="crew-role-title" aria-describedby="crew-role-msg">
+      <h3 class="choice-modal-title" id="crew-role-title">Confirm Flight Crew</h3>
+      <p class="choice-modal-msg" id="crew-role-msg">Select who is PIC, FO and Other Crew for this duty.</p>
+      <div class="crew-role-grid">
+        <label class="field-label" for="crew-role-pic">PIC</label>
+        <select id="crew-role-pic" class="input-control"></select>
+        <label class="field-label" for="crew-role-fo">FO</label>
+        <select id="crew-role-fo" class="input-control"></select>
+        <label class="field-label" for="crew-role-other">Other Crew</label>
+        <div class="crew-role-other-row">
+          <select id="crew-role-other" class="input-control"></select>
+          <select id="crew-role-other-role" class="input-control" aria-label="Other crew role">
+            <option value="SNY">SNY</option>
+            <option value="SFP">SFP</option>
+            <option value="CHECKER">CHECKER</option>
+            <option value="OBS">OBS</option>
+          </select>
+        </div>
+      </div>
+      <p class="crew-role-error" id="crew-role-error" role="alert" hidden></p>
+      <div class="choice-modal-actions ask-actions">
+        <button type="button" class="btn btn-lg btn-primary" id="btn-crew-role-confirm">Confirm</button>
+        <button type="button" class="btn btn-lg" data-crew-role-cancel>Keep as parsed</button>
       </div>
     </div>
   </div>

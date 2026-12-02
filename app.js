@@ -1187,7 +1187,7 @@
     return Boolean(rec && (String(rec.thirdCrewName || '').trim() || String(rec.thirdCrewStaffNo || '').trim()));
   }
 
-  const OTHER_CREW_ROLE_LABELS = { SNY: 'SNY', SFP: 'SFP', CHECKER: 'Checker', OBS: 'Obs' };
+  const OTHER_CREW_ROLE_LABELS = { SNY: 'SNY', SFP: 'SFP', CHECKER: 'CHECKER', OBS: 'OBS' };
 
   /** Other Crew role, mapping values saved by earlier builds (CAPT / FO / SO). */
   function otherCrewRole(v) {
@@ -1525,9 +1525,9 @@
 
     const distNm = parseFuelValue(state.plannedDistanceNm);
     if (distNm !== null && distNm > 0) {
-      dom.paRoute.innerHTML = `${formatNumber(distNm * 1.852)} KM <span class="pa-dist-nm">${formatNumber(distNm)} NM</span>`;
+      dom.paRoute.textContent = `${formatNumber(distNm)} NM / ${formatNumber(distNm * 1.852)} KM`;
     } else {
-      dom.paRoute.innerHTML = '-- KM <span class="pa-dist-nm">from OFP</span>';
+      dom.paRoute.textContent = '-- NM / -- KM';
     }
 
     const blk = resolvePlannedBlock(state);
@@ -2623,8 +2623,8 @@
     if (fTo === null || fTo < 0) {
       flagInvalid(dom.fuelTakeoff, 'group-fuel-takeoff', errors, 'Enter a valid Takeoff Fuel quantity.');
     }
-    // Landing Fuel is optional (not required to close the flight)
-    const fLdg = parseFuelValue(state.fuelLanding);
+    // Landing Fuel is optional (not required to close the flight); a greyed PLAN value is not validated
+    const fLdg = isPlan('fuelLanding') ? null : parseFuelValue(state.fuelLanding);
     if (fLdg !== null && fLdg < 0) {
       flagInvalid(dom.fuelLanding, 'group-fuel-landing', errors, 'Landing Fuel cannot be negative.');
     }
@@ -3759,6 +3759,7 @@
       pairing: parsed.pairing || '',
       pilotName: parsed.pilotName || '',
       pilotStaffNo: parsed.pilotStaffNo || '',
+      pilotRank: parsed.pilotRank || '',
       fleet: parsed.fleet || '',
       base: parsed.base || '',
       activeDayIndex: safeDayIdx,
@@ -3799,8 +3800,138 @@
   }
 
   async function runCrewLoadPrompts() {
-    await maybePromptThirdCrew();
+    await promptCrewRoles();
     await maybePromptIccChoice();
+  }
+
+  /** Every flight-deck crew member on this duty: report owner + deck crew from the roster. */
+  function collectDutyDeckCrew() {
+    const people = new Map();
+    const add = (id, name, rank, flight) => {
+      const key = id || name;
+      if (!key) return;
+      if (!people.has(key)) people.set(key, { id: id || '', name: name || '', rank: rank || '', flights: [] });
+      if (flight && !people.get(key).flights.includes(flight)) people.get(key).flights.push(flight);
+    };
+    dutyDay.days.forEach((d) =>
+      d.sectors.forEach((sec) => {
+        add(dutyDay.pilotStaffNo || sec.picStaffNo, dutyDay.pilotName || sec.picName, dutyDay.pilotRank || 'CAPT', sec.flightNumber);
+        (sec.deckCrew || []).forEach((c) => add(c.id, c.name, c.rank, sec.flightNumber));
+      })
+    );
+    return [...people.values()];
+  }
+
+  /** Ask the pilot to confirm PIC / FO / Other Crew after a Crew Trip Report is loaded. */
+  function promptCrewRoles() {
+    return new Promise((resolve) => {
+      const modal = document.getElementById('crew-role-modal');
+      if (!modal || !dutyDay) {
+        resolve();
+        return;
+      }
+      const crew = collectDutyDeckCrew();
+      const keyOf = (c) => c.id || c.name;
+      const ownerKey = dutyDay.pilotStaffNo || dutyDay.pilotName;
+      const fo = crew.find((c) => keyOf(c) !== ownerKey && ['FO', 'SFO'].includes(String(c.rank).toUpperCase())) || crew.find((c) => keyOf(c) !== ownerKey);
+      const other = crew.find((c) => keyOf(c) !== ownerKey && (!fo || keyOf(c) !== keyOf(fo)));
+
+      const optHtml = (selKey, allowNone) =>
+        (allowNone ? '<option value="">\u2014 None \u2014</option>' : '') +
+        crew
+          .map((c) => {
+            const k = keyOf(c);
+            return `<option value="${escapeHtml(k)}"${k === selKey ? ' selected' : ''}>${escapeHtml(c.name)} (${escapeHtml(c.rank || '--')}${c.id ? `, ${escapeHtml(c.id)}` : ''})</option>`;
+          })
+          .join('');
+
+      const selPic = document.getElementById('crew-role-pic');
+      const selFo = document.getElementById('crew-role-fo');
+      const selOther = document.getElementById('crew-role-other');
+      const selRole = document.getElementById('crew-role-other-role');
+      const errEl = document.getElementById('crew-role-error');
+      selPic.innerHTML = optHtml(ownerKey, false);
+      selFo.innerHTML = optHtml(fo ? keyOf(fo) : '', true);
+      selOther.innerHTML = optHtml(other ? keyOf(other) : '', true);
+      selRole.value = other ? otherCrewRole(other.rank) : 'SNY';
+      errEl.hidden = true;
+      document.getElementById('crew-role-msg').textContent =
+        `${crew.length} flight-deck crew found in the Crew Trip Report. Select who is PIC, FO and Other Crew, then Confirm. Each person is applied to the sectors they operate.`;
+
+      const close = () => {
+        modal.hidden = true;
+        modal.removeEventListener('click', onClick);
+        document.removeEventListener('keydown', onKey, true);
+        resolve();
+      };
+      const apply = () => {
+        const picK = selPic.value;
+        const foK = selFo.value;
+        const othK = selOther.value;
+        const picked = [picK, foK, othK].filter(Boolean);
+        if (new Set(picked).size !== picked.length) {
+          errEl.textContent = 'The same person is selected for more than one role.';
+          errEl.hidden = false;
+          return;
+        }
+        const byKey = (k) => crew.find((c) => keyOf(c) === k) || null;
+        const pic = byKey(picK);
+        const foM = byKey(foK);
+        const othM = byKey(othK);
+        const role = selRole.value;
+        const activeOn = (m, sec) => {
+          if (!m) return false;
+          if (keyOf(m) === ownerKey) return true;
+          return (sec.deckCrew || []).some((c) => keyOf(c) === keyOf(m));
+        };
+        let changed = 0;
+        dutyDay.days.forEach((d) =>
+          d.sectors.forEach((sec) => {
+            sec.picName = activeOn(pic, sec) ? pic.name : '';
+            sec.picStaffNo = activeOn(pic, sec) ? pic.id : '';
+            sec.foName = activeOn(foM, sec) ? foM.name : '';
+            sec.foStaffNo = activeOn(foM, sec) ? foM.id : '';
+            if (activeOn(othM, sec)) {
+              sec.thirdCrewName = othM.name;
+              sec.thirdCrewStaffNo = othM.id;
+              sec.thirdCrewRank = role;
+              sec.thirdCrewShown = true;
+            } else {
+              sec.thirdCrewName = '';
+              sec.thirdCrewStaffNo = '';
+              sec.thirdCrewRank = '';
+              sec.thirdCrewShown = false;
+            }
+            changed++;
+          })
+        );
+        const cur = dutyDay.days[dutyDay.activeDayIndex].sectors[dutyDay.activeSectorIndex];
+        if (cur) {
+          ['picName', 'picStaffNo', 'foName', 'foStaffNo', 'thirdCrewName', 'thirdCrewStaffNo', 'thirdCrewRank', 'thirdCrewShown'].forEach((k) => {
+            state[k] = cur[k];
+          });
+        }
+        syncInputsFromState();
+        recalculateAndRender();
+        saveActiveFlight();
+        showToast(`Flight crew confirmed on ${changed} sector(s).`);
+        close();
+      };
+      const onClick = (e) => {
+        if (e.target.closest('#btn-crew-role-confirm')) apply();
+        else if (e.target.closest('[data-crew-role-cancel]')) close();
+      };
+      const onKey = (e) => {
+        if (e.key === 'Escape') {
+          e.stopPropagation();
+          close();
+        }
+      };
+      modal.addEventListener('click', onClick);
+      document.addEventListener('keydown', onKey, true);
+      modal.hidden = false;
+      setTimeout(() => selPic.focus(), 0);
+    });
   }
 
   /** LS / IFS on board are ICC candidates (other senior cabin ranks only if no LS / IFS). */
@@ -4523,7 +4654,7 @@
     const day = getSummaryDay().day;
     if (!day || !day.sectors.length) return null;
     const units = new Set();
-    const tot = { block: 0, flight: 0, tripKg: 0, blockFuelKg: 0, pax: 0, nBlock: 0, nFlight: 0, nTrip: 0, nBlockFuel: 0, nPax: 0, closed: 0, delayed: 0 };
+    const tot = { block: 0, flight: 0, tripKg: 0, blockFuelKg: 0, savedKg: 0, pax: 0, nBlock: 0, nFlight: 0, nTrip: 0, nBlockFuel: 0, nSaved: 0, nPax: 0, closed: 0, delayed: 0 };
     const toKg = (v, unit) => (unit === 'lbs' ? v * KG_PER_LB : v);
 
     const rows = day.sectors.map((sec, idx) => {
@@ -4547,6 +4678,13 @@
         tot.nBlockFuel++;
         units.add(unit);
       }
+      // Fuel saved = OFP planned trip fuel - actual trip burn (positive = saved, negative = over plan)
+      const saved = m.tripVsPlan !== null && m.tripVsPlan !== undefined ? -m.tripVsPlan : null;
+      if (saved !== null) {
+        tot.savedKg += toKg(saved, unit);
+        tot.nSaved++;
+        units.add(unit);
+      }
       const pax = intOrNull(String(sec.paxCount));
       if (pax !== null) {
         tot.pax += pax;
@@ -4568,6 +4706,8 @@
         flight: m.flightMins !== null ? formatMinutesHHMM(m.flightMins) : '--:--',
         trip: fuelTxt(m.tripBurn),
         blockFuel: fuelTxt(m.blockFuelUsed),
+        saved: saved !== null ? `${saved > 0 ? '+' : ''}${formatNumber(saved)} ${unit.toUpperCase()}` : '--',
+        savedSign: saved === null ? 0 : Math.sign(saved),
         pax: pax !== null ? String(pax) : '--',
         status: sec.isClosed ? 'CLOSED' : sec.out ? 'OPEN' : 'PENDING',
         isClosed: Boolean(sec.isClosed)
@@ -4586,6 +4726,9 @@
         flight: tot.nFlight ? formatMinutesHHMM(tot.flight) : '--:--',
         trip: fuelTot(tot.tripKg, tot.nTrip),
         blockFuel: fuelTot(tot.blockFuelKg, tot.nBlockFuel),
+        saved: tot.nSaved ? `${tot.savedKg > 0 ? '+' : ''}${formatNumber(Math.round(fromKg(tot.savedKg)))} ${totUnit.toUpperCase()}` : '--',
+        savedSign: tot.nSaved ? Math.sign(Math.round(tot.savedKg)) : 0,
+        nSaved: tot.nSaved,
         pax: tot.nPax ? String(tot.pax) : '--',
         closed: tot.closed,
         delayed: tot.delayed,
@@ -4611,6 +4754,7 @@
           <td class="mono num">${escapeHtml(r.flight)}</td>
           <td class="mono num">${escapeHtml(r.trip)}</td>
           <td class="mono num">${escapeHtml(r.blockFuel)}</td>
+          <td class="mono num ${r.savedSign > 0 ? 'is-saved' : r.savedSign < 0 ? 'is-over' : ''}">${escapeHtml(r.saved)}</td>
           <td class="mono num">${escapeHtml(r.pax)}</td>
           <td><span class="icc-status${r.isClosed ? ' is-closed' : ''}">${escapeHtml(r.status)}</span></td>
         </tr>`
@@ -4622,7 +4766,7 @@
           <thead>
             <tr>
               <th>Flight</th><th>Sector</th><th>Reg</th><th>OUT / OFF (Z)</th><th>ON / IN (Z)</th>
-              <th class="num">Block</th><th class="num">Flight</th><th class="num">Trip Burn</th><th class="num">Block Fuel</th><th class="num">PAX</th><th>Status</th>
+              <th class="num">Block</th><th class="num">Flight</th><th class="num">Trip Burn</th><th class="num">Block Fuel</th><th class="num">Fuel Saved</th><th class="num">PAX</th><th>Status</th>
             </tr>
           </thead>
           <tbody>${body}</tbody>
@@ -4633,13 +4777,19 @@
               <td class="mono num">${escapeHtml(t.flight)}</td>
               <td class="mono num">${escapeHtml(t.trip)}</td>
               <td class="mono num">${escapeHtml(t.blockFuel)}</td>
+              <td class="mono num ${t.savedSign > 0 ? 'is-saved' : t.savedSign < 0 ? 'is-over' : ''}">${escapeHtml(t.saved)}</td>
               <td class="mono num">${escapeHtml(t.pax)}</td>
               <td></td>
             </tr>
           </tfoot>
         </table>
       </div>
-      <div class="icc-footnote">Totals include only sectors with times / fuel entered${t.partial ? ' \u2014 some sectors are still incomplete' : ''}.${t.mixedUnits ? ' Fuel totals converted to KG (sectors logged in mixed units).' : ''}</div>
+      <div class="icc-fuel-saved-banner ${t.savedSign > 0 ? 'is-saved' : t.savedSign < 0 ? 'is-over' : ''}">
+        <span class="icc-meta-label">Fuel saved this duty (OFP trip fuel &minus; actual trip burn)</span>
+        <strong class="mono">${escapeHtml(t.saved)}</strong>
+        <span class="field-hint">${t.nSaved ? `${t.nSaved} of ${t.count} sectors with OFP trip fuel and actual burn` : 'Needs OFP trip fuel and actual takeoff / landing fuel'}</span>
+      </div>
+      <div class="icc-footnote">Fuel saved: + = burned less than OFP trip fuel, &minus; = burned more. Totals include only sectors with times / fuel entered${t.partial ? ' \u2014 some sectors are still incomplete' : ''}.${t.mixedUnits ? ' Fuel totals converted to KG (sectors logged in mixed units).' : ''}</div>
     `;
   }
 
@@ -4650,14 +4800,15 @@
       { label: 'Flight', w: 22, k: 'flightNumber' },
       { label: 'Sector', w: 22, k: 'sector' },
       { label: 'Reg', w: 18, k: 'registration' },
-      { label: 'OUT / OFF (Z)', w: 30, k: 'outOff' },
-      { label: 'ON / IN (Z)', w: 30, k: 'onIn' },
+      { label: 'OUT / OFF (Z)', w: 28, k: 'outOff' },
+      { label: 'ON / IN (Z)', w: 28, k: 'onIn' },
       { label: 'Block', w: 18, k: 'block' },
       { label: 'Flight', w: 18, k: 'flight' },
-      { label: 'Trip Burn', w: 32, k: 'trip' },
-      { label: 'Block Fuel', w: 32, k: 'blockFuel' },
-      { label: 'PAX', w: 16, k: 'pax' },
-      { label: 'Status', w: 35, k: 'status' }
+      { label: 'Trip Burn', w: 28, k: 'trip' },
+      { label: 'Block Fuel', w: 28, k: 'blockFuel' },
+      { label: 'Fuel Saved', w: 28, k: 'saved' },
+      { label: 'PAX', w: 14, k: 'pax' },
+      { label: 'Status', w: 21, k: 'status' }
     ];
     const rowH = 7;
     const need = 14 + rowH * (data.rows.length + 2);
@@ -4694,12 +4845,12 @@
     drawRow(cols.map((c) => c.label), { fill: [15, 23, 42], bold: true, color: [255, 255, 255] });
     data.rows.forEach((r, idx) => {
       drawRow(
-        [r.flightNumber, r.sector, r.registration, `${r.out} / ${r.off}`, `${r.on} / ${r.in}`, r.block, r.flight, r.trip, r.blockFuel, r.pax, r.status],
+        [r.flightNumber, r.sector, r.registration, `${r.out} / ${r.off}`, `${r.on} / ${r.in}`, r.block, r.flight, r.trip, r.blockFuel, r.saved, r.pax, r.status],
         { fill: idx % 2 === 1 ? [241, 245, 249] : null }
       );
     });
     const t = data.totals;
-    drawRow(['DAY TOTAL', '', '', `${t.closed}/${t.count} closed`, `${t.delayed} delayed`, t.block, t.flight, t.trip, t.blockFuel, t.pax, ''], {
+    drawRow(['DAY TOTAL', '', '', `${t.closed}/${t.count} closed`, `${t.delayed} delayed`, t.block, t.flight, t.trip, t.blockFuel, t.saved, t.pax, ''], {
       fill: [226, 232, 240],
       bold: true
     });
