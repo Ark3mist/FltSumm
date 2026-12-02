@@ -3726,3 +3726,11 @@ body {
 .btn-clear-history {
   color: var(--highlight-delay);
 }
+
+.btn-erase-all {
+  color: var(--highlight-delay);
+}
+
+.btn-erase-all:hover:not(:disabled) {
+  border-color: var(--highlight-delay);
+}

@@ -581,6 +581,7 @@
     dom.historyDrawer = document.getElementById('history-drawer');
     dom.historyList = document.getElementById('history-list');
     dom.btnClearHistory = document.getElementById('btn-clear-history');
+    dom.btnEraseAll = document.getElementById('btn-erase-all');
 
     // Duty Day Multi-Sector Strip
     dom.dutyDayStrip = document.getElementById('duty-day-strip');
@@ -2918,6 +2919,39 @@
     dom.historyDrawer.classList.remove('is-open');
     dom.historyDrawer.setAttribute('aria-hidden', 'true');
     dom.btnOpenHistory.setAttribute('aria-expanded', 'false');
+  }
+
+  /** Erase every FltSumm record on this device (keeps only the Day / Night display choice). */
+  async function eraseAllData() {
+    const n = historyRecords.length;
+    const choice = await askChoice({
+      title: 'Erase All Data?',
+      message:
+        'This permanently deletes everything FltSumm has stored on this device:\n\n' +
+        '\u2022 The sector you are working on\n' +
+        '\u2022 The loaded Crew Trip Report / duty day\n' +
+        `\u2022 Flight History (${n} closed flight${n === 1 ? '' : 's'})\n` +
+        '\u2022 Settings, saved PIC licences and custom announcements\n\n' +
+        'This cannot be undone.',
+      buttons: [
+        { label: 'Erase All Data', value: 'erase', primary: true },
+        { label: 'Cancel', value: 'cancel' }
+      ]
+    });
+    if (choice !== 'erase') return;
+    try {
+      const keep = STORAGE_KEYS.THEME;
+      const keys = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith('fltsumm_') && k !== keep) keys.push(k);
+      }
+      keys.forEach((k) => localStorage.removeItem(k));
+    } catch (e) {
+      showToast('Could not erase stored data on this device.');
+      return;
+    }
+    window.location.reload();
   }
 
   async function clearHistory() {
@@ -5287,6 +5321,7 @@
     });
 
     if (dom.btnClearHistory) dom.btnClearHistory.addEventListener('click', clearHistory);
+    if (dom.btnEraseAll) dom.btnEraseAll.addEventListener('click', eraseAllData);
 
     dom.historyList.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-history-action]');
