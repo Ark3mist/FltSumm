@@ -697,9 +697,11 @@
     return Number.isFinite(n) ? n : null;
   }
 
+  const NUMBER_FMT = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
+
   function formatNumber(num) {
     if (num === null || !Number.isFinite(num)) return '--';
-    return Math.round(num).toLocaleString('en-US');
+    return NUMBER_FMT.format(Math.round(num));
   }
 
   /**
@@ -1109,6 +1111,7 @@
       if (pane) pane.hidden = !on;
     });
     activeTab = name;
+    if (name === 'summary' && typeof renderDaySummary === 'function') renderDaySummary();
     if (persist) {
       try {
         localStorage.setItem(STORAGE_KEYS.TAB, name);
@@ -2112,15 +2115,25 @@
     }
   }
 
-  function saveActiveFlight() {
+  /*
+   * Persistence is debounced: typing used to serialise and write the whole active sector and
+   * duty day (tens of KB, incl. OFP text) to localStorage on every keystroke. In-memory state
+   * and the UI still update instantly; storage is written 400 ms after the last change, and
+   * immediately when the app is hidden / closed, a flight is closed, or a sector/day switches.
+   */
+  const PERSIST_DELAY_MS = 400;
+  let persistTimer = null;
+  let persistSuspended = false;
+
+  function flushPersist() {
+    if (persistTimer) {
+      clearTimeout(persistTimer);
+      persistTimer = null;
+    }
+    if (persistSuspended) return;
     try {
-      syncStateIntoDutyDay();
       localStorage.setItem(STORAGE_KEYS.ACTIVE_FLIGHT, JSON.stringify(state));
-      if (dutyDay) {
-        saveDutyDay();
-        renderDutyDayStrip();
-      }
-      renderDaySummary();
+      if (dutyDay) saveDutyDay();
       const nowStr = getCurrentUTCHHMM();
       if (dom.autosaveStatus) {
         dom.autosaveStatus.textContent = state.isClosed
@@ -2129,7 +2142,27 @@
       }
     } catch (err) {
       console.warn('localStorage save failed:', err);
+      if (dom.autosaveStatus) dom.autosaveStatus.textContent = 'Device storage full \u2014 latest changes not saved';
     }
+  }
+
+  /** Stop all further writes (used right before Start Fresh clears storage and reloads). */
+  function suspendPersist() {
+    if (persistTimer) clearTimeout(persistTimer);
+    persistTimer = null;
+    persistSuspended = true;
+  }
+
+  function saveActiveFlight({ immediate = false } = {}) {
+    syncStateIntoDutyDay();
+    if (dutyDay) renderDutyDayStrip();
+    if (activeTab === 'summary') renderDaySummary();
+    if (immediate) {
+      flushPersist();
+      return;
+    }
+    if (persistTimer) clearTimeout(persistTimer);
+    persistTimer = setTimeout(flushPersist, PERSIST_DELAY_MS);
   }
 
   function loadActiveFlight() {
@@ -2155,17 +2188,38 @@
       }
       const parsed = JSON.parse(raw);
       historyRecords = Array.isArray(parsed) ? parsed : [];
+      // One-time slim-down of records saved by earlier builds (they carried the full OFP text)
+      if (historyRecords.some((r) => r && (r.ofpRawText || r.deckCrew))) {
+        historyRecords = historyRecords.map(slimHistoryRecord);
+        try {
+          localStorage.setItem(STORAGE_KEYS.HISTORY, JSON.stringify(historyRecords));
+        } catch (e) {
+          /* keep in memory; next successful save persists it */
+        }
+      }
     } catch (err) {
       historyRecords = [];
     }
+  }
+
+  /** History keeps the logged figures, not the raw OFP / crew report text (largest field, never re-read). */
+  function slimHistoryRecord(rec) {
+    if (!rec || typeof rec !== 'object') return rec;
+    const out = Object.assign({}, rec);
+    delete out.ofpRawText;
+    delete out.deckCrew;
+    return out;
   }
 
   function saveHistory() {
     try {
       localStorage.setItem(STORAGE_KEYS.HISTORY, JSON.stringify(historyRecords));
       renderHistoryDrawer();
+      return true;
     } catch (err) {
-      showToast('Storage limit reached while saving history.');
+      showToast('Device storage full \u2014 History could not be saved. Clear old History to free space.');
+      renderHistoryDrawer();
+      return false;
     }
   }
 
@@ -2570,7 +2624,7 @@
     renderPob();
     renderPACard();
     renderSummary(m);
-    renderPrintSheet(m);
+    // Print sheet is built on demand (beforeprint / print fallback), not on every keystroke
   }
 
   /* ========================================================================
@@ -2751,7 +2805,7 @@
     state.closedAt = new Date().toISOString();
 
     // Save snapshot into Flight History (update existing recordId if edited, else unshift)
-    const snapshot = JSON.parse(JSON.stringify(state));
+    const snapshot = slimHistoryRecord(JSON.parse(JSON.stringify(state)));
     snapshot.summary = {
       blockTime: formatMinutesHHMM(metrics.blockMins),
       flightTime: formatMinutesHHMM(metrics.flightMins),
@@ -2770,11 +2824,11 @@
       historyRecords.unshift(snapshot);
     }
 
-    saveHistory();
-    saveActiveFlight();
+    const histOk = saveHistory();
+    saveActiveFlight({ immediate: true });
     updateLockUI();
     recalculateAndRender();
-    showToast(`Flight ${state.flightNumber} closed & saved to Flight History.`);
+    if (histOk) showToast(`Flight ${state.flightNumber} closed & saved to Flight History.`);
     promptAfterClose();
   }
 
@@ -2938,6 +2992,7 @@
       ]
     });
     if (choice !== 'erase') return;
+    suspendPersist();
     try {
       [STORAGE_KEYS.ACTIVE_FLIGHT, STORAGE_KEYS.DUTY_DAY, STORAGE_KEYS.TAB].forEach((k) => localStorage.removeItem(k));
     } catch (e) {
@@ -3401,7 +3456,11 @@
     }, 600);
   }
 
-  function generateFlightLogPDF(recordToExport) {
+  function generateFlightLogPDF(recordToExport, _loaded) {
+    if (_loaded !== true && !(window.jspdf && window.jspdf.jsPDF) && window.OFPParser && window.OFPParser.loadLib) {
+      window.OFPParser.loadLib('jspdf').then(() => generateFlightLogPDF(recordToExport, true));
+      return;
+    }
     const rec = recordToExport || state;
     if (!rec.isClosed) {
       showToast('Close the flight first before exporting the official PDF log.');
@@ -3739,7 +3798,7 @@
         : 'Clear the app cache and reload the latest version?\n\nYour current sector, flight history and settings are kept.'
     );
     if (!ok) return;
-    saveActiveFlight();
+    saveActiveFlight({ immediate: true });
     dom.btnClearCache.disabled = true;
     dom.btnClearCache.textContent = 'Clearing\u2026';
     try {
@@ -3770,7 +3829,7 @@
       navigator.serviceWorker.addEventListener('controllerchange', () => {
         if (!hadController || reloading) return;
         reloading = true;
-        saveActiveFlight();
+        saveActiveFlight({ immediate: true });
         window.location.reload();
       });
       window.addEventListener('load', () => {
@@ -5129,7 +5188,11 @@
     }
   }
 
-  function exportIccDayReportPDF() {
+  function exportIccDayReportPDF(_loaded) {
+    if (_loaded !== true && !(window.jspdf && window.jspdf.jsPDF) && window.OFPParser && window.OFPParser.loadLib) {
+      window.OFPParser.loadLib('jspdf').then(() => exportIccDayReportPDF(true));
+      return;
+    }
     const data = buildIccDayReportData();
     if (!data) {
       showToast('No Duty Day loaded.');
@@ -6112,10 +6175,21 @@
     renderCacheInfo();
     renderHistoryDrawer();
     bindEvents();
+    // Write any pending (debounced) changes before the app is hidden, closed or reloaded
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') flushPersist();
+    });
+    window.addEventListener('pagehide', flushPersist);
+    window.addEventListener('beforeprint', () => renderPrintSheet());
     restorePaCollapsed();
     updateSummaryModeUI();
     updateClockAndNetwork();
     setInterval(updateClockAndNetwork, 1000);
+    // Warm jsPDF in the background once the app is up (keeps it off the startup path, but ready
+    // before Export so iPad Safari still treats the download as a direct tap)
+    setTimeout(() => {
+      if (window.OFPParser && window.OFPParser.loadLib) window.OFPParser.loadLib('jspdf');
+    }, 2500);
     registerServiceWorker();
   }
 

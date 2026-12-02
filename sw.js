@@ -2,7 +2,7 @@
  * FltSumm Service Worker (sw.js)
  * Offline-first precaching of core app shell + opportunistic caching of CDN libraries (pdf.js & jsPDF).
  */
-const CACHE_NAME = 'fltsumm-efb-v42';
+const CACHE_NAME = 'fltsumm-efb-v43';
 
 const CORE_ASSETS = [
   './',
@@ -54,7 +54,8 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
-const NETWORK_TIMEOUT_MS = 4000;
+// Slow airport / cockpit Wi-Fi: fall back to the cached copy quickly instead of stalling launch
+const NETWORK_TIMEOUT_MS = 1500;
 
 /**
  * App shell (same-origin): network-first so every file comes from the same deployed

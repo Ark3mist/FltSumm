@@ -560,7 +560,39 @@
    * @param {File} file
    * @returns {Promise<string>}
    */
+  /** Heavy CDN libraries, loaded only when first needed (saves ~0.7 MB of script parsing at app start). */
+  const LIB_URLS = {
+    pdfjs: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
+    jspdf: 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js',
+    tesseract: 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js'
+  };
+  const LIB_READY = {
+    pdfjs: () => Boolean(global.pdfjsLib),
+    jspdf: () => Boolean(global.jspdf && global.jspdf.jsPDF),
+    tesseract: () => Boolean(global.Tesseract && typeof global.Tesseract.recognize === 'function')
+  };
+  const libPromises = {};
+
+  function loadLib(name) {
+    if (LIB_READY[name] && LIB_READY[name]()) return Promise.resolve(true);
+    if (libPromises[name]) return libPromises[name];
+    libPromises[name] = new Promise((resolve) => {
+      const s = document.createElement('script');
+      s.src = LIB_URLS[name];
+      s.async = true;
+      s.onload = () => resolve(LIB_READY[name]());
+      s.onerror = () => {
+        delete libPromises[name]; // allow a retry later (e.g. back online)
+        s.remove();
+        resolve(false);
+      };
+      document.head.appendChild(s);
+    });
+    return libPromises[name];
+  }
+
   async function extractTextFromPDF(file) {
+    await loadLib('pdfjs');
     const pdfjsLib = global.pdfjsLib;
     if (!pdfjsLib) {
       throw new Error(
@@ -839,6 +871,7 @@
    * @returns {Promise<string>}
    */
   async function extractTextFromImage(file, onProgress) {
+    await loadLib('tesseract');
     const Tesseract = global.Tesseract;
     if (!Tesseract || typeof Tesseract.recognize !== 'function') {
       throw new Error(
@@ -880,6 +913,7 @@
     normalizeRegistration,
     parseOFPText,
     extractTextFromPDF,
-    extractTextFromImage
+    extractTextFromImage,
+    loadLib
   };
 })(window);

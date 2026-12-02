@@ -18,10 +18,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@600;700&display=swap">
   <link rel="stylesheet" href="./styles.css">
 
-  <!-- Client-side PDF parsing (pdf.js), OCR (tesseract.js) & PDF generation (jsPDF) via CDN with graceful offline fallbacks -->
-  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
-  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <!-- pdf.js, tesseract.js & jsPDF are loaded on demand (see OFPParser.loadLib); the service worker pre-caches them for offline use -->
   <script defer src="./airports.js"></script>
   <script defer src="./parser.js"></script>
   <script defer src="./crew_report.js"></script>
