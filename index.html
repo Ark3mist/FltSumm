@@ -469,75 +469,80 @@
           </div>
           <div class="crew-header-actions">
             <span class="field-hint">Names can be kept for the next sector</span>
-            <button type="button" class="btn btn-sm" id="btn-add-third-crew">+ 3rd Cockpit Crew</button>
+            <button type="button" class="btn btn-sm" id="btn-add-third-crew">+ Other Crew</button>
           </div>
         </div>
         <div class="panel-body">
           <div class="crew-compact">
-            <div class="field-group cc-name crew-ref-yellow" id="group-picName">
+            <div class="field-group cc-name cf-pic crew-ref-yellow" id="group-picName">
               <div class="field-label-row">
                 <label class="field-label" for="crew-pic-name">PIC</label>
                 <span class="field-source-badge" id="badge-picName" hidden></span>
               </div>
               <input type="text" id="crew-pic-name" class="input-control uppercase-input" placeholder="Full name" maxlength="60" autocomplete="off" spellcheck="false">
             </div>
-            <div class="field-group">
+            <div class="field-group cf-picsn">
               <label class="field-label" for="crew-pic-sn">PIC S/N</label>
               <input type="text" id="crew-pic-sn" class="input-control mono uppercase-input" placeholder="S/N" maxlength="20" autocomplete="off" spellcheck="false">
             </div>
-            <div class="field-group">
+            <div class="field-group cf-piclic">
               <label class="field-label" for="crew-pic-lic">PIC Licence No</label>
               <input type="text" id="crew-pic-lic" class="input-control mono uppercase-input" placeholder="Licence" maxlength="30" autocomplete="off" spellcheck="false">
             </div>
-            <div class="field-group">
-              <label class="field-label" for="crew-count">Crew</label>
-              <input type="number" id="crew-count" class="input-control mono" inputmode="numeric" min="0" max="99" step="1" placeholder="0">
-            </div>
-            <div class="field-group crew-ref-yellow">
-              <label class="field-label" for="pax-count">Pax</label>
-              <input type="number" id="pax-count" class="input-control mono" inputmode="numeric" min="0" max="999" step="1" placeholder="0">
-            </div>
 
-            <div class="field-group cc-name">
+            <div class="field-group cc-name cf-fo">
               <label class="field-label" for="crew-fo-name">FO</label>
               <input type="text" id="crew-fo-name" class="input-control uppercase-input" placeholder="Full name" maxlength="60" autocomplete="off" spellcheck="false">
             </div>
-            <div class="field-group">
+            <div class="field-group cf-fosn">
               <label class="field-label" for="crew-fo-sn">FO S/N</label>
               <input type="text" id="crew-fo-sn" class="input-control mono uppercase-input" placeholder="S/N" maxlength="20" autocomplete="off" spellcheck="false">
             </div>
-            <div class="field-group cc-name crew-ref-yellow">
+
+            <!-- Other Crew (SNY / Checker / Observer) — directly under FO -->
+            <div class="field-group cc-name cf-oth crew-third-row" id="group-thirdCrewName" hidden>
+              <div class="field-label-row">
+                <label class="field-label" for="crew-third-name">Other Crew</label>
+                <button type="button" class="crew-third-remove" id="btn-remove-third-crew" aria-label="Remove other crew">Remove</button>
+              </div>
+              <input type="text" id="crew-third-name" class="input-control uppercase-input" placeholder="Full name" maxlength="60" autocomplete="off" spellcheck="false">
+            </div>
+            <div class="field-group cf-othsn crew-third-row" hidden>
+              <label class="field-label" for="crew-third-sn">Other S/N</label>
+              <input type="text" id="crew-third-sn" class="input-control mono uppercase-input" placeholder="S/N" maxlength="20" autocomplete="off" spellcheck="false">
+            </div>
+            <div class="field-group cf-othrole crew-third-row" hidden>
+              <label class="field-label" for="crew-third-rank">Role</label>
+              <select id="crew-third-rank" class="input-control">
+                <option value="SNY">SNY</option>
+                <option value="CHECKER">Checker</option>
+                <option value="OBS">Obs</option>
+              </select>
+            </div>
+
+            <div class="field-group cc-name cf-icc crew-ref-yellow">
               <label class="field-label" for="crew-icc-name">ICC</label>
               <input type="text" id="crew-icc-name" class="input-control uppercase-input" placeholder="In-charge cabin crew" maxlength="60" autocomplete="off" spellcheck="false">
             </div>
-            <div class="field-group">
+            <div class="field-group cf-iccsn">
+              <label class="field-label" for="crew-icc-sn">ICC S/N</label>
+              <input type="text" id="crew-icc-sn" class="input-control mono uppercase-input" placeholder="S/N" maxlength="20" autocomplete="off" spellcheck="false">
+            </div>
+
+            <div class="field-group cf-crew">
+              <label class="field-label" for="crew-count">Crew</label>
+              <input type="number" id="crew-count" class="input-control mono" inputmode="numeric" min="0" max="99" step="1" placeholder="0">
+            </div>
+            <div class="field-group cf-pax crew-ref-yellow">
+              <label class="field-label" for="pax-count">Pax</label>
+              <input type="number" id="pax-count" class="input-control mono" inputmode="numeric" min="0" max="999" step="1" placeholder="0">
+            </div>
+            <div class="field-group cf-pob">
               <span class="field-label">POB</span>
               <div class="pob-tile" aria-live="polite">
                 <output class="pob-value mono" id="crew-pob" for="crew-count pax-count">--</output>
                 <span class="pob-label">Crew + Pax</span>
               </div>
-            </div>
-
-            <!-- 3rd Cockpit Crew (relief / check / observer) -->
-            <div class="field-group cc-name crew-third-row" id="group-thirdCrewName" hidden>
-              <div class="field-label-row">
-                <label class="field-label" for="crew-third-name">3rd Cockpit Crew</label>
-                <button type="button" class="crew-third-remove" id="btn-remove-third-crew" aria-label="Remove 3rd cockpit crew">Remove</button>
-              </div>
-              <input type="text" id="crew-third-name" class="input-control uppercase-input" placeholder="Full name" maxlength="60" autocomplete="off" spellcheck="false">
-            </div>
-            <div class="field-group crew-third-row" hidden>
-              <label class="field-label" for="crew-third-sn">3rd S/N</label>
-              <input type="text" id="crew-third-sn" class="input-control mono uppercase-input" placeholder="S/N" maxlength="20" autocomplete="off" spellcheck="false">
-            </div>
-            <div class="field-group crew-third-row" hidden>
-              <label class="field-label" for="crew-third-rank">3rd Role</label>
-              <select id="crew-third-rank" class="input-control">
-                <option value="CAPT">CAPT</option>
-                <option value="FO">FO</option>
-                <option value="SO">SO</option>
-                <option value="OBS">Observer</option>
-              </select>
             </div>
           </div>
 

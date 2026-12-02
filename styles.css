@@ -1790,6 +1790,32 @@ body {
   grid-column: span 2;
 }
 
+/* Landscape: PIC | S/N | Licence | Crew | Pax  /  FO | S/N | ICC | S/N  /  Other Crew | S/N | Role | POB */
+.crew-compact .cf-pic { order: 1; }
+.crew-compact .cf-picsn { order: 2; }
+.crew-compact .cf-piclic { order: 3; }
+.crew-compact .cf-crew { order: 4; }
+.crew-compact .cf-pax { order: 5; }
+.crew-compact .cf-fo { order: 6; }
+.crew-compact .cf-fosn { order: 7; }
+.crew-compact .cf-icc { order: 8; }
+.crew-compact .cf-iccsn { order: 9; }
+.crew-compact .cf-oth { order: 10; }
+.crew-compact .cf-othsn { order: 11; }
+.crew-compact .cf-othrole { order: 12; }
+.crew-compact .cf-pob { order: 13; grid-column: span 2; }
+
+@media (max-width: 960px) {
+  .crew-compact .cf-oth { order: 8; }
+  .crew-compact .cf-othsn { order: 9; }
+  .crew-compact .cf-othrole { order: 10; }
+  .crew-compact .cf-icc { order: 11; }
+  .crew-compact .cf-iccsn { order: 12; }
+  .crew-compact .cf-crew { order: 13; }
+  .crew-compact .cf-pax { order: 14; }
+  .crew-compact .cf-pob { order: 15; }
+}
+
 .crew-compact .field-group {
   gap: 0.25rem;
   min-width: 0;
@@ -2554,16 +2580,14 @@ body {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
-  /* Portrait / phone reading order: PIC row, FO row (+POB), ICC + Crew + Pax */
-  .crew-compact > :nth-child(1) { order: 1; }
-  .crew-compact > :nth-child(2) { order: 2; }
-  .crew-compact > :nth-child(3) { order: 3; }
-  .crew-compact > :nth-child(6) { order: 4; }
-  .crew-compact > :nth-child(7) { order: 5; }
-  .crew-compact > :nth-child(9) { order: 6; }
-  .crew-compact > :nth-child(8) { order: 7; }
-  .crew-compact > :nth-child(4) { order: 8; }
-  .crew-compact > :nth-child(5) { order: 9; }
+  /* Portrait / phone: PIC row, FO row, Other Crew row (under FO), ICC row, Crew + Pax + POB */
+  .crew-compact .cc-name {
+    grid-column: 1 / span 2;
+  }
+
+  .crew-compact .cf-crew {
+    grid-column-start: 1;
+  }
 
   .summary-grid {
     grid-template-columns: 1fr;
@@ -2967,6 +2991,26 @@ body {
 .sector-pill-add {
   border-style: dashed;
   color: var(--text-muted);
+}
+
+.sector-pill-del {
+  align-self: center;
+  width: 34px;
+  height: 34px;
+  margin-left: -0.3rem;
+  border-radius: 50%;
+  border: 1px solid var(--border-default);
+  background: var(--bg-panel-elevated);
+  color: var(--highlight-delay);
+  font-size: 1.15rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+
+.sector-pill-del:hover {
+  border-color: var(--highlight-delay);
 }
 
 /* ==========================================================================
