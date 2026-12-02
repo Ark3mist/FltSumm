@@ -1783,6 +1783,29 @@ body {
   font-size: 0.6rem;
 }
 
+.crew-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.crew-third-row[hidden] {
+  display: none;
+}
+
+.crew-third-remove {
+  margin-left: auto;
+  border: none;
+  background: none;
+  padding: 0 0.2rem;
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--highlight-delay);
+  cursor: pointer;
+}
+
 .crew-panel .panel-header {
   padding-top: 0.6rem;
   padding-bottom: 0.6rem;
@@ -3182,6 +3205,56 @@ body {
 
 .icc-table .is-ontime-cell {
   color: var(--status-ok);
+}
+
+.icc-table .icc-delay-reason {
+  display: block;
+  margin-top: 0.15rem;
+  font-weight: 500;
+}
+
+.icc-table .icc-delay-remarks {
+  display: block;
+  margin-top: 0.2rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.icc-table .icc-remarks-row td {
+  padding-top: 0;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.icc-table tfoot td {
+  border-top: 1px solid var(--border-default);
+  background: var(--bg-panel-elevated);
+  font-weight: 700;
+}
+
+.icc-table .num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.icc-status {
+  display: inline-block;
+  padding: 0.05rem 0.4rem;
+  border-radius: 6px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  border: 1px solid var(--border-default);
+  color: var(--text-secondary);
+}
+
+.icc-status.is-closed {
+  color: var(--status-ok);
+  border-color: currentColor;
+}
+
+.ask-actions .btn {
+  flex: 1 1 100%;
+  white-space: normal;
 }
 
 .icc-footnote {

@@ -17,7 +17,7 @@
 
   const TAB_ORDER = ['ofp', 'flight', 'oooi', 'summary', 'settings'];
   /** Crew identity fields offered for carry-over when a new sector starts. */
-  const CREW_KEEP_KEYS = ['picName', 'picStaffNo', 'picLicence', 'foName', 'foStaffNo', 'iccName'];
+  const CREW_KEEP_KEYS = ['picName', 'picStaffNo', 'picLicence', 'foName', 'foStaffNo', 'iccName', 'thirdCrewName', 'thirdCrewStaffNo', 'thirdCrewRank', 'thirdCrewShown'];
   const KG_PER_LB = 0.45359237;
   const DEFAULT_SETTINGS = {
     taxiOutMins: 15,
@@ -285,6 +285,10 @@
       picLicence: '',
       foName: '',
       foStaffNo: '',
+      thirdCrewName: '',
+      thirdCrewStaffNo: '',
+      thirdCrewRank: '',
+      thirdCrewShown: false,
       iccName: '',
       crewCount: '',
       paxCount: '',
@@ -397,8 +401,18 @@
       picLicence: document.getElementById('crew-pic-lic'),
       foName: document.getElementById('crew-fo-name'),
       foStaffNo: document.getElementById('crew-fo-sn'),
-      iccName: document.getElementById('crew-icc-name')
+      iccName: document.getElementById('crew-icc-name'),
+      thirdCrewName: document.getElementById('crew-third-name'),
+      thirdCrewStaffNo: document.getElementById('crew-third-sn')
     };
+    dom.crewThirdRank = document.getElementById('crew-third-rank');
+    dom.thirdCrewRows = Array.from(document.querySelectorAll('.crew-third-row'));
+    dom.btnAddThirdCrew = document.getElementById('btn-add-third-crew');
+    dom.btnRemoveThirdCrew = document.getElementById('btn-remove-third-crew');
+    dom.askModal = document.getElementById('ask-modal');
+    dom.askTitle = document.getElementById('ask-title');
+    dom.askMsg = document.getElementById('ask-msg');
+    dom.askActions = document.getElementById('ask-actions');
     dom.crewCount = document.getElementById('crew-count');
     dom.paxCount = document.getElementById('pax-count');
     dom.crewPob = document.getElementById('crew-pob');
@@ -575,6 +589,8 @@
     dom.daySummaryView = document.getElementById('day-summary-view');
     dom.iccDayBody = document.getElementById('icc-day-body');
     dom.sectorSummaryWrap = document.getElementById('sector-summary-wrap');
+    dom.dayFlightSummaryView = document.getElementById('day-flight-summary-view');
+    dom.dayFlightSummaryBody = document.getElementById('day-flight-summary-body');
     dom.btnIccShowScreen = document.getElementById('btn-icc-show-screen');
     dom.btnIccCopyText = document.getElementById('btn-icc-copy-text');
     dom.btnIccExportPdf = document.getElementById('btn-icc-export-pdf');
@@ -1156,6 +1172,236 @@
     const extras = [sn ? `S/N ${sn}` : '', lic ? `Lic ${lic}` : ''].filter(Boolean).join(', ');
     if (!name && !extras) return '';
     return `${name || '--'}${extras ? ` (${extras})` : ''}`;
+  }
+
+  function hasThirdCrew(rec) {
+    return Boolean(rec && (String(rec.thirdCrewName || '').trim() || String(rec.thirdCrewStaffNo || '').trim()));
+  }
+
+  function thirdCrewLabel(rec) {
+    const name = String(rec.thirdCrewName || '').trim() || '--';
+    const sn = String(rec.thirdCrewStaffNo || '').trim();
+    return `${name} (${rec.thirdCrewRank || 'CAPT'}${sn ? `, S/N ${sn}` : ''})`;
+  }
+
+  function normalizeThirdRank(rank) {
+    const r = String(rank || '').toUpperCase();
+    if (['CAPT', 'CPT', 'TRI', 'TRE'].includes(r)) return 'CAPT';
+    if (['FO', 'SFO'].includes(r)) return 'FO';
+    if (r === 'SO') return 'SO';
+    return 'OBS';
+  }
+
+  function renderThirdCrewVisibility() {
+    const show = Boolean(state.thirdCrewShown || hasThirdCrew(state));
+    (dom.thirdCrewRows || []).forEach((el) => {
+      el.hidden = !show;
+    });
+    if (dom.btnAddThirdCrew) dom.btnAddThirdCrew.hidden = show;
+  }
+
+  function addThirdCrew() {
+    if (state.isClosed) return;
+    state.thirdCrewShown = true;
+    if (!state.thirdCrewRank) state.thirdCrewRank = 'CAPT';
+    const n = intOrNull(String(state.crewCount));
+    let note = '';
+    if (n !== null) {
+      state.crewCount = n + 1;
+      note = ` Crew count ${n} \u2192 ${n + 1}.`;
+    }
+    syncInputsFromState();
+    recalculateAndRender();
+    saveActiveFlight();
+    if (dom.crewInputs.thirdCrewName) dom.crewInputs.thirdCrewName.focus();
+    showToast(`3rd cockpit crew added.${note}`);
+  }
+
+  function removeThirdCrew() {
+    if (state.isClosed) return;
+    const had = hasThirdCrew(state) || state.thirdCrewShown;
+    state.thirdCrewName = '';
+    state.thirdCrewStaffNo = '';
+    state.thirdCrewRank = '';
+    state.thirdCrewShown = false;
+    const n = intOrNull(String(state.crewCount));
+    let note = '';
+    if (had && n !== null && n > 0) {
+      state.crewCount = n - 1;
+      note = ` Crew count ${n} \u2192 ${n - 1}.`;
+    }
+    syncInputsFromState();
+    recalculateAndRender();
+    saveActiveFlight();
+    showToast(`3rd cockpit crew removed.${note}`);
+  }
+
+  /** Generic prompt dialog; resolves with the chosen button value, or 'cancel'. */
+  function askChoice({ title, message, buttons }) {
+    return new Promise((resolve) => {
+      if (!dom.askModal) {
+        resolve('cancel');
+        return;
+      }
+      dom.askTitle.textContent = title || '';
+      dom.askMsg.textContent = message || '';
+      dom.askActions.innerHTML = '';
+      const done = (value) => {
+        dom.askModal.hidden = true;
+        dom.askModal.removeEventListener('click', onBackdrop);
+        document.removeEventListener('keydown', onKey, true);
+        resolve(value);
+      };
+      const onKey = (e) => {
+        if (e.key === 'Escape') {
+          e.stopPropagation();
+          done('cancel');
+        }
+      };
+      const onBackdrop = (e) => {
+        if (e.target.closest('[data-ask-cancel]')) done('cancel');
+      };
+      (buttons || []).forEach((b) => {
+        const el = document.createElement('button');
+        el.type = 'button';
+        el.className = `btn btn-lg${b.primary ? ' btn-primary' : ''}`;
+        el.textContent = b.label;
+        el.addEventListener('click', () => done(b.value));
+        dom.askActions.appendChild(el);
+      });
+      dom.askModal.addEventListener('click', onBackdrop);
+      document.addEventListener('keydown', onKey, true);
+      dom.askModal.hidden = false;
+      setTimeout(() => {
+        const first = dom.askActions.querySelector('.btn');
+        if (first) first.focus();
+      }, 0);
+    });
+  }
+
+  function sectorRouteLabel(sec) {
+    return `${sec.depIata || sec.depIcao || '---'}\u2192${sec.arrIata || sec.arrIcao || '---'}`;
+  }
+
+  /** After Close Flight: offer to move to the next sector / day / summary. */
+  async function promptAfterClose() {
+    const closedLbl = `${state.flightNumber || 'Sector'} ${sectorRouteLabel(state)}`;
+    const day = dutyDay && dutyDay.days ? dutyDay.days[dutyDay.activeDayIndex] : null;
+
+    if (!day) {
+      const choice = await askChoice({
+        title: 'Flight Closed',
+        message: `${closedLbl} closed & saved to Flight History.\n\nStart the next sector now?`,
+        buttons: [
+          { label: 'Start Next Sector', value: 'new', primary: true },
+          { label: 'Not now', value: 'stay' }
+        ]
+      });
+      if (choice === 'new') handleNewSector();
+      return;
+    }
+
+    const curIdx = dutyDay.activeSectorIndex;
+    let nextIdx = day.sectors.findIndex((sec, i) => i > curIdx && !sec.isClosed);
+    if (nextIdx < 0) nextIdx = day.sectors.findIndex((sec) => !sec.isClosed);
+
+    if (nextIdx >= 0) {
+      const nx = day.sectors[nextIdx];
+      const stdTxt = nx.stdLocal ? ` \u2022 STD ${nx.stdLocal} LT` : nx.std ? ` \u2022 STD ${nx.std}Z` : '';
+      const choice = await askChoice({
+        title: 'Sector Closed',
+        message: `${closedLbl} closed & saved.\n\nMove to the next sector?\n${nextIdx + 1}. ${nx.flightNumber || 'Sector'} ${sectorRouteLabel(nx)}${stdTxt}`,
+        buttons: [
+          { label: `Go to ${nx.flightNumber || `Sector ${nextIdx + 1}`}`, value: 'next', primary: true },
+          { label: 'Stay on this sector', value: 'stay' }
+        ]
+      });
+      if (choice === 'next') {
+        switchDutySector(nextIdx);
+        switchTab('ofp');
+      }
+      return;
+    }
+
+    const nextDayIdx = dutyDay.activeDayIndex + 1 < dutyDay.days.length ? dutyDay.activeDayIndex + 1 : -1;
+    const buttons = [];
+    if (nextDayIdx >= 0) {
+      const nd = dutyDay.days[nextDayIdx];
+      buttons.push({ label: `Go to Day ${nextDayIdx + 1}${nd.date ? ` (${nd.date})` : ''}`, value: 'nextday', primary: true });
+    }
+    buttons.push({ label: 'View All Sectors Summary', value: 'summary', primary: nextDayIdx < 0 });
+    buttons.push({ label: 'Stay', value: 'stay' });
+    const choice = await askChoice({
+      title: `Day ${dutyDay.activeDayIndex + 1} Complete`,
+      message: `${closedLbl} closed & saved.\n\nAll ${day.sectors.length} sectors of Day ${dutyDay.activeDayIndex + 1} are closed.`,
+      buttons
+    });
+    if (choice === 'nextday') {
+      switchDutyDay(nextDayIdx);
+      switchTab('ofp');
+    } else if (choice === 'summary') {
+      switchTab('summary');
+      setSummaryMode('day');
+    }
+  }
+
+  /** Offer to add any extra flight-deck crew (beyond PIC & FO) found in the Crew Trip Report. */
+  async function maybePromptThirdCrew() {
+    if (!dutyDay || !Array.isArray(dutyDay.days)) return;
+    const extras = new Map();
+    dutyDay.days.forEach((d) =>
+      d.sectors.forEach((sec) => {
+        (sec.deckCrew || []).forEach((c) => {
+          if (!c) return;
+          const key = c.id || c.name;
+          if (!key) return;
+          if (c.id && (c.id === sec.picStaffNo || c.id === sec.foStaffNo)) return;
+          if (!c.id && (c.name === sec.picName || c.name === sec.foName)) return;
+          if (!extras.has(key)) extras.set(key, { member: c, flights: [] });
+          extras.get(key).flights.push(sec.flightNumber || '?');
+        });
+      })
+    );
+    if (extras.size === 0) return;
+
+    const list = [...extras.values()];
+    const pick = list[0];
+    const m = pick.member;
+    const more = list.length > 1
+      ? `\n\nAlso listed (not added): ${list.slice(1).map((e) => `${e.member.name} (${e.member.rank})`).join(', ')}`
+      : '';
+    const choice = await askChoice({
+      title: '3rd Cockpit Crew Found',
+      message: `The Crew Trip Report lists an additional flight-deck crew member:\n\n${m.name} (${m.rank}${m.id ? `, S/N ${m.id}` : ''})\nSectors: ${pick.flights.join(', ')}${more}\n\nAdd as 3rd cockpit crew on those sectors?`,
+      buttons: [
+        { label: 'Add 3rd Cockpit Crew', value: 'add', primary: true },
+        { label: 'Not now', value: 'skip' }
+      ]
+    });
+    if (choice !== 'add') return;
+
+    const key = m.id || m.name;
+    const rank = normalizeThirdRank(m.rank);
+    dutyDay.days.forEach((d) =>
+      d.sectors.forEach((sec) => {
+        if ((sec.deckCrew || []).some((c) => (c.id || c.name) === key)) {
+          sec.thirdCrewName = m.name || '';
+          sec.thirdCrewStaffNo = m.id || '';
+          sec.thirdCrewRank = rank;
+          sec.thirdCrewShown = true;
+        }
+      })
+    );
+    const cur = dutyDay.days[dutyDay.activeDayIndex].sectors[dutyDay.activeSectorIndex];
+    if (cur) {
+      ['thirdCrewName', 'thirdCrewStaffNo', 'thirdCrewRank', 'thirdCrewShown'].forEach((k) => {
+        state[k] = cur[k] !== undefined ? cur[k] : state[k];
+      });
+    }
+    syncInputsFromState();
+    recalculateAndRender();
+    saveActiveFlight();
+    showToast(`3rd cockpit crew added on ${pick.flights.length} sector(s).`);
   }
 
   function hasCrewNames(rec) {
@@ -1759,6 +2005,7 @@
     cards.push(`<div class="summary-card"><div class="summary-card-title">Crew &amp; Load</div><dl class="summary-rows">
       ${row('PIC', crewTxt(crewLine(state.picName, state.picStaffNo, state.picLicence)))}
       ${row('First Officer', crewTxt(crewLine(state.foName, state.foStaffNo, '')))}
+      ${hasThirdCrew(state) ? row(`3rd Crew (${escapeHtml(state.thirdCrewRank || 'CAPT')})`, crewTxt(crewLine(state.thirdCrewName, state.thirdCrewStaffNo, ''))) : ''}
       ${row('ICC', crewTxt(state.iccName))}
       ${row('Crew / Pax', `${pobS.crew !== null ? pobS.crew : '--'} / ${pobS.pax !== null ? pobS.pax : '--'}`)}
       ${row('POB', pobS.pob !== null ? String(pobS.pob) : dash, 'is-ofp')}
@@ -1971,8 +2218,10 @@
     dom.fltSta.value = state.sta || '';
     dom.fltPlannedFlightTime.value = state.plannedFlightTime || '';
     Object.entries(dom.crewInputs).forEach(([k, el]) => {
-      el.value = state[k] || '';
+      if (el) el.value = state[k] || '';
     });
+    if (dom.crewThirdRank) dom.crewThirdRank.value = state.thirdCrewRank || 'CAPT';
+    renderThirdCrewVisibility();
     dom.crewCount.value = state.crewCount === '' || state.crewCount === undefined ? '' : String(state.crewCount);
     dom.paxCount.value = state.paxCount === '' || state.paxCount === undefined ? '' : String(state.paxCount);
     dom.fltPlannedBlockTime.value = state.plannedBlockTime || '';
@@ -2077,7 +2326,10 @@
       dom.fltSta,
       dom.fltPlannedFlightTime,
       dom.fltPlannedBlockTime,
-      ...Object.values(dom.crewInputs),
+      ...Object.values(dom.crewInputs).filter(Boolean),
+      dom.crewThirdRank,
+      dom.btnAddThirdCrew,
+      dom.btnRemoveThirdCrew,
       dom.crewCount,
       dom.paxCount,
       dom.oooiOut,
@@ -2483,6 +2735,7 @@
     updateLockUI();
     recalculateAndRender();
     showToast(`Flight ${state.flightNumber} closed & saved to Flight History.`);
+    promptAfterClose();
   }
 
   function handleUnlockFlight() {
@@ -2557,6 +2810,7 @@
       'Keep the same crew for the next sector?\n' +
       `PIC: ${crewLine(state.picName, state.picStaffNo, state.picLicence) || '--'}\n` +
       `FO: ${crewLine(state.foName, state.foStaffNo, '') || '--'}\n` +
+      (hasThirdCrew(state) ? `3rd: ${thirdCrewLabel(state)}\n` : '') +
       `ICC: ${state.iccName || '--'}`;
     const choice = await askNewSectorChoice(msg);
     if (choice === 'cancel') return;
@@ -2961,6 +3215,7 @@
             <th>Pilot in Command</th><td>${escapeHtml(crewLine(rec.picName, rec.picStaffNo, rec.picLicence) || '--')}</td>
             <th>First Officer</th><td>${escapeHtml(crewLine(rec.foName, rec.foStaffNo, '') || '--')}</td>
           </tr>
+          ${hasThirdCrew(rec) ? `<tr><th>3rd Cockpit Crew</th><td colspan="3">${escapeHtml(thirdCrewLabel(rec))}</td></tr>` : ''}
           <tr>
             <th>ICC</th><td>${escapeHtml(rec.iccName || '--')}</td>
             <th>POB (Crew + Pax)</th><td>${pobInfo(rec).pob !== null ? `<strong>${pobInfo(rec).pob}</strong> (${pobInfo(rec).crew} + ${pobInfo(rec).pax})` : '--'}</td>
@@ -3189,7 +3444,7 @@
     const pobP = pobInfo(rec);
     drawFullRow(
       'Flight Crew',
-      `PIC: ${crewLine(rec.picName, rec.picStaffNo, rec.picLicence) || '--'}   |   FO: ${crewLine(rec.foName, rec.foStaffNo, '') || '--'}`,
+      `PIC: ${crewLine(rec.picName, rec.picStaffNo, rec.picLicence) || '--'}   |   FO: ${crewLine(rec.foName, rec.foStaffNo, '') || '--'}${hasThirdCrew(rec) ? `   |   3rd: ${thirdCrewLabel(rec)}` : ''}`,
       false
     );
     drawFullRow(
@@ -3455,6 +3710,7 @@
       sec.cabinPositions || {}
     );
     base.cabinPositionsReassign = [];
+    base.deckCrew = Array.isArray(sec.deckCrew) ? sec.deckCrew.map((c) => Object.assign({}, c)) : [];
     base.ofpAttached = false;
     return base;
   }
@@ -3557,6 +3813,7 @@
       `<strong>Crew Trip Report Loaded — Day ${safeDayIdx + 1} (${activeDay.sectors.length} sectors):</strong> ${escapeHtml(fltList)}.` +
       `<br>PIC, FO, ICC &amp; B737 cabin roster auto-filled${escapeHtml(stepDownNote)}. Upload each sector's OFP PDF as fuel is finalized to sync UTC &amp; Local Time.`;
     showToast(`Duty Day loaded: ${activeDay.sectors.length} sectors ready`);
+    maybePromptThirdCrew();
   }
 
   function switchDutyDay(dayIndex) {
@@ -3879,6 +4136,7 @@
     dom.btnSummaryModeSector.setAttribute('aria-pressed', String(!isDay));
     dom.btnSummaryModeDay.setAttribute('aria-pressed', String(isDay));
     dom.daySummaryView.hidden = !isDay;
+    if (dom.dayFlightSummaryView) dom.dayFlightSummaryView.hidden = !isDay;
     dom.sectorSummaryWrap.hidden = isDay;
     if (isDay) {
       renderDaySummary();
@@ -3891,19 +4149,30 @@
   }
 
   function formatDelayCell(variance, isDelayed, code, remarks) {
-    if (variance === null || variance === undefined) return { short: '--', isDelayed: false };
-    if (!isDelayed) {
-      return {
-        short: variance === 0 ? 'On Time' : `${variance}m early`,
-        isDelayed: false
-      };
+    const rem = String(remarks || '').trim();
+    if (variance === null || variance === undefined) {
+      return { short: rem ? `-- \u2014 Remarks: ${rem}` : '--', head: '--', reason: '', remarks: rem, isDelayed: false };
     }
-    const codePart = code ? `Code ${code}` : 'No code';
-    const remPart = remarks ? ` — ${remarks}` : '';
+    if (!isDelayed) {
+      const head = variance === 0 ? 'On Time' : `${variance}m early`;
+      return { short: rem ? `${head} \u2014 Remarks: ${rem}` : head, head, reason: '', remarks: rem, isDelayed: false };
+    }
+    const head = `+${variance}m`;
+    const reason = code ? IATA_CODE_MAP[code] || `Code ${code}` : 'No delay code entered';
     return {
-      short: `+${variance}m (${codePart}${remPart})`,
+      short: `${head} \u2014 ${reason}${rem ? ` \u2014 Remarks: ${rem}` : ''}`,
+      head,
+      reason,
+      remarks: rem,
       isDelayed: true
     };
+  }
+
+  function delayCellHtml(d) {
+    const parts = [`<strong>${escapeHtml(d.head)}</strong>`];
+    if (d.reason) parts.push(`<span class="icc-delay-reason">${escapeHtml(d.reason)}</span>`);
+    if (d.remarks) parts.push(`<span class="icc-delay-remarks">Remarks: ${escapeHtml(d.remarks)}</span>`);
+    return parts.join('');
   }
 
   function buildIccDayReportData() {
@@ -3912,14 +4181,10 @@
     const day = dutyDay.days[dutyDay.activeDayIndex];
     const CR = window.CrewReportParser;
 
-    let totalBlockMins = 0;
-    let totalFlightMins = 0;
     let delayedCount = 0;
 
     const rows = day.sectors.map((sec, idx) => {
       const m = computeDerivedMetrics(sec);
-      if (m.blockMins !== null) totalBlockMins += m.blockMins;
-      if (m.flightMins !== null) totalFlightMins += m.flightMins;
       if (m.isDepDelayed || m.isArrDelayed) delayedCount++;
 
       // Resolve Dep/Arr Local Time offsets (re-derive if std/sta entered manually)
@@ -3963,12 +4228,15 @@
         atdLt,
         stdAtd: `${stdLt} / ${atdLt}`,
         depDelayText: depDly.short,
+        depDelay: depDly,
         isDepDelayed: depDly.isDelayed,
         staLt,
         ataLt,
         staAta: `${staLt} / ${ataLt}`,
         arrDelayText: arrDly.short,
+        arrDelay: arrDly,
         isArrDelayed: arrDly.isDelayed,
+        remarks: String(sec.remarks || '').trim(),
         pax: sec.paxCount !== '' && sec.paxCount !== null && sec.paxCount !== undefined ? String(sec.paxCount) : '--',
         isClosed: Boolean(sec.isClosed)
       };
@@ -4015,20 +4283,17 @@
       }
     }
 
+    const thirdSec = day.sectors.find((sec) => hasThirdCrew(sec));
+
     return {
+      dayNumber: dutyDay.activeDayIndex + 1,
       date: day.date || firstSec.date || getTodayUTC(),
-      pairing: dutyDay.pairing || '',
-      reportLocal: day.reportLocal || '',
-      debriefLocal: day.debriefLocal || '',
-      dutyHours: day.dutyHours || '',
-      hotel: day.hotel || '',
       picName: firstSec.picName || dutyDay.pilotName || '',
       picStaffNo: firstSec.picStaffNo || dutyDay.pilotStaffNo || '',
       foName: firstSec.foName || '',
       foStaffNo: firstSec.foStaffNo || '',
+      thirdCrew: thirdSec ? thirdCrewLabel(thirdSec) : '',
       iccName: firstSec.iccName || '',
-      totalBlock: totalBlockMins > 0 ? formatMinutesHHMM(totalBlockMins) : '--:--',
-      totalFlight: totalFlightMins > 0 ? formatMinutesHHMM(totalFlightMins) : '--:--',
       delayedCount,
       rows,
       cabinPositionsSummary,
@@ -4043,11 +4308,9 @@
 
     const metaItems = [
       `<div><span class="icc-meta-label">Date</span><strong class="mono">${escapeHtml(data.date)}</strong></div>`,
-      data.pairing ? `<div><span class="icc-meta-label">Pairing</span><strong class="mono">${escapeHtml(data.pairing)}</strong></div>` : '',
-      data.reportLocal ? `<div><span class="icc-meta-label">Report / Debrief</span><strong class="mono">${escapeHtml(data.reportLocal)} / ${escapeHtml(data.debriefLocal || '--:--')} LT</strong></div>` : '',
       `<div><span class="icc-meta-label">PIC</span><strong>${escapeHtml(data.picName || '--')}${data.picStaffNo ? ` (${escapeHtml(data.picStaffNo)})` : ''}</strong></div>`,
       `<div><span class="icc-meta-label">FO</span><strong>${escapeHtml(data.foName || '--')}${data.foStaffNo ? ` (${escapeHtml(data.foStaffNo)})` : ''}</strong></div>`,
-      `<div><span class="icc-meta-label">Total Block / Flt</span><strong class="mono">${escapeHtml(data.totalBlock)} / ${escapeHtml(data.totalFlight)}</strong></div>`
+      data.thirdCrew ? `<div><span class="icc-meta-label">3rd Cockpit Crew</span><strong>${escapeHtml(data.thirdCrew)}</strong></div>` : ''
     ].filter(Boolean);
 
     const cabinHtml = data.cabinPositionsSummary.length
@@ -4074,11 +4337,11 @@
           <td class="mono"><strong>${escapeHtml(r.flightNumber)}</strong></td>
           <td class="mono">${escapeHtml(r.sector)}</td>
           <td class="mono">${escapeHtml(r.stdAtd)}</td>
-          <td class="${r.isDepDelayed ? 'is-delay-cell' : 'is-ontime-cell'}">${escapeHtml(r.depDelayText)}</td>
+          <td class="${r.isDepDelayed ? 'is-delay-cell' : 'is-ontime-cell'}">${delayCellHtml(r.depDelay)}</td>
           <td class="mono">${escapeHtml(r.staAta)}</td>
-          <td class="${r.isArrDelayed ? 'is-delay-cell' : 'is-ontime-cell'}">${escapeHtml(r.arrDelayText)}</td>
+          <td class="${r.isArrDelayed ? 'is-delay-cell' : 'is-ontime-cell'}">${delayCellHtml(r.arrDelay)}</td>
           <td class="mono" style="text-align:right;">${escapeHtml(r.pax)}</td>
-        </tr>`
+        </tr>${r.remarks ? `<tr class="icc-remarks-row"><td></td><td colspan="6"><strong>Sector remarks:</strong> ${escapeHtml(r.remarks)}</td></tr>` : ''}`
       )
       .join('');
 
@@ -4105,14 +4368,203 @@
     `;
   }
 
+  /** Per-sector OOOI / block / fuel for every sector of the active duty day, with day totals. */
+  function buildDayFlightSummaryData() {
+    if (!dutyDay || !dutyDay.days[dutyDay.activeDayIndex]) return null;
+    const day = dutyDay.days[dutyDay.activeDayIndex];
+    const units = new Set();
+    const tot = { block: 0, flight: 0, tripKg: 0, blockFuelKg: 0, pax: 0, nBlock: 0, nFlight: 0, nTrip: 0, nBlockFuel: 0, nPax: 0, closed: 0, delayed: 0 };
+    const toKg = (v, unit) => (unit === 'lbs' ? v * KG_PER_LB : v);
+
+    const rows = day.sectors.map((sec, idx) => {
+      const m = computeDerivedMetrics(sec);
+      const unit = sec.fuelUnit === 'lbs' ? 'lbs' : 'kg';
+      if (m.blockMins !== null) {
+        tot.block += m.blockMins;
+        tot.nBlock++;
+      }
+      if (m.flightMins !== null) {
+        tot.flight += m.flightMins;
+        tot.nFlight++;
+      }
+      if (m.tripBurn !== null) {
+        tot.tripKg += toKg(m.tripBurn, unit);
+        tot.nTrip++;
+        units.add(unit);
+      }
+      if (m.blockFuelUsed !== null) {
+        tot.blockFuelKg += toKg(m.blockFuelUsed, unit);
+        tot.nBlockFuel++;
+        units.add(unit);
+      }
+      const pax = intOrNull(String(sec.paxCount));
+      if (pax !== null) {
+        tot.pax += pax;
+        tot.nPax++;
+      }
+      if (sec.isClosed) tot.closed++;
+      if (m.isDepDelayed || m.isArrDelayed) tot.delayed++;
+      const fuelTxt = (v) => (v !== null && v !== undefined ? `${formatNumber(v)} ${unit.toUpperCase()}` : '--');
+      return {
+        index: idx + 1,
+        flightNumber: sec.flightNumber || `SEC ${idx + 1}`,
+        sector: sectorRouteLabel(sec).replace('\u2192', '-'),
+        registration: sec.registration || '--',
+        out: sec.out || '--:--',
+        off: sec.off || '--:--',
+        on: sec.on || '--:--',
+        in: sec.in || '--:--',
+        block: m.blockMins !== null ? formatMinutesHHMM(m.blockMins) : '--:--',
+        flight: m.flightMins !== null ? formatMinutesHHMM(m.flightMins) : '--:--',
+        trip: fuelTxt(m.tripBurn),
+        blockFuel: fuelTxt(m.blockFuelUsed),
+        pax: pax !== null ? String(pax) : '--',
+        status: sec.isClosed ? 'CLOSED' : sec.out ? 'OPEN' : 'PENDING',
+        isClosed: Boolean(sec.isClosed)
+      };
+    });
+
+    // Totals in the common fuel unit; KG if sectors were logged in mixed units
+    const totUnit = units.size === 1 ? [...units][0] : 'kg';
+    const fromKg = (kg) => (totUnit === 'lbs' ? kg / KG_PER_LB : kg);
+    const fuelTot = (kg, n) => (n > 0 ? `${formatNumber(Math.round(fromKg(kg)))} ${totUnit.toUpperCase()}` : '--');
+
+    return {
+      rows,
+      totals: {
+        block: tot.nBlock ? formatMinutesHHMM(tot.block) : '--:--',
+        flight: tot.nFlight ? formatMinutesHHMM(tot.flight) : '--:--',
+        trip: fuelTot(tot.tripKg, tot.nTrip),
+        blockFuel: fuelTot(tot.blockFuelKg, tot.nBlockFuel),
+        pax: tot.nPax ? String(tot.pax) : '--',
+        closed: tot.closed,
+        delayed: tot.delayed,
+        count: rows.length,
+        mixedUnits: units.size > 1,
+        partial: tot.nBlock < rows.length
+      }
+    };
+  }
+
+  function buildDayFlightSummaryHtml(data) {
+    if (!data) return '';
+    const t = data.totals;
+    const body = data.rows
+      .map(
+        (r) => `<tr>
+          <td class="mono"><strong>${escapeHtml(r.flightNumber)}</strong></td>
+          <td class="mono">${escapeHtml(r.sector)}</td>
+          <td class="mono">${escapeHtml(r.registration)}</td>
+          <td class="mono">${escapeHtml(r.out)} / ${escapeHtml(r.off)}</td>
+          <td class="mono">${escapeHtml(r.on)} / ${escapeHtml(r.in)}</td>
+          <td class="mono num">${escapeHtml(r.block)}</td>
+          <td class="mono num">${escapeHtml(r.flight)}</td>
+          <td class="mono num">${escapeHtml(r.trip)}</td>
+          <td class="mono num">${escapeHtml(r.blockFuel)}</td>
+          <td class="mono num">${escapeHtml(r.pax)}</td>
+          <td><span class="icc-status${r.isClosed ? ' is-closed' : ''}">${escapeHtml(r.status)}</span></td>
+        </tr>`
+      )
+      .join('');
+    return `
+      <div class="icc-table-wrap">
+        <table class="icc-table">
+          <thead>
+            <tr>
+              <th>Flight</th><th>Sector</th><th>Reg</th><th>OUT / OFF (Z)</th><th>ON / IN (Z)</th>
+              <th class="num">Block</th><th class="num">Flight</th><th class="num">Trip Burn</th><th class="num">Block Fuel</th><th class="num">PAX</th><th>Status</th>
+            </tr>
+          </thead>
+          <tbody>${body}</tbody>
+          <tfoot>
+            <tr>
+              <td colspan="5">Day total &bull; ${t.closed}/${t.count} closed &bull; ${t.delayed} delayed</td>
+              <td class="mono num">${escapeHtml(t.block)}</td>
+              <td class="mono num">${escapeHtml(t.flight)}</td>
+              <td class="mono num">${escapeHtml(t.trip)}</td>
+              <td class="mono num">${escapeHtml(t.blockFuel)}</td>
+              <td class="mono num">${escapeHtml(t.pax)}</td>
+              <td></td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+      <div class="icc-footnote">Totals include only sectors with times / fuel entered${t.partial ? ' \u2014 some sectors are still incomplete' : ''}.${t.mixedUnits ? ' Fuel totals converted to KG (sectors logged in mixed units).' : ''}</div>
+    `;
+  }
+
+  function drawDayFlightSummaryPdf(doc, y, margin, pageW, pageH) {
+    const data = buildDayFlightSummaryData();
+    if (!data || !data.rows.length) return y;
+    const cols = [
+      { label: 'Flight', w: 22, k: 'flightNumber' },
+      { label: 'Sector', w: 22, k: 'sector' },
+      { label: 'Reg', w: 18, k: 'registration' },
+      { label: 'OUT / OFF (Z)', w: 30, k: 'outOff' },
+      { label: 'ON / IN (Z)', w: 30, k: 'onIn' },
+      { label: 'Block', w: 18, k: 'block' },
+      { label: 'Flight', w: 18, k: 'flight' },
+      { label: 'Trip Burn', w: 32, k: 'trip' },
+      { label: 'Block Fuel', w: 32, k: 'blockFuel' },
+      { label: 'PAX', w: 16, k: 'pax' },
+      { label: 'Status', w: 35, k: 'status' }
+    ];
+    const rowH = 7;
+    const need = 14 + rowH * (data.rows.length + 2);
+    if (y + need > pageH - 12) {
+      doc.addPage();
+      y = 14;
+    } else {
+      y += 9;
+    }
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10.5);
+    doc.setTextColor(15, 23, 42);
+    doc.text('ALL SECTORS FLIGHT SUMMARY (UTC)', margin, y);
+    y += 3;
+
+    const drawRow = (vals, opts) => {
+      if (opts.fill) {
+        doc.setFillColor(...opts.fill);
+        doc.rect(margin, y, pageW - margin * 2, rowH, 'F');
+      }
+      doc.setDrawColor(203, 213, 225);
+      doc.rect(margin, y, pageW - margin * 2, rowH);
+      doc.setFont('helvetica', opts.bold ? 'bold' : 'normal');
+      doc.setTextColor(...(opts.color || [15, 23, 42]));
+      let x = margin;
+      cols.forEach((c, i) => {
+        if (vals[i] !== undefined && vals[i] !== null) doc.text(String(vals[i]), x + 2, y + 4.8);
+        x += c.w;
+      });
+      y += rowH;
+    };
+
+    doc.setFontSize(8.4);
+    drawRow(cols.map((c) => c.label), { fill: [15, 23, 42], bold: true, color: [255, 255, 255] });
+    data.rows.forEach((r, idx) => {
+      drawRow(
+        [r.flightNumber, r.sector, r.registration, `${r.out} / ${r.off}`, `${r.on} / ${r.in}`, r.block, r.flight, r.trip, r.blockFuel, r.pax, r.status],
+        { fill: idx % 2 === 1 ? [241, 245, 249] : null }
+      );
+    });
+    const t = data.totals;
+    drawRow(['DAY TOTAL', '', '', `${t.closed}/${t.count} closed`, `${t.delayed} delayed`, t.block, t.flight, t.trip, t.blockFuel, t.pax, ''], {
+      fill: [226, 232, 240],
+      bold: true
+    });
+    return y;
+  }
+
   function renderDaySummary() {
     if (!dom.iccDayBody) return;
     const data = buildIccDayReportData();
     const html = buildIccDayReportHtml(data);
     dom.iccDayBody.innerHTML = html;
+    if (dom.dayFlightSummaryBody) dom.dayFlightSummaryBody.innerHTML = buildDayFlightSummaryHtml(buildDayFlightSummaryData());
     if (dom.iccShowModal && !dom.iccShowModal.hidden && dom.iccShowBody) {
       dom.iccShowBody.innerHTML = html;
-      dom.iccShowSub.textContent = data ? `${data.date}${data.pairing ? ` \u2022 ${data.pairing}` : ''} \u2022 ${data.rows.length} Sectors` : '';
+      dom.iccShowSub.textContent = data ? `${data.date} \u2022 ${data.rows.length} Sectors` : '';
     }
   }
 
@@ -4123,7 +4575,7 @@
       showToast('Load a Crew Trip Report first.');
       return;
     }
-    dom.iccShowSub.textContent = `${data.date}${data.pairing ? ` \u2022 ${data.pairing}` : ''} \u2022 ${data.rows.length} Sectors (Local Time)`;
+    dom.iccShowSub.textContent = `${data.date} \u2022 ${data.rows.length} Sectors (Local Time)`;
     dom.iccShowBody.innerHTML = buildIccDayReportHtml(data);
     dom.iccShowModal.hidden = false;
   }
@@ -4134,11 +4586,8 @@
 
   function buildIccPlainText(data) {
     const lines = [];
-    lines.push(`END-OF-DAY ICC DELAY REPORT — ${data.date}${data.pairing ? ` (${data.pairing})` : ''}`);
-    if (data.reportLocal) {
-      lines.push(`Duty: Report ${data.reportLocal} LT | Debrief ${data.debriefLocal || '--:--'} LT${data.dutyHours ? ` | DH ${data.dutyHours}` : ''}`);
-    }
-    lines.push(`PIC: ${data.picName || '--'}${data.picStaffNo ? ` (${data.picStaffNo})` : ''} | FO: ${data.foName || '--'}`);
+    lines.push(`END-OF-DAY ICC DELAY REPORT — ${data.date}`);
+    lines.push(`PIC: ${data.picName || '--'}${data.picStaffNo ? ` (${data.picStaffNo})` : ''} | FO: ${data.foName || '--'}${data.thirdCrew ? ` | 3rd: ${data.thirdCrew}` : ''}`);
     if (data.cabinPositionsSummary.length) {
       lines.push('');
       lines.push('B737 CABIN POSITIONS:');
@@ -4156,6 +4605,7 @@
       lines.push(`${r.index}. ${r.flightNumber} (${r.sector}) | PAX: ${r.pax}`);
       lines.push(`   STD/ATD: ${r.stdAtd} | Dep: ${r.depDelayText}`);
       lines.push(`   STA/ATA: ${r.staAta} | Arr: ${r.arrDelayText}`);
+      if (r.remarks) lines.push(`   Remarks: ${r.remarks}`);
     });
     return lines.join('\n');
   }
@@ -4216,19 +4666,12 @@
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9.5);
     doc.setTextColor(71, 85, 105);
-    const subParts = [
-      `Date: ${data.date}`,
-      data.pairing ? `Pairing: ${data.pairing}` : '',
-      data.reportLocal ? `Report: ${data.reportLocal} LT` : '',
-      data.debriefLocal ? `Debrief: ${data.debriefLocal} LT` : '',
-      `Total Block: ${data.totalBlock} | Flt: ${data.totalFlight}`
-    ].filter(Boolean);
     y += 5.5;
-    doc.text(subParts.join('   |   '), margin, y);
+    doc.text(`Date: ${data.date}`, margin, y);
 
     y += 5;
     doc.text(
-      `PIC: ${data.picName || '--'}${data.picStaffNo ? ` (${data.picStaffNo})` : ''}     FO: ${data.foName || '--'}${data.foStaffNo ? ` (${data.foStaffNo})` : ''}`,
+      `PIC: ${data.picName || '--'}${data.picStaffNo ? ` (${data.picStaffNo})` : ''}     FO: ${data.foName || '--'}${data.foStaffNo ? ` (${data.foStaffNo})` : ''}${data.thirdCrew ? `     3rd: ${data.thirdCrew}` : ''}`,
       margin,
       y
     );
@@ -4289,11 +4732,17 @@
     // Table Rows
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.6);
+    const pageH = doc.internal.pageSize.getHeight();
     data.rows.forEach((r, idx) => {
       const depLines = doc.splitTextToSize(r.depDelayText, cols[3].w - 4);
       const arrLines = doc.splitTextToSize(r.arrDelayText, cols[5].w - 4);
+      const remLines = r.remarks ? doc.splitTextToSize(`Sector remarks: ${r.remarks}`, pageW - margin * 2 - cols[0].w - 4) : [];
       const lineCount = Math.max(1, depLines.length, arrLines.length);
-      const rowH = Math.max(8.5, lineCount * 4.5 + 3.5);
+      const rowH = Math.max(8.5, lineCount * 4.5 + 3.5) + remLines.length * 4.2;
+      if (y + rowH > pageH - 14) {
+        doc.addPage();
+        y = 14;
+      }
 
       if (idx % 2 === 1) {
         doc.setFillColor(241, 245, 249);
@@ -4330,20 +4779,28 @@
       doc.setTextColor(15, 23, 42);
       doc.text(r.pax, cx + 2, y + 5.2);
 
+      if (remLines.length) {
+        doc.setTextColor(71, 85, 105);
+        doc.text(remLines, margin + cols[0].w + 2, y + Math.max(8.5, lineCount * 4.5 + 3.5) - 0.5);
+        doc.setTextColor(15, 23, 42);
+      }
+
       y += rowH;
     });
+
+    y = drawDayFlightSummaryPdf(doc, y, margin, pageW, pageH);
 
     // Footer
     y += 7;
     doc.setFontSize(8);
     doc.setTextColor(100, 116, 139);
     doc.text(
-      `Generated by FltSumm EFB (${getCurrentUTCHHMM()}Z) — All sector times in Local Time (LT).`,
+      `Generated by FltSumm EFB (${getCurrentUTCHHMM()}Z) — ICC table in Local Time (LT); flight summary in UTC.`,
       margin,
       y
     );
 
-    const filename = `${(data.date || getTodayUTC()).replace(/[^0-9-]/g, '')}_ICC_Delay_Report.pdf`;
+    const filename = `${(data.date || getTodayUTC()).replace(/[^0-9-]/g, '')}_ICC_All_Sectors_Report.pdf`;
     doc.save(filename);
     showToast(`Exported ${filename}`);
   }
@@ -4548,6 +5005,7 @@
     });
 
     Object.entries(dom.crewInputs).forEach(([key, el]) => {
+      if (!el) return;
       el.addEventListener('input', () => {
         const pos = el.selectionStart;
         el.value = el.value.toUpperCase();
@@ -4558,6 +5016,15 @@
         saveActiveFlight();
       });
     });
+    if (dom.btnAddThirdCrew) dom.btnAddThirdCrew.addEventListener('click', addThirdCrew);
+    if (dom.btnRemoveThirdCrew) dom.btnRemoveThirdCrew.addEventListener('click', removeThirdCrew);
+    if (dom.crewThirdRank) {
+      dom.crewThirdRank.addEventListener('change', () => {
+        state.thirdCrewRank = dom.crewThirdRank.value;
+        recalculateAndRender();
+        saveActiveFlight();
+      });
+    }
     [
       [dom.crewCount, 'crewCount'],
       [dom.paxCount, 'paxCount']
