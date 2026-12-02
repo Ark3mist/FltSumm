@@ -2071,6 +2071,43 @@ body {
   flex: 1 1 130px;
 }
 
+/* Crew Trip Report duty-day picker: full-width, wrapping two-line options that stay inside the panel */
+.choice-modal-actions .choice-day-option,
+.choice-modal-actions .choice-day-cancel {
+  flex: 1 1 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.choice-day-option {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0.2rem;
+  text-align: left;
+  white-space: normal;
+}
+
+.choice-day-title,
+.choice-day-route {
+  display: block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.choice-day-route {
+  font-size: 0.8rem;
+  font-weight: 500;
+  opacity: 0.85;
+  line-height: 1.4;
+}
+
+#crew-day-modal .choice-modal-panel {
+  width: min(560px, 100%);
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+}
+
 .cache-box {
   display: flex;
   align-items: center;

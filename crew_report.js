@@ -431,7 +431,7 @@
     let pairing = '';
 
     const headerPipeMatch = scheduleText.match(
-      /^[^\S\n]*([A-Z][A-Z'.\-\s]{2,55}?)\s*\|\s*(\d{5,8})\s*\|\s*([A-Z0-9]{2,6})\s*\|\s*([A-Z]{3})\s*\|\s*([A-Z]{2,5})(?:\s+([A-Z0-9\-\/]+))?/im
+      /^[^\S\n]*([A-Z][A-Z'.\- \t]{2,55}?)[^\S\n]*\|\s*(\d{5,8})\s*\|\s*([A-Z0-9]{2,6})\s*\|\s*([A-Z]{3})\s*\|\s*([A-Z]{2,5})(?:\s+([A-Z0-9\-\/]+))?/im
     );
     if (headerPipeMatch) {
       pilotName = cleanCrewName(headerPipeMatch[1]);
@@ -443,7 +443,7 @@
     } else {
       // Fallback: pdf.js may strip pipe characters into spaces
       const headerSpaceMatch = scheduleText.match(
-        /^[^\S\n]*([A-Z][A-Z'.\-\s]{3,55}?)\s+(\d{5,8})\s+([0-9A-Z]{3,5})\s+([A-Z]{3})\s+(CAPT|FO|SFO|LS|FS)\s+([A-Z0-9\-]+\/\d{6,8}\/[A-Z])/im
+        /^[^\S\n]*([A-Z][A-Z'.\- \t]{3,55}?)[^\S\n]+(\d{5,8})\s+([0-9A-Z]{3,5})\s+([A-Z]{3})\s+(CAPT|FO|SFO|LS|FS)\s+([A-Z0-9\-]+\/\d{6,8}\/[A-Z])/im
       );
       if (headerSpaceMatch) {
         pilotName = cleanCrewName(headerSpaceMatch[1]);

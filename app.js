@@ -3491,9 +3491,8 @@
       const flts = d.sectors.map((s) => `${s.flightNumber} ${s.depIata}\u2192${s.arrIata}`).join(' \u2022 ');
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = `btn btn-lg ${idx === 0 ? 'btn-primary' : ''}`;
-      btn.style.textAlign = 'left';
-      btn.innerHTML = `<strong>Day ${idx + 1}: ${escapeHtml(d.date || 'Duty Day')} (${d.sectors.length} sectors)</strong><br><small style="opacity:0.85;">${escapeHtml(flts)}</small>`;
+      btn.className = `btn btn-lg choice-day-option ${idx === 0 ? 'btn-primary' : ''}`;
+      btn.innerHTML = `<strong class="choice-day-title">Day ${idx + 1}: ${escapeHtml(d.date || 'Duty Day')} (${d.sectors.length} sectors)</strong><small class="choice-day-route">${escapeHtml(flts)}</small>`;
       btn.addEventListener('click', () => {
         closeCrewDayPicker();
         applyCrewReportToDutyDay(parsed, idx);
@@ -3503,7 +3502,7 @@
 
     const cancelBtn = document.createElement('button');
     cancelBtn.type = 'button';
-    cancelBtn.className = 'btn btn-lg';
+    cancelBtn.className = 'btn btn-lg choice-day-cancel';
     cancelBtn.textContent = 'Cancel';
     cancelBtn.addEventListener('click', closeCrewDayPicker);
     dom.crewDayOptions.appendChild(cancelBtn);
