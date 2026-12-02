@@ -2921,34 +2921,27 @@
     dom.btnOpenHistory.setAttribute('aria-expanded', 'false');
   }
 
-  /** Erase every FltSumm record on this device (keeps only the Day / Night display choice). */
+  /** Start fresh: clear the OFP parser, current flight and loaded duty day. Keeps History, settings, PIC licences and custom PA. */
   async function eraseAllData() {
-    const n = historyRecords.length;
     const choice = await askChoice({
-      title: 'Erase All Data?',
+      title: 'Start Fresh?',
       message:
-        'This permanently deletes everything FltSumm has stored on this device:\n\n' +
-        '\u2022 The sector you are working on\n' +
-        '\u2022 The loaded Crew Trip Report / duty day\n' +
-        `\u2022 Flight History (${n} closed flight${n === 1 ? '' : 's'})\n` +
-        '\u2022 Settings, saved PIC licences and custom announcements\n\n' +
-        'This cannot be undone.',
+        'This clears:\n' +
+        '\u2022 The OFP / Crew Report parser text\n' +
+        '\u2022 The sector you are working on (times, fuel, crew)\n' +
+        '\u2022 The loaded Crew Trip Report / duty day\n\n' +
+        'Kept: Flight History, custom announcements, settings and saved PIC licences.\n\n' +
+        'Unclosed sector data cannot be recovered.',
       buttons: [
-        { label: 'Erase All Data', value: 'erase', primary: true },
+        { label: 'Clear & Start Fresh', value: 'erase', primary: true },
         { label: 'Cancel', value: 'cancel' }
       ]
     });
     if (choice !== 'erase') return;
     try {
-      const keep = STORAGE_KEYS.THEME;
-      const keys = [];
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i);
-        if (k && k.startsWith('fltsumm_') && k !== keep) keys.push(k);
-      }
-      keys.forEach((k) => localStorage.removeItem(k));
+      [STORAGE_KEYS.ACTIVE_FLIGHT, STORAGE_KEYS.DUTY_DAY, STORAGE_KEYS.TAB].forEach((k) => localStorage.removeItem(k));
     } catch (e) {
-      showToast('Could not erase stored data on this device.');
+      showToast('Could not clear stored data on this device.');
       return;
     }
     window.location.reload();
