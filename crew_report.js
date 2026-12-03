@@ -469,11 +469,16 @@
       .map((l) => l.replace(/\*\*/g, '').trim())
       .filter(Boolean);
 
-    const sectorRowRegex = /^(?:(\d{1,2})-(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)-(\d{2,4})\s+([01]\d|2[0-3]):([0-5]\d)\s+)?([A-Z]{2}\d{2,4}[A-Z]?)\s+(CAPT|CPT|FO|SFO|SO|LS|FS|CSS|IFS|CC)\s+([A-Z]{2,3})\s+([A-Z]{3})\s+((?:[01]\d|2[0-3]):[0-5]\d)\s+([A-Z]{3})\s+((?:[01]\d|2[0-3]):[0-5]\d)\s+(.*)$/i;
+    // Times may carry a next-day marker, e.g. "MAA 00:20(+1) KUL 06:50(+1) 07:20(+1)"
+    const sectorRowRegex = /^(?:(\d{1,2})-(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)-(\d{2,4})\s+([01]\d|2[0-3]):([0-5]\d)\s+)?([A-Z]{2}\d{2,4}[A-Z]?)\s+(CAPT|CPT|FO|SFO|SO|LS|FS|CSS|IFS|CC)\s+([A-Z]{2,3})\s+([A-Z]{3})\s+((?:[01]\d|2[0-3]):[0-5]\d)(\(\+\d\))?\s+([A-Z]{3})\s+((?:[01]\d|2[0-3]):[0-5]\d)(\(\+\d\))?\s+(.*)$/i;
 
     for (const line of lines) {
-      const m = line.match(sectorRowRegex);
-      if (!m) continue;
+      const mRaw = line.match(sectorRowRegex);
+      if (!mRaw) continue;
+      // Normalise groups to the original layout (next-day markers kept separately)
+      const stdNextDay = Boolean(mRaw[11]);
+      const staNextDay = Boolean(mRaw[14]);
+      const m = [mRaw[0], mRaw[1], mRaw[2], mRaw[3], mRaw[4], mRaw[5], mRaw[6], mRaw[7], mRaw[8], mRaw[9], mRaw[10], mRaw[12], mRaw[13], mRaw[15]];
 
       const hasNewDate = Boolean(m[1] && m[2] && m[3]);
       if (hasNewDate) {
@@ -516,7 +521,8 @@
       let registration = '';
       let hotel = '';
 
-      const sdcAcsMatch = tail.match(/^(.*?)\b([A-Z0-9]{5,12})\s+([0-9A-Z]{3})\b(.*)$/i);
+      // SDC is usually like 7382LT2X, but can be a short code (e.g. OBS on an observer duty)
+      const sdcAcsMatch = tail.match(/^(.*?)\b([A-Z][A-Z0-9]{2,11}|[0-9][A-Z0-9]{4,11})\s+([0-9][0-9A-Z]{2})\b(.*)$/i);
       const timeTokens = (sdcAcsMatch ? sdcAcsMatch[1] : tail).match(/\b\d{2}:\d{2}\b/g) || [];
 
       if (timeTokens.length === 2) {
@@ -567,6 +573,9 @@
         arrIcao: resolveIcaoFromIata(arrIata),
         stdLocal,
         staLocal,
+        stdNextDay,
+        staNextDay,
+        ownerDuty: (m[8] || '').toUpperCase(),
         groundTime,
         flightHours,
         registration
@@ -640,6 +649,19 @@
         sec.picStaffNo = pilotStaffNo;
         sec.foName = fo ? fo.name : '';
         sec.foStaffNo = fo ? fo.id : '';
+        // Report owner rostered as observer (Opt = OBS): the operating captain is PIC,
+        // the owner rides as Other Crew (OBS)
+        if (sec.ownerDuty === 'OBS') {
+          const opCapt = activeDeck.find((c) => c.id !== pilotStaffNo && ['CAPT', 'CPT', 'TRI', 'TRE', 'CMD'].includes(c.rank));
+          if (opCapt) {
+            sec.picName = opCapt.name;
+            sec.picStaffNo = opCapt.id;
+            sec.thirdCrewName = pilotName;
+            sec.thirdCrewStaffNo = pilotStaffNo;
+            sec.thirdCrewRank = 'OBS';
+            sec.thirdCrewShown = true;
+          }
+        }
         sec.iccName = icc ? icc.name : '';
         sec.iccStaffNo = icc ? icc.id : '';
         sec.crewCount = totalCrewCount > 0 ? String(totalCrewCount) : '';

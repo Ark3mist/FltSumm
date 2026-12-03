@@ -3986,3 +3986,17 @@ body {
   line-height: var(--flap-h);
   transform: none;
 }
+
+/* Announcements minimise / expand: compact - / + */
+.pa-collapse-btn {
+  min-width: 40px;
+  min-height: 36px;
+  padding: 0 0.6rem;
+  justify-content: center;
+}
+
+.pa-collapse-sign {
+  font-size: 1.35rem;
+  font-weight: 700;
+  line-height: 1;
+}

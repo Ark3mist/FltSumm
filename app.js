@@ -3878,6 +3878,15 @@
     base.foName = sec.foName || '';
     base.foStaffNo = sec.foStaffNo || '';
     base.iccName = sec.iccName || '';
+    base.ownerDuty = sec.ownerDuty || '';
+    base.stdNextDay = Boolean(sec.stdNextDay);
+    base.staNextDay = Boolean(sec.staNextDay);
+    if (sec.thirdCrewName) {
+      base.thirdCrewName = sec.thirdCrewName;
+      base.thirdCrewStaffNo = sec.thirdCrewStaffNo || '';
+      base.thirdCrewRank = sec.thirdCrewRank || 'OBS';
+      base.thirdCrewShown = true;
+    }
     base.iccStaffNo = sec.iccStaffNo || '';
     base.crewCount = sec.crewCount || '';
     base.cabinCrew = Array.isArray(sec.cabinCrew) ? sec.cabinCrew.map((c) => Object.assign({}, c)) : [];
@@ -4027,8 +4036,17 @@
       const crew = collectDutyDeckCrew();
       const keyOf = (c) => c.id || c.name;
       const ownerKey = dutyDay.pilotStaffNo || dutyDay.pilotName;
-      const fo = crew.find((c) => keyOf(c) !== ownerKey && ['FO', 'SFO'].includes(String(c.rank).toUpperCase())) || crew.find((c) => keyOf(c) !== ownerKey);
-      const other = crew.find((c) => keyOf(c) !== ownerKey && (!fo || keyOf(c) !== keyOf(fo)));
+      // Owner rostered OBS on every sector: operating captain is PIC, owner defaults to Other Crew (OBS)
+      const allSecs = dutyDay.days.reduce((a, d) => a.concat(d.sectors), []);
+      const ownerObs = allSecs.length > 0 && allSecs.every((sc) => sc.ownerDuty === 'OBS');
+      const opCapt = ownerObs
+        ? crew.find((c) => keyOf(c) !== ownerKey && ['CAPT', 'CPT', 'TRI', 'TRE', 'CMD'].includes(String(c.rank).toUpperCase()))
+        : null;
+      const picDefaultKey = opCapt ? keyOf(opCapt) : ownerKey;
+      const taken = new Set([picDefaultKey]);
+      const fo = crew.find((c) => !taken.has(keyOf(c)) && ['FO', 'SFO'].includes(String(c.rank).toUpperCase())) || crew.find((c) => !taken.has(keyOf(c)));
+      if (fo) taken.add(keyOf(fo));
+      const other = opCapt ? crew.find((c) => keyOf(c) === ownerKey) : crew.find((c) => !taken.has(keyOf(c)));
 
       const optHtml = (selKey, allowNone) =>
         (allowNone ? '<option value="">\u2014 None \u2014</option>' : '') +
@@ -4044,10 +4062,10 @@
       const selOther = document.getElementById('crew-role-other');
       const selRole = document.getElementById('crew-role-other-role');
       const errEl = document.getElementById('crew-role-error');
-      selPic.innerHTML = optHtml(ownerKey, false);
+      selPic.innerHTML = optHtml(picDefaultKey, false);
       selFo.innerHTML = optHtml(fo ? keyOf(fo) : '', true);
       selOther.innerHTML = optHtml(other ? keyOf(other) : '', true);
-      selRole.value = other ? otherCrewRole(other.rank) : 'SNY';
+      selRole.value = opCapt ? 'OBS' : other ? otherCrewRole(other.rank) : 'SNY';
       errEl.hidden = true;
       document.getElementById('crew-role-msg').textContent =
         `${crew.length} flight-deck crew found in the Crew Trip Report. Select who is PIC, FO and Other Crew, then Confirm. Each person is applied to the sectors they operate.`;
@@ -4595,7 +4613,8 @@
     if (!dom.paAnnPanel) return;
     dom.paAnnPanel.classList.toggle('is-collapsed', collapsed);
     if (dom.btnPaCollapse) dom.btnPaCollapse.setAttribute('aria-expanded', String(!collapsed));
-    if (dom.btnPaCollapseLabel) dom.btnPaCollapseLabel.textContent = collapsed ? 'Expand' : 'Minimise';
+    if (dom.btnPaCollapseLabel) dom.btnPaCollapseLabel.textContent = collapsed ? '+' : '\u2212';
+    if (dom.btnPaCollapse) dom.btnPaCollapse.setAttribute('aria-label', collapsed ? 'Expand announcements' : 'Minimise announcements');
     if (persist) {
       try {
         localStorage.setItem(PA_COLLAPSE_KEY, collapsed ? '1' : '0');
