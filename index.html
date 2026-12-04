@@ -815,24 +815,31 @@
                 <span class="delay-pill mono" id="dep-delay-pill">+00m</span>
               </div>
 
-              <div class="field-group" id="group-dep-delay-code">
-                <label class="field-label" for="dep-delay-code">
-                  IATA Departure Delay Code<span class="req-star">*</span>
-                </label>
-                <select id="dep-delay-code" class="input-control"></select>
-              </div>
-
-              <div class="field-group">
+              <div class="field-group" id="group-dep-delay-reason">
                 <label class="field-label" for="dep-delay-remarks">
-                  Departure Delay Remarks
+                  Departure Delay Reason<span class="req-star">*</span>
                 </label>
                 <input
                   type="text"
                   id="dep-delay-remarks"
                   class="input-control"
-                  placeholder="e.g., CTOT slot restriction / late catering truck..."
+                  placeholder="e.g., Late inbound aircraft / ATC slot / cargo loading"
                   maxlength="160"
+                  autocomplete="off"
                 >
+              </div>
+
+              <div class="field-group">
+                <label class="field-label" for="dep-delay-addl">
+                  Additional Remarks <span class="field-optional">(optional)</span>
+                </label>
+                <textarea
+                  id="dep-delay-addl"
+                  class="input-control delay-addl-input"
+                  rows="2"
+                  placeholder="Any further detail for ICC / ops (optional)"
+                  maxlength="300"
+                ></textarea>
               </div>
             </div>
 
@@ -843,24 +850,31 @@
                 <span class="delay-pill mono" id="arr-delay-pill">+00m</span>
               </div>
 
-              <div class="field-group" id="group-arr-delay-code">
-                <label class="field-label" for="arr-delay-code">
-                  IATA Arrival Delay Code<span class="req-star">*</span>
-                </label>
-                <select id="arr-delay-code" class="input-control"></select>
-              </div>
-
-              <div class="field-group">
+              <div class="field-group" id="group-arr-delay-reason">
                 <label class="field-label" for="arr-delay-remarks">
-                  Arrival Delay Remarks
+                  Arrival Delay Reason<span class="req-star">*</span>
                 </label>
                 <input
                   type="text"
                   id="arr-delay-remarks"
                   class="input-control"
-                  placeholder="e.g., Holding 20m LAM / gate occupied on arrival..."
+                  placeholder="e.g., Holding 20m / gate occupied / late departure"
                   maxlength="160"
+                  autocomplete="off"
                 >
+              </div>
+
+              <div class="field-group">
+                <label class="field-label" for="arr-delay-addl">
+                  Additional Remarks <span class="field-optional">(optional)</span>
+                </label>
+                <textarea
+                  id="arr-delay-addl"
+                  class="input-control delay-addl-input"
+                  rows="2"
+                  placeholder="Any further detail for ICC / ops (optional)"
+                  maxlength="300"
+                ></textarea>
               </div>
             </div>
           </div>

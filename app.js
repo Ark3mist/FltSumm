@@ -333,8 +333,10 @@
       in: '',
       depDelayCode: '',
       depDelayRemarks: '',
+      depDelayAddl: '',
       arrDelayCode: '',
       arrDelayRemarks: '',
+      arrDelayAddl: '',
       fuelUnit: 'kg',
       fuelOffChocks: '',
       fuelTakeoff: '',
@@ -527,12 +529,12 @@
     dom.groupOut = document.getElementById('group-out');
     dom.groupIn = document.getElementById('group-in');
     dom.depDelayPill = document.getElementById('dep-delay-pill');
-    dom.depDelayCode = document.getElementById('dep-delay-code');
+    dom.depDelayAddl = document.getElementById('dep-delay-addl');
     dom.depDelayRemarks = document.getElementById('dep-delay-remarks');
 
     dom.arrDelayCard = document.getElementById('arr-delay-card');
     dom.arrDelayPill = document.getElementById('arr-delay-pill');
-    dom.arrDelayCode = document.getElementById('arr-delay-code');
+    dom.arrDelayAddl = document.getElementById('arr-delay-addl');
     dom.arrDelayRemarks = document.getElementById('arr-delay-remarks');
 
     // Fuel
@@ -1057,7 +1059,7 @@
     dom.arrDelayCard.hidden = kind !== 'arr';
     dom.delayModal.hidden = false;
     dom.delayModal.setAttribute('data-kind', kind);
-    const sel = kind === 'dep' ? dom.depDelayCode : dom.arrDelayCode;
+    const sel = kind === 'dep' ? dom.depDelayRemarks : dom.arrDelayRemarks;
     setTimeout(() => sel.focus(), 0);
   }
 
@@ -1465,17 +1467,17 @@
     return lines;
   }
 
-  function renderDelayChip(chip, group, delayed, variance, code, extraDelay) {
+  function renderDelayChip(chip, group, delayed, variance, reason, extraDelay) {
     group.classList.toggle('is-delayed', delayed);
     chip.hidden = !delayed;
     if (!delayed) return;
-    const extraTag = extraDelay > 0 ? ` (+${extraDelay}m addl)` : '';
-    if (code) {
-      const label = IATA_CODE_MAP[code] || `Code ${code}`;
-      chip.textContent = `+${variance}m${extraTag} \u2022 ${label}`;
+    const extraTag = extraDelay > 0 ? ` <span class="delay-addl-text">(+${extraDelay}m addl)</span>` : '';
+    const why = String(reason || '').trim();
+    if (why) {
+      chip.innerHTML = `+${variance}m${extraTag} \u2022 ${escapeHtml(why)}`;
       chip.classList.add('is-set');
     } else {
-      chip.textContent = `+${variance}m${extraTag} DELAY \u2022 Tap to select reason`;
+      chip.innerHTML = `+${variance}m${extraTag} DELAY \u2022 Tap to enter reason`;
       chip.classList.remove('is-set');
     }
   }
@@ -2233,7 +2235,7 @@
      UI Rendering & Field Synchronization
      ======================================================================== */
   function populateDelaySelects() {
-    [dom.depDelayCode, dom.arrDelayCode].forEach((selectEl) => {
+    [dom.depDelayCode, dom.arrDelayCode].filter(Boolean).forEach((selectEl) => {
       selectEl.innerHTML = '';
       const placeholder = document.createElement('option');
       placeholder.value = '';
@@ -2322,9 +2324,9 @@
     dom.oooiOn.value = state.on || '';
     dom.oooiIn.value = state.in || '';
 
-    dom.depDelayCode.value = state.depDelayCode || '';
+    if (dom.depDelayAddl) dom.depDelayAddl.value = state.depDelayAddl || '';
     dom.depDelayRemarks.value = state.depDelayRemarks || '';
-    dom.arrDelayCode.value = state.arrDelayCode || '';
+    if (dom.arrDelayAddl) dom.arrDelayAddl.value = state.arrDelayAddl || '';
     dom.arrDelayRemarks.value = state.arrDelayRemarks || '';
 
     dom.fuelOffChocks.value = state.fuelOffChocks || '';
@@ -2427,10 +2429,10 @@
       dom.oooiOff,
       dom.oooiOn,
       dom.oooiIn,
-      dom.depDelayCode,
       dom.depDelayRemarks,
-      dom.arrDelayCode,
+      dom.depDelayAddl,
       dom.arrDelayRemarks,
+      dom.arrDelayAddl,
       dom.btnUnitKg,
       dom.btnUnitLbs,
       dom.fuelOffChocks,
@@ -2542,7 +2544,7 @@
     if (m.isDepDelayed) {
       dom.depDelayPill.textContent = formatDelayDuration(m.depVariance);
     }
-    renderDelayChip(dom.depDelayChip, dom.groupOut, m.isDepDelayed, m.depVariance, state.depDelayCode);
+    renderDelayChip(dom.depDelayChip, dom.groupOut, m.isDepDelayed, m.depVariance, state.depDelayRemarks);
     const depOnTime = m.depVariance !== null && m.depVariance <= 0 && !isPlan('out');
     dom.groupOut.classList.toggle('is-ontime', depOnTime);
     dom.tileDepVariance.classList.toggle('is-ontime', depOnTime);
@@ -2582,12 +2584,12 @@
           : `Predicted from plan vs STA ${state.sta}Z`;
     }
     if (m.isArrDelayed) {
-      dom.arrDelayPill.textContent =
+      dom.arrDelayPill.innerHTML =
         extraArrDelay > 0
-          ? `${formatDelayDuration(m.arrVariance)} (+${extraArrDelay}m addl)`
-          : formatDelayDuration(m.arrVariance);
+          ? `${escapeHtml(formatDelayDuration(m.arrVariance))} <span class="delay-addl-text">(+${extraArrDelay}m addl)</span>`
+          : escapeHtml(formatDelayDuration(m.arrVariance));
     }
-    renderDelayChip(dom.arrDelayChip, dom.groupIn, m.isArrDelayed, m.arrVariance, state.arrDelayCode, extraArrDelay);
+    renderDelayChip(dom.arrDelayChip, dom.groupIn, m.isArrDelayed, m.arrVariance, state.arrDelayRemarks, extraArrDelay);
     const arrOnTime = m.arrVariance !== null && m.arrVariance <= 0 && !isPlan('in');
     dom.groupIn.classList.toggle('is-ontime', arrOnTime);
     dom.tileArrVariance.classList.toggle('is-ontime', arrOnTime);
@@ -2716,37 +2718,20 @@
     const m = computeDerivedMetrics(state);
 
     // Dynamic Delay Reason Validation
-    if (m.isDepDelayed && !state.depDelayCode) {
-      flagInvalid(
-        dom.depDelayCode,
-        'group-dep-delay-code',
-        errors,
-        `Departure Delay Reason (IATA code) is required because Off-Chocks exceeds STD by +${m.depVariance} mins.`
-      );
-    }
-    if (m.isDepDelayed && state.depDelayCode === '99' && !state.depDelayRemarks.trim()) {
+    if (m.isDepDelayed && !String(state.depDelayRemarks || '').trim()) {
       flagInvalid(
         dom.depDelayRemarks,
-        null,
+        'group-dep-delay-reason',
         errors,
-        'Please specify Departure Delay Remarks when selecting IATA Code 99 (Other).'
+        `Departure Delay Reason is required because Off-Chocks exceeds STD by +${m.depVariance} mins.`
       );
     }
-
-    if (m.isArrDelayed && !state.arrDelayCode) {
-      flagInvalid(
-        dom.arrDelayCode,
-        'group-arr-delay-code',
-        errors,
-        `Arrival Delay Reason (IATA code) is required because On-Chocks exceeds STA by +${m.arrVariance} mins.`
-      );
-    }
-    if (m.isArrDelayed && state.arrDelayCode === '99' && !state.arrDelayRemarks.trim()) {
+    if (m.isArrDelayed && !String(state.arrDelayRemarks || '').trim()) {
       flagInvalid(
         dom.arrDelayRemarks,
-        null,
+        'group-arr-delay-reason',
         errors,
-        'Please specify Arrival Delay Remarks when selecting IATA Code 99 (Other).'
+        `Arrival Delay Reason is required because On-Chocks exceeds STA by +${m.arrVariance} mins.`
       );
     }
 
@@ -3673,13 +3658,13 @@
     const unit = (rec.fuelUnit || 'kg').toUpperCase();
 
     const depDelayDesc = m.isDepDelayed
-      ? `+${m.depVariance} mins — IATA ${rec.depDelayCode ? (IATA_CODE_MAP[rec.depDelayCode] || rec.depDelayCode) : 'Unspecified'}${rec.depDelayRemarks ? ` (${rec.depDelayRemarks})` : ''}`
+      ? `+${m.depVariance} mins — ${rec.depDelayRemarks || 'Reason not entered'}${rec.depDelayAddl ? ` (${rec.depDelayAddl})` : ''}`
       : m.depVariance !== null
       ? `On Time / Early (${m.depVariance <= 0 ? `${m.depVariance} mins` : '0 mins'})`
       : '--';
 
     const arrDelayDesc = m.isArrDelayed
-      ? `+${m.arrVariance} mins — IATA ${rec.arrDelayCode ? (IATA_CODE_MAP[rec.arrDelayCode] || rec.arrDelayCode) : 'Unspecified'}${rec.arrDelayRemarks ? ` (${rec.arrDelayRemarks})` : ''}`
+      ? `+${m.arrVariance} mins — ${rec.arrDelayRemarks || 'Reason not entered'}${rec.arrDelayAddl ? ` (${rec.arrDelayAddl})` : ''}`
       : m.arrVariance !== null
       ? `On Time / Early (${m.arrVariance <= 0 ? `${m.arrVariance} mins` : '0 mins'})`
       : '--';
@@ -3750,7 +3735,7 @@
       </div>
 
       <div class="print-section">
-        <div class="print-section-title">3. Schedule Punctuality &amp; IATA Delay Record</div>
+        <div class="print-section-title">3. Schedule Punctuality &amp; Delay Record</div>
         <table class="print-table">
           <tr>
             <th>Departure Punctuality</th><td colspan="3">${escapeHtml(depDelayDesc)}</td>
@@ -3985,12 +3970,12 @@
     y += 5;
 
     // 3. Delays
-    drawSectionHeader('3. Schedule Variance & IATA Delay Reporting');
+    drawSectionHeader('3. Schedule Variance & Delay Reporting');
     const depText = m.isDepDelayed
-      ? `DELAYED +${m.depVariance} mins | IATA ${IATA_CODE_MAP[rec.depDelayCode] || rec.depDelayCode || '--'}${rec.depDelayRemarks ? ` | Remarks: ${rec.depDelayRemarks}` : ''}`
+      ? `DELAYED +${m.depVariance} mins | Reason: ${rec.depDelayRemarks || '--'}${rec.depDelayAddl ? ` | Remarks: ${rec.depDelayAddl}` : ''}`
       : `ON TIME / EARLY (${m.depVariance !== null ? `${m.depVariance} mins vs STD` : '--'})`;
     const arrText = m.isArrDelayed
-      ? `DELAYED +${m.arrVariance} mins | IATA ${IATA_CODE_MAP[rec.arrDelayCode] || rec.arrDelayCode || '--'}${rec.arrDelayRemarks ? ` | Remarks: ${rec.arrDelayRemarks}` : ''}`
+      ? `DELAYED +${m.arrVariance} mins | Reason: ${rec.arrDelayRemarks || '--'}${rec.arrDelayAddl ? ` | Remarks: ${rec.arrDelayAddl}` : ''}`
       : `ON TIME / EARLY (${m.arrVariance !== null ? `${m.arrVariance} mins vs STA` : '--'})`;
 
     drawFullRow('Departure vs STD', depText, m.isDepDelayed);
@@ -5044,7 +5029,8 @@
       return { short: rem ? `${head} \u2014 Remarks: ${rem}` : head, head, reason: '', remarks: rem, isDelayed: false };
     }
     const head = `+${variance}m`;
-    const reason = code ? IATA_CODE_MAP[code] || `Code ${code}` : 'No delay code entered';
+    // 'code' carries the free-text delay reason; 'remarks' the optional additional remarks
+    const reason = String(code || '').trim() || 'Reason not entered';
     return {
       short: `${head} \u2014 ${reason}${rem ? ` \u2014 Remarks: ${rem}` : ''}`,
       head,
@@ -5102,8 +5088,8 @@
       const depIata = sec.depIata || (CR ? CR.resolveIataFromIcao(sec.depIcao) : '') || sec.depIcao || '---';
       const arrIata = sec.arrIata || (CR ? CR.resolveIataFromIcao(sec.arrIcao) : '') || sec.arrIcao || '---';
 
-      const depDly = formatDelayCell(m.depVariance, m.isDepDelayed, sec.depDelayCode, sec.depDelayRemarks);
-      const arrDly = formatDelayCell(m.arrVariance, m.isArrDelayed, sec.arrDelayCode, sec.arrDelayRemarks);
+      const depDly = formatDelayCell(m.depVariance, m.isDepDelayed, sec.depDelayRemarks, sec.depDelayAddl);
+      const arrDly = formatDelayCell(m.arrVariance, m.isArrDelayed, sec.arrDelayRemarks, sec.arrDelayAddl);
 
       return {
         index: idx + 1,
@@ -6179,36 +6165,20 @@
       });
     });
 
-    // Delay Reason Controls (auto-match IATA code from remarks unless manually overridden)
-    const manualDelayCode = { dep: false, arr: false };
-
-    const bindDelayControls = (kind, codeEl, remarksEl, codeKey, remarksKey) => {
-      codeEl.addEventListener('change', () => {
-        state[codeKey] = codeEl.value;
-        manualDelayCode[kind] = Boolean(codeEl.value);
-        codeEl.classList.remove('is-invalid');
-        recalculateAndRender();
-        saveActiveFlight();
-      });
-
-      remarksEl.addEventListener('input', () => {
-        state[remarksKey] = remarksEl.value;
-        remarksEl.classList.remove('is-invalid');
-        if (!manualDelayCode[kind] || !state[codeKey]) {
-          const matched = inferIataDelayCode(remarksEl.value, kind);
-          if (matched && state[codeKey] !== matched) {
-            state[codeKey] = matched;
-            codeEl.value = matched;
-            codeEl.classList.remove('is-invalid');
-          }
-        }
+    // Delay reason (required when delayed) + optional additional remarks
+    const bindDelayText = (el, key) => {
+      if (!el) return;
+      el.addEventListener('input', () => {
+        state[key] = el.value;
+        el.classList.remove('is-invalid');
         recalculateAndRender();
         saveActiveFlight();
       });
     };
-
-    bindDelayControls('dep', dom.depDelayCode, dom.depDelayRemarks, 'depDelayCode', 'depDelayRemarks');
-    bindDelayControls('arr', dom.arrDelayCode, dom.arrDelayRemarks, 'arrDelayCode', 'arrDelayRemarks');
+    bindDelayText(dom.depDelayRemarks, 'depDelayRemarks');
+    bindDelayText(dom.depDelayAddl, 'depDelayAddl');
+    bindDelayText(dom.arrDelayRemarks, 'arrDelayRemarks');
+    bindDelayText(dom.arrDelayAddl, 'arrDelayAddl');
 
     // Fuel Unit Toggle (KG / LBS)
     [dom.btnUnitKg, dom.btnUnitLbs].forEach((btn) => {

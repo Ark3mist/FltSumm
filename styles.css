@@ -4124,3 +4124,63 @@ body {
   font-weight: 700;
   line-height: 1;
 }
+
+/* Additional arrival delay (beyond the departure delay) in yellow so it stands out from red */
+.delay-extra-badge {
+  color: var(--highlight-ref);
+  background-color: hsla(48, 96%, 60%, 0.14);
+  border-color: var(--highlight-ref);
+}
+
+.delay-addl-text {
+  color: var(--highlight-ref);
+}
+
+[data-theme="light"] .delay-extra-badge {
+  background-color: hsla(38, 92%, 36%, 0.1);
+}
+
+/* Delay dialog: optional additional remarks */
+.delay-addl-input {
+  min-height: 64px;
+  resize: vertical;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+/* Fuel boxes: values bold white, like the OOOI times. PLAN values keep the dashed border + PLAN badge. */
+#fuel-off-chocks,
+#fuel-takeoff,
+#fuel-landing,
+#fuel-on-chocks {
+  font-size: 1.125rem;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+#fuel-off-chocks.is-plan,
+#fuel-takeoff.is-plan,
+#fuel-landing.is-plan,
+#fuel-on-chocks.is-plan {
+  color: #ffffff;
+  font-style: normal;
+  border: 2px dashed hsla(0, 0%, 100%, 0.55);
+}
+
+[data-theme="light"] #fuel-off-chocks,
+[data-theme="light"] #fuel-takeoff,
+[data-theme="light"] #fuel-landing,
+[data-theme="light"] #fuel-on-chocks,
+[data-theme="light"] #fuel-off-chocks.is-plan,
+[data-theme="light"] #fuel-takeoff.is-plan,
+[data-theme="light"] #fuel-landing.is-plan,
+[data-theme="light"] #fuel-on-chocks.is-plan {
+  color: var(--text-primary);
+}
+
+[data-theme="light"] #fuel-off-chocks.is-plan,
+[data-theme="light"] #fuel-takeoff.is-plan,
+[data-theme="light"] #fuel-landing.is-plan,
+[data-theme="light"] #fuel-on-chocks.is-plan {
+  border-color: var(--border-strong);
+}
