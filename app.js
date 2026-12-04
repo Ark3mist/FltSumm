@@ -35,10 +35,10 @@
     off: 'OFF',
     on: 'ON',
     in: 'IN',
-    fuelOffChocks: 'Off-Chocks Fuel',
+    fuelOffChocks: 'Block Fuel',
     fuelTakeoff: 'Takeoff Fuel',
     fuelLanding: 'Landing Fuel',
-    fuelOnChocks: 'On-Chocks Fuel'
+    fuelOnChocks: 'On-Chock Fuel'
   };
 
   /**
@@ -777,13 +777,13 @@
 
     const fuelErrors = [];
     if (fOffChocks !== null && fOffChocks < 0) {
-      fuelErrors.push('Off-Chocks Fuel cannot be negative.');
+      fuelErrors.push('Block Fuel cannot be negative.');
     }
     if (fTakeoff !== null && fTakeoff < 0) {
       fuelErrors.push('Takeoff Fuel cannot be negative.');
     }
     if (fOnChocks !== null && fOnChocks < 0) {
-      fuelErrors.push('On-Chocks Fuel cannot be negative.');
+      fuelErrors.push('On-Chock Fuel cannot be negative.');
     }
     if (fOffChocks !== null && fTakeoff !== null && fTakeoff > fOffChocks) {
       fuelErrors.push(
@@ -871,6 +871,13 @@
           saved.taxiFuelDefaultsV2 = true;
         }
         settings = Object.assign({}, DEFAULT_SETTINGS, saved);
+        if (settings.taxiFuelUnit === 'lbs') {
+          ['taxiOutFuel', 'taxiInFuel'].forEach((k) => {
+            const v = parseFuelValue(settings[k]);
+            if (v !== null) settings[k] = Math.round(v * KG_PER_LB);
+          });
+          settings.taxiFuelUnit = 'kg';
+        }
       }
     } catch (err) {
       settings = Object.assign({}, DEFAULT_SETTINGS);
@@ -1467,11 +1474,16 @@
     return lines;
   }
 
-  function renderDelayChip(chip, group, delayed, variance, reason, extraDelay) {
+  function renderDelayChip(chip, group, delayed, variance, reason, extraDelay, consequential) {
     group.classList.toggle('is-delayed', delayed);
     chip.hidden = !delayed;
     if (!delayed) return;
-    const extraTag = extraDelay > 0 ? ` <span class="delay-addl-text">(+${extraDelay}m addl)</span>` : '';
+    const extraTag =
+      extraDelay > 0
+        ? ` <span class="delay-addl-text">(+${extraDelay}m addl)</span>`
+        : consequential
+        ? ' <span class="delay-cons-text">(cons)</span>'
+        : '';
     const why = String(reason || '').trim();
     if (why) {
       chip.innerHTML = `+${variance}m${extraTag} \u2022 ${escapeHtml(why)}`;
@@ -2106,6 +2118,7 @@
       const parsed = JSON.parse(raw);
       if (parsed && Array.isArray(parsed.days) && parsed.days.length > 0) {
         dutyDay = parsed;
+        dutyDay.days.forEach((d) => (d.sectors || []).forEach(convertRecordToKg));
       } else {
         dutyDay = null;
       }
@@ -2173,6 +2186,17 @@
     persistTimer = setTimeout(flushPersist, PERSIST_DELAY_MS);
   }
 
+  /** KG-only app: convert an open sector saved in LBS by an earlier build (closed history keeps its unit). */
+  function convertRecordToKg(rec) {
+    if (!rec || rec.fuelUnit !== 'lbs' || rec.isClosed) return rec;
+    ['fuelOffChocks', 'fuelTakeoff', 'fuelLanding', 'fuelOnChocks', 'plannedBlockFuel', 'plannedTripFuel', 'plannedTaxiFuel'].forEach((k) => {
+      const v = parseFuelValue(rec[k]);
+      if (v !== null) rec[k] = String(Math.round(v * KG_PER_LB));
+    });
+    rec.fuelUnit = 'kg';
+    return rec;
+  }
+
   function loadActiveFlight() {
     try {
       const raw = localStorage.getItem(STORAGE_KEYS.ACTIVE_FLIGHT);
@@ -2181,6 +2205,7 @@
       if (parsed && typeof parsed === 'object') {
         state = Object.assign(createBlankFlightState(), parsed);
         if (!state.date) state.date = getTodayUTC();
+        convertRecordToKg(state);
       }
     } catch (err) {
       console.warn('Failed to restore active flight:', err);
@@ -2554,6 +2579,8 @@
       m.isArrDelayed && m.isDepDelayed && m.arrVariance > m.depVariance
         ? m.arrVariance - m.depVariance
         : 0;
+    // Arrival delay no larger than the departure delay = consequential (no additional delay)
+    const consArrDelay = m.isArrDelayed && m.isDepDelayed && m.arrVariance <= m.depVariance;
 
     dom.tileArrVariance.classList.toggle('is-delayed', m.isArrDelayed);
     if (m.arrVariance === null) {
@@ -2565,6 +2592,10 @@
           `+${String(m.arrVariance).padStart(2, '0')}m` +
           `<span class="delay-extra-badge">+${extraArrDelay}m addl</span>`;
         dom.calcArrSub.textContent = `+${extraArrDelay}m extra vs +${m.depVariance}m dep \u2022 STA ${state.sta}Z`;
+      } else if (consArrDelay) {
+        dom.calcArrVariance.innerHTML =
+          `+${String(m.arrVariance).padStart(2, '0')}m` + '<span class="delay-cons-badge">cons</span>';
+        dom.calcArrSub.textContent = `Consequential: ${m.arrVariance - m.depVariance}m vs +${m.depVariance}m dep \u2022 STA ${state.sta}Z`;
       } else {
         dom.calcArrVariance.textContent = `+${String(m.arrVariance).padStart(2, '0')}m`;
         dom.calcArrSub.textContent = `Delayed vs STA ${state.sta}Z`;
@@ -2587,9 +2618,11 @@
       dom.arrDelayPill.innerHTML =
         extraArrDelay > 0
           ? `${escapeHtml(formatDelayDuration(m.arrVariance))} <span class="delay-addl-text">(+${extraArrDelay}m addl)</span>`
+          : consArrDelay
+          ? `${escapeHtml(formatDelayDuration(m.arrVariance))} <span class="delay-cons-text">(cons)</span>`
           : escapeHtml(formatDelayDuration(m.arrVariance));
     }
-    renderDelayChip(dom.arrDelayChip, dom.groupIn, m.isArrDelayed, m.arrVariance, state.arrDelayRemarks, extraArrDelay);
+    renderDelayChip(dom.arrDelayChip, dom.groupIn, m.isArrDelayed, m.arrVariance, state.arrDelayRemarks, extraArrDelay, consArrDelay);
     const arrOnTime = m.arrVariance !== null && m.arrVariance <= 0 && !isPlan('in');
     dom.groupIn.classList.toggle('is-ontime', arrOnTime);
     dom.tileArrVariance.classList.toggle('is-ontime', arrOnTime);
@@ -2741,7 +2774,7 @@
     const fIn = parseFuelValue(state.fuelOnChocks);
 
     if (fOff === null || fOff < 0) {
-      flagInvalid(dom.fuelOffChocks, 'group-fuel-off-chocks', errors, 'Enter a valid Off-Chocks (Block) Fuel quantity.');
+      flagInvalid(dom.fuelOffChocks, 'group-fuel-off-chocks', errors, 'Enter a valid Block Fuel quantity.');
     }
     if (fTo === null || fTo < 0) {
       flagInvalid(dom.fuelTakeoff, 'group-fuel-takeoff', errors, 'Enter a valid Takeoff Fuel quantity.');
@@ -2752,7 +2785,7 @@
       flagInvalid(dom.fuelLanding, 'group-fuel-landing', errors, 'Landing Fuel cannot be negative.');
     }
     if (fIn === null || fIn < 0) {
-      flagInvalid(dom.fuelOnChocks, 'group-fuel-on-chocks', errors, 'Enter a valid On-Chocks (Shutdown) Fuel quantity.');
+      flagInvalid(dom.fuelOnChocks, 'group-fuel-on-chocks', errors, 'Enter a valid On-Chock Fuel quantity.');
     }
 
     if (fOff !== null && fTo !== null && fTo > fOff) {
@@ -3527,9 +3560,16 @@
     applyField('picName', ext.picName);
     const picChanged = Boolean(ext.picName && prevPic && prevPic !== String(ext.picName).toUpperCase());
 
-    if (ext.fuelUnit === 'kg' || ext.fuelUnit === 'lbs') {
-      state.fuelUnit = ext.fuelUnit;
+    // App records all fuel in KG: an OFP printed in LBS has its planned fuel converted
+    if (ext.fuelUnit === 'lbs') {
+      ['plannedBlockFuel', 'plannedTripFuel', 'plannedTaxiFuel'].forEach((k) => {
+        if (ext[k]) {
+          const v = parseFuelValue(state[k]);
+          if (v !== null) state[k] = String(Math.round(v * KG_PER_LB));
+        }
+      });
     }
+    state.fuelUnit = 'kg';
 
     if (result.autoFilledFields.length > 0) {
       state.ofpAttached = true;

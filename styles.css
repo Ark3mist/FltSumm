@@ -4289,3 +4289,22 @@ body {
 .metric-tile.is-error .metric-label::before {
   margin-right: 0;
 }
+
+/* Consequential arrival delay (no additional delay beyond the departure delay): NOMINAL green */
+.delay-cons-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 0.45rem;
+  padding: 0.1rem 0.42rem;
+  border-radius: 5px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  vertical-align: middle;
+  color: var(--color-status-nominal);
+  background-color: var(--color-status-nominal-bg);
+  border: 1px solid var(--color-status-nominal-border);
+}
+
+.delay-cons-text {
+  color: var(--color-status-nominal);
+}

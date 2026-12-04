@@ -764,7 +764,7 @@
 
           <!-- Auto-Calculated Block, Flight & Schedule Variance Readouts -->
           <div class="metrics-strip">
-            <div class="metric-tile is-highlight" id="tile-block-time">
+            <div class="metric-tile is-highlight" id="tile-block-time" hidden>
               <div class="metric-label">
                 <span>Block Time (IN &minus; OUT)</span>
                 <span class="rollover-pill mono" id="badge-block-rollover" hidden>+1d 00:00Z</span>
@@ -773,7 +773,7 @@
               <div class="metric-sub mono" id="calc-block-sub">Awaiting OUT &amp; IN</div>
             </div>
 
-            <div class="metric-tile is-highlight" id="tile-flight-time">
+            <div class="metric-tile is-highlight" id="tile-flight-time" hidden>
               <div class="metric-label">
                 <span>Flight Time (ON &minus; OFF)</span>
                 <span class="rollover-pill mono" id="badge-flight-rollover" hidden>+1d 00:00Z</span>
@@ -894,10 +894,11 @@
           </div>
           <button type="button" class="btn btn-sm" data-plan-reset="fuel" title="Replace the four fuel figures with planned values">&#8634; Reset fuel to plan</button>
 
-          <div class="segmented-toggle" role="group" aria-label="Fuel Weight Unit">
+          <div class="segmented-toggle" role="group" aria-label="Fuel Weight Unit" hidden>
             <button type="button" class="seg-btn mono" id="btn-unit-kg" data-unit="kg" aria-pressed="true">KG</button>
             <button type="button" class="seg-btn mono" id="btn-unit-lbs" data-unit="lbs" aria-pressed="false">LBS</button>
           </div>
+          <span class="field-hint mono">All fuel in KG</span>
         </div>
 
         <div class="panel-body">
@@ -905,7 +906,7 @@
             <!-- 1. Off-Chocks Fuel (Block Fuel) -->
             <div class="field-group" id="group-fuel-off-chocks">
               <div class="field-label-row">
-                <label class="field-label" for="fuel-off-chocks">1. Off-Chocks Fuel (Block)<span class="req-star">*</span></label>
+                <label class="field-label" for="fuel-off-chocks">1. Block Fuel<span class="req-star">*</span></label>
                 <button type="button" class="plan-badge mono" data-plan-confirm="fuelOffChocks" hidden title="Planned value. Tap to confirm as actual.">PLAN &#10003;</button>
               </div>
               <div class="input-with-unit">
@@ -968,7 +969,7 @@
             <!-- 4. On-Chocks Fuel (Shutdown Fuel) -->
             <div class="field-group" id="group-fuel-on-chocks">
               <div class="field-label-row">
-                <label class="field-label" for="fuel-on-chocks">4. On-Chocks Fuel (Shutdown)<span class="req-star">*</span></label>
+                <label class="field-label" for="fuel-on-chocks">4. On-Chock Fuel<span class="req-star">*</span></label>
                 <button type="button" class="plan-badge mono" data-plan-confirm="fuelOnChocks" hidden title="Planned value. Tap to confirm as actual.">PLAN &#10003;</button>
               </div>
               <div class="input-with-unit">
@@ -1000,8 +1001,8 @@
             <ul class="alert-banner-list" id="fuel-error-list"></ul>
           </div>
 
-          <!-- Calculated Fuel Burn Strip -->
-          <div class="metrics-strip">
+          <!-- Calculated Fuel Burn Strip (hidden: still computed for the Duty Summary) -->
+          <div class="metrics-strip" hidden>
             <div class="metric-tile is-highlight" id="tile-taxi-fuel">
               <div class="metric-label"><span>Taxi-Out Fuel (Block &minus; T/O)</span></div>
               <div class="metric-value mono" id="calc-taxi-fuel">--</div>
@@ -1245,7 +1246,7 @@
           </div>
 
           <h3 class="settings-subtitle">Standard Taxi Fuel</h3>
-          <div class="settings-unit-row">
+          <div class="settings-unit-row" hidden>
             <span class="field-hint">Unit for taxi fuel settings</span>
             <div class="segmented-toggle" role="group" aria-label="Taxi fuel unit">
               <button type="button" class="seg-btn mono" id="set-taxi-fuel-kg" data-unit="kg" aria-pressed="true">KG</button>
