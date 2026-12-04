@@ -1283,7 +1283,26 @@
 
     <div class="drawer-backup-bar">
       <span class="field-hint">Closed flights stored on this device</span>
-      <button type="button" class="btn btn-sm btn-clear-history" id="btn-clear-history">Clear History</button>
+      <div style="display:flex; gap:0.45rem; flex-wrap:wrap;">
+        <button type="button" class="btn btn-sm" id="btn-history-edit-mode">Edit / Combine</button>
+        <button type="button" class="btn btn-sm btn-clear-history" id="btn-clear-history">Clear History</button>
+      </div>
+    </div>
+
+    <div class="history-edit-bar" id="history-edit-bar" hidden>
+      <input
+        type="text"
+        id="history-duty-name"
+        class="input-control history-duty-name-input"
+        placeholder="Duty label (optional, e.g. Day 1 KUL-LGK-KUL)"
+        maxlength="60"
+      >
+      <div class="history-edit-actions">
+        <button type="button" class="btn btn-sm btn-primary" id="btn-history-combine" disabled>
+          Combine Selected (0)
+        </button>
+        <button type="button" class="btn btn-sm" id="btn-history-edit-done">Done</button>
+      </div>
     </div>
 
     <div class="drawer-body" id="history-list"></div>

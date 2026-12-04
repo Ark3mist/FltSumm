@@ -581,6 +581,11 @@
     dom.historyDrawer = document.getElementById('history-drawer');
     dom.historyList = document.getElementById('history-list');
     dom.btnClearHistory = document.getElementById('btn-clear-history');
+    dom.btnHistoryEditMode = document.getElementById('btn-history-edit-mode');
+    dom.historyEditBar = document.getElementById('history-edit-bar');
+    dom.historyDutyName = document.getElementById('history-duty-name');
+    dom.btnHistoryCombine = document.getElementById('btn-history-combine');
+    dom.btnHistoryEditDone = document.getElementById('btn-history-edit-done');
     dom.btnEraseAll = document.getElementById('btn-erase-all');
 
     // Duty Day Multi-Sector Strip
@@ -1460,16 +1465,17 @@
     return lines;
   }
 
-  function renderDelayChip(chip, group, delayed, variance, code) {
+  function renderDelayChip(chip, group, delayed, variance, code, extraDelay) {
     group.classList.toggle('is-delayed', delayed);
     chip.hidden = !delayed;
     if (!delayed) return;
+    const extraTag = extraDelay > 0 ? ` (+${extraDelay}m addl)` : '';
     if (code) {
       const label = IATA_CODE_MAP[code] || `Code ${code}`;
-      chip.textContent = `+${variance}m \u2022 ${label}`;
+      chip.textContent = `+${variance}m${extraTag} \u2022 ${label}`;
       chip.classList.add('is-set');
     } else {
-      chip.textContent = `+${variance}m DELAY \u2022 Tap to select reason`;
+      chip.textContent = `+${variance}m${extraTag} DELAY \u2022 Tap to select reason`;
       chip.classList.remove('is-set');
     }
   }
@@ -2542,13 +2548,25 @@
     dom.tileDepVariance.classList.toggle('is-ontime', depOnTime);
 
     // 4. Arrival Schedule Variance & Dynamic Delay Card
+    const extraArrDelay =
+      m.isArrDelayed && m.isDepDelayed && m.arrVariance > m.depVariance
+        ? m.arrVariance - m.depVariance
+        : 0;
+
     dom.tileArrVariance.classList.toggle('is-delayed', m.isArrDelayed);
     if (m.arrVariance === null) {
       dom.calcArrVariance.textContent = '--';
       dom.calcArrSub.textContent = 'Compare IN vs STA';
     } else if (m.arrVariance > 0) {
-      dom.calcArrVariance.textContent = `+${String(m.arrVariance).padStart(2, '0')}m`;
-      dom.calcArrSub.textContent = `Delayed vs STA ${state.sta}Z`;
+      if (extraArrDelay > 0) {
+        dom.calcArrVariance.innerHTML =
+          `+${String(m.arrVariance).padStart(2, '0')}m` +
+          `<span class="delay-extra-badge">+${extraArrDelay}m addl</span>`;
+        dom.calcArrSub.textContent = `+${extraArrDelay}m extra vs +${m.depVariance}m dep \u2022 STA ${state.sta}Z`;
+      } else {
+        dom.calcArrVariance.textContent = `+${String(m.arrVariance).padStart(2, '0')}m`;
+        dom.calcArrSub.textContent = `Delayed vs STA ${state.sta}Z`;
+      }
     } else if (m.arrVariance === 0) {
       dom.calcArrVariance.textContent = 'ON TIME';
       dom.calcArrSub.textContent = `Exact STA ${state.sta}Z`;
@@ -2558,12 +2576,18 @@
     }
 
     if (isPlan('in') && m.arrVariance !== null) {
-      dom.calcArrSub.textContent = `Predicted from plan vs STA ${state.sta}Z`;
+      dom.calcArrSub.textContent =
+        extraArrDelay > 0
+          ? `+${extraArrDelay}m extra vs +${m.depVariance}m dep (plan) \u2022 STA ${state.sta}Z`
+          : `Predicted from plan vs STA ${state.sta}Z`;
     }
     if (m.isArrDelayed) {
-      dom.arrDelayPill.textContent = formatDelayDuration(m.arrVariance);
+      dom.arrDelayPill.textContent =
+        extraArrDelay > 0
+          ? `${formatDelayDuration(m.arrVariance)} (+${extraArrDelay}m addl)`
+          : formatDelayDuration(m.arrVariance);
     }
-    renderDelayChip(dom.arrDelayChip, dom.groupIn, m.isArrDelayed, m.arrVariance, state.arrDelayCode);
+    renderDelayChip(dom.arrDelayChip, dom.groupIn, m.isArrDelayed, m.arrVariance, state.arrDelayCode, extraArrDelay);
     const arrOnTime = m.arrVariance !== null && m.arrVariance <= 0 && !isPlan('in');
     dom.groupIn.classList.toggle('is-ontime', arrOnTime);
     dom.tileArrVariance.classList.toggle('is-ontime', arrOnTime);
@@ -2804,6 +2828,19 @@
     state.isClosed = true;
     state.closedAt = new Date().toISOString();
 
+    if (dutyDay && Array.isArray(dutyDay.days) && dutyDay.days[dutyDay.activeDayIndex]) {
+      const activeDay = dutyDay.days[dutyDay.activeDayIndex];
+      if (!activeDay.dutyGroupId) {
+        activeDay.dutyGroupId = `duty_cr_${Date.now()}_d${dutyDay.activeDayIndex + 1}`;
+      }
+      if (!activeDay.dutyLabel) {
+        activeDay.dutyLabel = `Day ${dutyDay.activeDayIndex + 1}${activeDay.date ? ` \u2022 ${fmtDate(activeDay.date)}` : ''}${dutyDay.pairing ? ` \u2022 ${dutyDay.pairing}` : ''}`;
+      }
+      state.dutyGroupId = activeDay.dutyGroupId;
+      state.dutyLabel = activeDay.dutyLabel;
+      state.dutySource = 'crew_report';
+    }
+
     // Save snapshot into Flight History (update existing recordId if edited, else unshift)
     const snapshot = slimHistoryRecord(JSON.parse(JSON.stringify(state)));
     snapshot.summary = {
@@ -2911,53 +2948,376 @@
     startNewSector(choice === 'keep');
   }
 
+  let historyEditMode = false;
+  const selectedHistoryIds = new Set();
+
+  function parseHHMMToMinsSafe(hhmm) {
+    return isValidHHMM(hhmm) ? hhmmToMinutes(hhmm) : 0;
+  }
+
+  function buildHistoryEntries() {
+    const entries = [];
+    const dutyBuckets = new Map();
+
+    historyRecords.forEach((rec) => {
+      const gid = rec && rec.dutyGroupId ? String(rec.dutyGroupId) : '';
+      if (gid) {
+        if (!dutyBuckets.has(gid)) {
+          const bucket = {
+            type: 'duty',
+            dutyGroupId: gid,
+            dutyLabel: rec.dutyLabel || '',
+            dutySource: rec.dutySource || 'manual',
+            records: []
+          };
+          dutyBuckets.set(gid, bucket);
+          entries.push(bucket);
+        }
+        dutyBuckets.get(gid).records.push(rec);
+      } else {
+        entries.push({ type: 'single', record: rec });
+      }
+    });
+
+    // Order sectors chronologically inside each Duty group (earliest STD/OUT/closedAt first)
+    dutyBuckets.forEach((bucket) => {
+      bucket.records.sort((a, b) => {
+        const ka = `${a.date || ''}_${a.std || a.out || ''}_${a.closedAt || ''}`;
+        const kb = `${b.date || ''}_${b.std || b.out || ''}_${b.closedAt || ''}`;
+        return ka.localeCompare(kb);
+      });
+    });
+
+    return entries;
+  }
+
+  function updateHistoryEditUI() {
+    if (!dom.historyEditBar || !dom.btnHistoryCombine || !dom.btnHistoryEditMode) return;
+    dom.historyEditBar.hidden = !historyEditMode;
+    dom.btnHistoryEditMode.textContent = historyEditMode ? 'Editing...' : 'Edit / Combine';
+    dom.btnHistoryEditMode.classList.toggle('btn-primary', historyEditMode);
+
+    // Prune any stale IDs no longer in historyRecords
+    const validIds = new Set(historyRecords.map((r) => r.recordId));
+    Array.from(selectedHistoryIds).forEach((id) => {
+      if (!validIds.has(id)) selectedHistoryIds.delete(id);
+    });
+
+    const count = selectedHistoryIds.size;
+    dom.btnHistoryCombine.textContent = `Combine Selected (${count})`;
+    dom.btnHistoryCombine.disabled = count < 2;
+  }
+
+  function setHistoryEditMode(enabled) {
+    historyEditMode = Boolean(enabled);
+    if (!historyEditMode) {
+      selectedHistoryIds.clear();
+      if (dom.historyDutyName) dom.historyDutyName.value = '';
+    }
+    updateHistoryEditUI();
+    renderHistoryDrawer();
+  }
+
+  function combineSelectedHistoryFlights() {
+    const ids = Array.from(selectedHistoryIds);
+    if (ids.length < 2) {
+      showToast('Select at least 2 flights to combine into 1 duty.');
+      return;
+    }
+    const chosen = historyRecords.filter((r) => selectedHistoryIds.has(r.recordId));
+    if (chosen.length < 2) return;
+
+    // Sort chronologically to generate a clean default route label
+    const ordered = chosen.slice().sort((a, b) => {
+      const ka = `${a.date || ''}_${a.std || a.out || ''}_${a.closedAt || ''}`;
+      const kb = `${b.date || ''}_${b.std || b.out || ''}_${b.closedAt || ''}`;
+      return ka.localeCompare(kb);
+    });
+
+    const existingGid = ordered.find((r) => r.dutyGroupId)?.dutyGroupId;
+    const newGid = existingGid || `duty_usr_${Date.now()}`;
+    const customName = dom.historyDutyName ? dom.historyDutyName.value.trim() : '';
+    const defaultDate = fmtDate(ordered[0].date) || '';
+    const routeChain = ordered.map((r) => r.depIcao || '----').concat(ordered[ordered.length - 1].arrIcao || '----');
+    const uniqueChain = routeChain.filter((c, i) => i === 0 || c !== routeChain[i - 1]);
+    const label =
+      customName ||
+      ordered.find((r) => r.dutyLabel)?.dutyLabel ||
+      `Duty${defaultDate ? ` \u2022 ${defaultDate}` : ''} \u2022 ${uniqueChain.join('-')}`;
+
+    historyRecords.forEach((rec) => {
+      if (selectedHistoryIds.has(rec.recordId)) {
+        rec.dutyGroupId = newGid;
+        rec.dutyLabel = label;
+        if (!rec.dutySource) rec.dutySource = 'manual';
+      }
+    });
+
+    selectedHistoryIds.clear();
+    if (dom.historyDutyName) dom.historyDutyName.value = '';
+    historyEditMode = false;
+    saveHistory();
+    updateHistoryEditUI();
+    showToast(`Combined ${chosen.length} flights into 1 duty.`);
+  }
+
+  function renameHistoryDuty(gid) {
+    const members = historyRecords.filter((r) => r.dutyGroupId === gid);
+    if (!members.length) return;
+    const currentLabel = members[0].dutyLabel || '';
+    const next = window.prompt('Edit Duty name / label:', currentLabel);
+    if (next === null) return;
+    const trimmed = next.trim();
+    if (!trimmed) return;
+    members.forEach((r) => {
+      r.dutyLabel = trimmed;
+    });
+    saveHistory();
+    showToast('Duty label updated.');
+  }
+
+  function ungroupHistoryFlight(recId) {
+    const rec = historyRecords.find((r) => r.recordId === recId);
+    if (!rec || !rec.dutyGroupId) return;
+    const gid = rec.dutyGroupId;
+    delete rec.dutyGroupId;
+    delete rec.dutyLabel;
+    delete rec.dutySource;
+
+    // If only 1 flight remains in a manual duty group, dissolve it cleanly
+    const remaining = historyRecords.filter((r) => r.dutyGroupId === gid);
+    if (remaining.length === 1 && remaining[0].dutySource !== 'crew_report') {
+      delete remaining[0].dutyGroupId;
+      delete remaining[0].dutyLabel;
+      delete remaining[0].dutySource;
+    }
+
+    saveHistory();
+    showToast(`Removed ${rec.flightNumber || 'flight'} from duty.`);
+  }
+
+  function ungroupHistoryDuty(gid) {
+    const members = historyRecords.filter((r) => r.dutyGroupId === gid);
+    if (!members.length) return;
+    members.forEach((r) => {
+      delete r.dutyGroupId;
+      delete r.dutyLabel;
+      delete r.dutySource;
+    });
+    saveHistory();
+    showToast(`Split duty into ${members.length} individual flights.`);
+  }
+
+  function loadHistoryDuty(gid, { exportPdf = false } = {}) {
+    const members = historyRecords
+      .filter((r) => r.dutyGroupId === gid)
+      .sort((a, b) => {
+        const ka = `${a.date || ''}_${a.std || a.out || ''}_${a.closedAt || ''}`;
+        const kb = `${b.date || ''}_${b.std || b.out || ''}_${b.closedAt || ''}`;
+        return ka.localeCompare(kb);
+      });
+    if (!members.length) return;
+
+    const sectors = members.map((r) => Object.assign(createBlankFlightState(), JSON.parse(JSON.stringify(r))));
+    const first = sectors[0];
+    dutyDay = {
+      pairing: '',
+      pilotName: first.picName || '',
+      pilotStaffNo: first.picStaffNo || '',
+      pilotRank: 'CAPT',
+      fleet: '',
+      base: '',
+      activeDayIndex: 0,
+      activeSectorIndex: 0,
+      days: [
+        {
+          date: first.date || getTodayUTC(),
+          dutyGroupId: gid,
+          dutyLabel: first.dutyLabel || '',
+          reportLocal: '',
+          debriefLocal: '',
+          dutyHours: '',
+          hotel: '',
+          sectors
+        }
+      ]
+    };
+
+    clearValidationHighlights();
+    state = Object.assign(createBlankFlightState(), JSON.parse(JSON.stringify(sectors[0])));
+    saveActiveFlight({ immediate: true });
+    syncInputsFromState();
+    renderHistoryDrawer();
+    closeHistoryDrawer();
+    switchTab('summary');
+    summaryMode = 'day';
+    renderDaySummary();
+
+    if (exportPdf) {
+      exportIccDayReportPDF();
+    } else {
+      showToast(`Loaded duty (${sectors.length} sector${sectors.length === 1 ? '' : 's'}) into Summary.`);
+    }
+  }
+
+  function deleteHistoryDuty(gid) {
+    const members = historyRecords.filter((r) => r.dutyGroupId === gid);
+    if (!members.length) return;
+    const ok = window.confirm(
+      `Delete this entire duty (${members.length} flight${members.length === 1 ? '' : 's'}) from History?`
+    );
+    if (!ok) return;
+    historyRecords = historyRecords.filter((r) => r.dutyGroupId !== gid);
+    saveHistory();
+    showToast(`Deleted duty (${members.length} flights).`);
+  }
+
   function renderHistoryDrawer() {
-    dom.historyCountBadge.textContent = String(historyRecords.length);
+    const entries = buildHistoryEntries();
+    dom.historyCountBadge.textContent = String(entries.length);
+    updateHistoryEditUI();
 
     if (historyRecords.length === 0) {
       dom.historyList.innerHTML = `
         <div class="empty-history">
           <p style="margin:0 0 0.35rem; font-weight:600; color:var(--text-primary);">No Closed Flights Yet</p>
-          <p style="margin:0;">Closed flights are automatically archived here on your device for instant recall, PDF export, or JSON backup.</p>
+          <p style="margin:0;">Closed flights are automatically archived here on your device for instant recall, PDF export, or combining into 1 duty.</p>
         </div>
       `;
       return;
     }
 
-    dom.historyList.innerHTML = historyRecords
-      .map((rec) => {
-        const isCurrent = rec.recordId === state.recordId;
-        const unit = (rec.fuelUnit || 'kg').toUpperCase();
-        const blockStr = rec.summary ? rec.summary.blockTime : '--:--';
-        const fltStr = rec.summary ? rec.summary.flightTime : '--:--';
-        const usedStr =
-          rec.summary && rec.summary.blockFuelUsed !== null
-            ? `${formatNumber(rec.summary.blockFuelUsed)} ${unit}`
-            : '--';
-        const regTag =
-          (rec.registration ? ` &bull; ${escapeHtml(rec.registration)}` : '') +
-          (rec.asrRaised ? ' &bull; ASR' : '') +
-          (rec.ftlDiscretion ? ' &bull; CD' : '');
+    const renderSingleCard = (rec) => {
+      const isCurrent = rec.recordId === state.recordId;
+      const isChecked = selectedHistoryIds.has(rec.recordId);
+      const unit = (rec.fuelUnit || 'kg').toUpperCase();
+      const blockStr = rec.summary ? rec.summary.blockTime : '--:--';
+      const fltStr = rec.summary ? rec.summary.flightTime : '--:--';
+      const usedStr =
+        rec.summary && rec.summary.blockFuelUsed !== null
+          ? `${formatNumber(rec.summary.blockFuelUsed)} ${unit}`
+          : '--';
+      const regTag =
+        (rec.registration ? ` &bull; ${escapeHtml(rec.registration)}` : '') +
+        (rec.asrRaised ? ' &bull; ASR' : '') +
+        (rec.ftlDiscretion ? ' &bull; CD' : '');
 
-        return `
-          <article class="history-item ${isCurrent ? 'is-active' : ''}" data-record-id="${escapeHtml(rec.recordId)}">
-            <div class="history-item-top">
+      const checkboxHtml = historyEditMode
+        ? `<input type="checkbox" class="history-select-check" data-history-select-id="${escapeHtml(rec.recordId)}" ${isChecked ? 'checked' : ''} aria-label="Select ${escapeHtml(rec.flightNumber || 'flight')}">`
+        : '';
+
+      return `
+        <article class="history-item ${isCurrent ? 'is-active' : ''}" data-record-id="${escapeHtml(rec.recordId)}">
+          <div class="history-item-top">
+            <label class="history-select-label">
+              ${checkboxHtml}
               <span class="history-flt-title mono">${escapeHtml(rec.flightNumber || 'FLT')} &bull; ${escapeHtml(rec.depIcao || '----')}&rarr;${escapeHtml(rec.arrIcao || '----')}</span>
-              <span class="history-date mono">${escapeHtml(fmtDate(rec.date))}</span>
+            </label>
+            <span class="history-date mono">${escapeHtml(fmtDate(rec.date))}</span>
+          </div>
+          <div class="history-meta-row mono">
+            <span>BLK ${escapeHtml(blockStr)}</span>
+            <span>FLT ${escapeHtml(fltStr)}</span>
+            <span>USED ${escapeHtml(usedStr)}${regTag}</span>
+          </div>
+          <div class="history-actions">
+            <button type="button" class="btn btn-sm" data-history-action="load" data-id="${escapeHtml(rec.recordId)}">Load</button>
+            <button type="button" class="btn btn-sm btn-primary" data-history-action="pdf" data-id="${escapeHtml(rec.recordId)}">Export PDF</button>
+            <button type="button" class="btn btn-sm btn-danger-ghost" data-history-action="delete" data-id="${escapeHtml(rec.recordId)}" style="margin-left:auto;">Delete</button>
+          </div>
+        </article>
+      `;
+    };
+
+    const renderDutyCard = (bucket) => {
+      const recs = bucket.records;
+      const gid = bucket.dutyGroupId;
+      const totalBlockMins = recs.reduce((acc, r) => acc + parseHHMMToMinsSafe(r.summary && r.summary.blockTime), 0);
+      const totalFltMins = recs.reduce((acc, r) => acc + parseHHMMToMinsSafe(r.summary && r.summary.flightTime), 0);
+      const unit = (recs[0].fuelUnit || 'kg').toUpperCase();
+      const totalUsed = recs.reduce((acc, r) => {
+        const v = r.summary && r.summary.blockFuelUsed !== null ? Number(r.summary.blockFuelUsed) : 0;
+        return acc + (Number.isFinite(v) ? v : 0);
+      }, 0);
+      const chain = recs.map((r) => r.depIcao || '----').concat(recs[recs.length - 1].arrIcao || '----');
+      const compactChain = chain.filter((c, i) => i === 0 || c !== chain[i - 1]).join('\u2192');
+      const dutyTitle = bucket.dutyLabel || `Duty \u2022 ${fmtDate(recs[0].date)}`;
+      const allChecked = recs.every((r) => selectedHistoryIds.has(r.recordId));
+
+      const dutyCheckboxHtml = historyEditMode
+        ? `<input type="checkbox" class="history-select-check" data-history-select-duty="${escapeHtml(gid)}" ${allChecked ? 'checked' : ''} aria-label="Select entire duty">`
+        : '';
+
+      const sectorRowsHtml = recs
+        .map((r, idx) => {
+          const isCur = r.recordId === state.recordId;
+          const bStr = r.summary ? r.summary.blockTime : '--:--';
+          const fStr = r.summary ? r.summary.flightTime : '--:--';
+          const uStr =
+            r.summary && r.summary.blockFuelUsed !== null
+              ? `${formatNumber(r.summary.blockFuelUsed)} ${(r.fuelUnit || 'kg').toUpperCase()}`
+              : '--';
+          const secCheck = historyEditMode
+            ? `<input type="checkbox" class="history-select-check" data-history-select-id="${escapeHtml(r.recordId)}" ${selectedHistoryIds.has(r.recordId) ? 'checked' : ''}>`
+            : '';
+          const ungroupBtn = historyEditMode
+            ? `<button type="button" class="btn btn-sm" data-history-action="ungroup-one" data-id="${escapeHtml(r.recordId)}">Remove from Duty</button>`
+            : '';
+          return `
+            <div class="history-duty-sector-row ${isCur ? 'is-active' : ''}">
+              <div class="history-duty-sector-top mono">
+                <label class="history-select-label">
+                  ${secCheck}
+                  <span>S${idx + 1}: ${escapeHtml(r.flightNumber || 'FLT')} &bull; ${escapeHtml(r.depIcao || '----')}&rarr;${escapeHtml(r.arrIcao || '----')}</span>
+                </label>
+                <span class="history-date">BLK ${escapeHtml(bStr)} &bull; FLT ${escapeHtml(fStr)}</span>
+              </div>
+              <div class="history-duty-sector-btns">
+                <span class="field-hint mono" style="margin-right:auto;">USED ${escapeHtml(uStr)}</span>
+                <button type="button" class="btn btn-sm" data-history-action="load" data-id="${escapeHtml(r.recordId)}">Load</button>
+                <button type="button" class="btn btn-sm" data-history-action="pdf" data-id="${escapeHtml(r.recordId)}">PDF</button>
+                ${ungroupBtn}
+              </div>
             </div>
-            <div class="history-meta-row mono">
-              <span>BLK ${escapeHtml(blockStr)}</span>
-              <span>FLT ${escapeHtml(fltStr)}</span>
-              <span>USED ${escapeHtml(usedStr)}${regTag}</span>
-            </div>
-            <div class="history-actions">
-              <button type="button" class="btn btn-sm" data-history-action="load" data-id="${escapeHtml(rec.recordId)}">Load</button>
-              <button type="button" class="btn btn-sm btn-primary" data-history-action="pdf" data-id="${escapeHtml(rec.recordId)}">Export PDF</button>
-              <button type="button" class="btn btn-sm btn-danger-ghost" data-history-action="delete" data-id="${escapeHtml(rec.recordId)}" style="margin-left:auto;">Delete</button>
-            </div>
-          </article>
-        `;
-      })
+          `;
+        })
+        .join('');
+
+      const editDutyBtns = historyEditMode
+        ? `<button type="button" class="btn btn-sm" data-history-action="rename-duty" data-duty-id="${escapeHtml(gid)}">Rename</button>
+           <button type="button" class="btn btn-sm" data-history-action="ungroup-duty" data-duty-id="${escapeHtml(gid)}">Split Duty</button>`
+        : '';
+
+      return `
+        <article class="history-item history-duty-card" data-duty-id="${escapeHtml(gid)}">
+          <div class="history-item-top">
+            <label class="history-select-label">
+              ${dutyCheckboxHtml}
+              <span>
+                <span class="history-duty-badge mono">1 Duty &bull; ${recs.length} Sec</span>
+                <span class="history-flt-title mono">${escapeHtml(dutyTitle)}</span>
+              </span>
+            </label>
+          </div>
+          <div class="history-meta-row mono">
+            <span>${escapeHtml(compactChain)}</span>
+            <span>TOT BLK ${formatMinutesHHMM(totalBlockMins)}</span>
+            <span>TOT FLT ${formatMinutesHHMM(totalFltMins)}</span>
+            <span>USED ${formatNumber(totalUsed)} ${escapeHtml(unit)}</span>
+          </div>
+          <div class="history-duty-sectors">${sectorRowsHtml}</div>
+          <div class="history-actions">
+            <button type="button" class="btn btn-sm" data-history-action="load-duty" data-duty-id="${escapeHtml(gid)}">Load Duty</button>
+            <button type="button" class="btn btn-sm btn-primary" data-history-action="pdf-duty" data-duty-id="${escapeHtml(gid)}">Duty PDF</button>
+            ${editDutyBtns}
+            <button type="button" class="btn btn-sm btn-danger-ghost" data-history-action="delete-duty" data-duty-id="${escapeHtml(gid)}" style="margin-left:auto;">Delete</button>
+          </div>
+        </article>
+      `;
+    };
+
+    dom.historyList.innerHTML = entries
+      .map((entry) => (entry.type === 'duty' ? renderDutyCard(entry) : renderSingleCard(entry.record)))
       .join('');
   }
 
@@ -3967,14 +4327,28 @@
       base: parsed.base || '',
       activeDayIndex: safeDayIdx,
       activeSectorIndex: 0,
-      days: parsed.days.map((d) => ({
-        date: d.date || '',
-        reportLocal: d.reportLocal || '',
-        debriefLocal: d.debriefLocal || '',
-        dutyHours: d.dutyHours || '',
-        hotel: d.hotel || '',
-        sectors: d.sectors.map((s) => buildFlightStateFromCrewSector(s))
-      }))
+      days: parsed.days.map((d, idx) => {
+        const pairingTag = (parsed.pairing || '').replace(/[^A-Za-z0-9_-]/g, '') || String(Date.now());
+        const dutyGroupId = `duty_cr_${pairingTag}_d${idx + 1}_${d.date || ''}`;
+        const dutyLabel = `Day ${idx + 1}${d.date ? ` • ${fmtDate(d.date)}` : ''}${parsed.pairing ? ` • ${parsed.pairing}` : ''}`;
+        return {
+          date: d.date || '',
+          reportLocal: d.reportLocal || '',
+          debriefLocal: d.debriefLocal || '',
+          dutyHours: d.dutyHours || '',
+          hotel: d.hotel || '',
+          dutyGroupId,
+          dutyLabel,
+          dutySource: 'crew_report',
+          sectors: d.sectors.map((s) =>
+            Object.assign(buildFlightStateFromCrewSector(s), {
+              dutyGroupId,
+              dutyLabel,
+              dutySource: 'crew_report'
+            })
+          )
+        };
+      })
     };
 
     const activeDay = dutyDay.days[dutyDay.activeDayIndex];
@@ -4257,6 +4631,9 @@
     next.crewCount = prev.crewCount || '';
     next.cabinCrew = Array.isArray(prev.cabinCrew) ? prev.cabinCrew.map((c) => Object.assign({}, c, { stepsDownAfter: '' })) : [];
     next.cabinPositions = Object.assign({ P1: '', P2: '', P3: '', P4: '', A1: '', A2: '' }, prev.cabinPositions || {});
+    next.dutyGroupId = day.dutyGroupId || prev.dutyGroupId || '';
+    next.dutyLabel = day.dutyLabel || prev.dutyLabel || '';
+    next.dutySource = day.dutySource || prev.dutySource || '';
     day.sectors.push(next);
     switchDutySector(day.sectors.length - 1);
   }
@@ -5425,11 +5802,71 @@
     if (dom.btnClearHistory) dom.btnClearHistory.addEventListener('click', clearHistory);
     if (dom.btnEraseAll) dom.btnEraseAll.addEventListener('click', eraseAllData);
 
+    if (dom.btnHistoryEditMode) {
+      dom.btnHistoryEditMode.addEventListener('click', () => {
+        setHistoryEditMode(!historyEditMode);
+      });
+    }
+    if (dom.btnHistoryEditDone) {
+      dom.btnHistoryEditDone.addEventListener('click', () => {
+        setHistoryEditMode(false);
+      });
+    }
+    if (dom.btnHistoryCombine) {
+      dom.btnHistoryCombine.addEventListener('click', combineSelectedHistoryFlights);
+    }
+
+    dom.historyList.addEventListener('change', (e) => {
+      const cb = e.target;
+      if (!cb || cb.type !== 'checkbox') return;
+      const recId = cb.getAttribute('data-history-select-id');
+      const dutyId = cb.getAttribute('data-history-select-duty');
+      if (recId) {
+        if (cb.checked) selectedHistoryIds.add(recId);
+        else selectedHistoryIds.delete(recId);
+        updateHistoryEditUI();
+      } else if (dutyId) {
+        const recs = historyRecords.filter((r) => r.dutyGroupId === dutyId);
+        recs.forEach((r) => {
+          if (cb.checked) selectedHistoryIds.add(r.recordId);
+          else selectedHistoryIds.delete(r.recordId);
+        });
+        updateHistoryEditUI();
+      }
+    });
+
     dom.historyList.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-history-action]');
       if (!btn) return;
       const action = btn.getAttribute('data-history-action');
+      const dutyId = btn.getAttribute('data-duty-id');
       const recId = btn.getAttribute('data-id');
+
+      if (action === 'load-duty' && dutyId) {
+        loadHistoryDuty(dutyId, { exportPdf: false });
+        return;
+      }
+      if (action === 'pdf-duty' && dutyId) {
+        loadHistoryDuty(dutyId, { exportPdf: true });
+        return;
+      }
+      if (action === 'rename-duty' && dutyId) {
+        renameHistoryDuty(dutyId);
+        return;
+      }
+      if (action === 'ungroup-duty' && dutyId) {
+        ungroupHistoryDuty(dutyId);
+        return;
+      }
+      if (action === 'delete-duty' && dutyId) {
+        deleteHistoryDuty(dutyId);
+        return;
+      }
+      if (action === 'ungroup-one' && recId) {
+        ungroupHistoryFlight(recId);
+        return;
+      }
+
       const targetRec = historyRecords.find((r) => r.recordId === recId);
       if (!targetRec) return;
 
@@ -5448,6 +5885,7 @@
         const ok = window.confirm(`Delete closed flight ${targetRec.flightNumber} (${fmtDate(targetRec.date)}) from history?`);
         if (!ok) return;
         historyRecords = historyRecords.filter((r) => r.recordId !== recId);
+        selectedHistoryIds.delete(recId);
         saveHistory();
         showToast('Flight removed from history.');
       }

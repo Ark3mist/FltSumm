@@ -27,8 +27,8 @@
 
   --highlight-ofp: hsl(199, 89%, 56%);
   --highlight-ofp-bg: hsla(199, 89%, 56%, 0.08);
-  --highlight-delay: hsl(330, 92%, 66%);
-  --highlight-delay-bg: hsla(330, 92%, 66%, 0.13);
+  --highlight-delay: hsl(4, 86%, 60%);
+  --highlight-delay-bg: hsla(4, 86%, 60%, 0.14);
   --highlight-ref: hsl(48, 96%, 60%);
 
   --status-ok: hsl(158, 72%, 44%);
@@ -71,8 +71,8 @@
 
   --highlight-ofp: hsl(201, 90%, 36%);
   --highlight-ofp-bg: hsla(201, 90%, 36%, 0.06);
-  --highlight-delay: hsl(330, 81%, 46%);
-  --highlight-delay-bg: hsla(330, 81%, 46%, 0.09);
+  --highlight-delay: hsl(0, 78%, 46%);
+  --highlight-delay-bg: hsla(0, 78%, 46%, 0.09);
   --highlight-ref: hsl(38, 92%, 36%);
 
   --status-ok: hsl(160, 84%, 29%);
@@ -1881,10 +1881,33 @@ body {
   display: none;
 }
 
-/* Delayed OUT / IN boxes (pink) */
+/* Delayed OUT / IN boxes (red) */
 .field-group.is-delayed .input-control {
   border-color: var(--highlight-delay);
   background-color: var(--highlight-delay-bg);
+}
+
+/* All filled-up actual boxes in OOOI & Fuel tab have a bold white border */
+#tab-oooi .input-control:not(:placeholder-shown):not(.is-plan):not(.is-invalid) {
+  border: 2px solid #ffffff;
+}
+
+[data-theme="light"] #tab-oooi .input-control:not(:placeholder-shown):not(.is-plan):not(.is-invalid) {
+  border: 2px solid var(--text-primary);
+}
+
+.delay-extra-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 0.45rem;
+  padding: 0.1rem 0.42rem;
+  border-radius: 5px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  vertical-align: middle;
+  color: var(--highlight-delay);
+  background-color: var(--highlight-delay-bg);
+  border: 1px solid var(--highlight-delay);
 }
 
 .field-group.is-delayed {
@@ -2674,8 +2697,109 @@ body {
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  flex-wrap: wrap;
   padding-top: 0.35rem;
   border-top: 1px solid var(--border-subtle);
+}
+
+.history-edit-bar {
+  padding: 0.7rem 1.2rem;
+  border-bottom: 1px solid var(--border-default);
+  background-color: var(--accent-primary-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.history-duty-name-input {
+  min-height: 40px;
+  font-size: 0.86rem;
+  padding: 0.4rem 0.7rem;
+}
+
+.history-edit-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.history-select-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  cursor: pointer;
+}
+
+.history-select-check {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--accent-primary);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.history-duty-card {
+  border-color: var(--accent-primary);
+  background-color: var(--bg-panel-elevated);
+}
+
+.history-duty-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.45rem;
+  border-radius: 5px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background-color: var(--accent-primary-bg);
+  color: var(--accent-primary);
+  border: 1px solid var(--accent-primary);
+  margin-right: 0.4rem;
+}
+
+.history-duty-sectors {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin-top: 0.15rem;
+}
+
+.history-duty-sector-row {
+  padding: 0.55rem 0.7rem;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-input);
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.history-duty-sector-row.is-active {
+  border-color: var(--accent-primary);
+}
+
+.history-duty-sector-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.history-duty-sector-btns {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.history-duty-sector-btns .btn-sm {
+  min-height: 30px;
+  padding: 0.18rem 0.55rem;
+  font-size: 0.74rem;
 }
 
 /* Toast Notification */
