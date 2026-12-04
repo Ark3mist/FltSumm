@@ -453,6 +453,7 @@
     dom.paFlightSub = document.getElementById('pa-flight-sub');
     dom.paSource = document.getElementById('pa-source');
     dom.paRoute = document.getElementById('pa-route');
+    dom.paRouteGc = document.getElementById('pa-route-gc');
     dom.paDepName = document.getElementById('pa-dep-name');
     dom.paDepCode = document.getElementById('pa-dep-code');
     dom.paArrName = document.getElementById('pa-arr-name');
@@ -1579,19 +1580,21 @@
     renderSplitFlap(dom.paFlightTime, timeDisplay);
     dom.paFlightWords.textContent =
       fMins !== null ? durationWords(fMins) : 'Parse an OFP or enter Flight Time (OFP) on the OFP tab';
-    dom.paSource.textContent = fMins === null ? '' : src === 'auto' ? 'FROM OFP' : 'PILOT ENTRY';
 
     const distNm = parseFuelValue(state.plannedDistanceNm);
+    let isGcDist = false;
     if (distNm !== null && distNm > 0) {
       dom.paRoute.textContent = `${formatNumber(distNm)} NM / ${formatNumber(distNm * 1.852)} KM`;
     } else {
       const gcNm = greatCircleDistanceNm(state.depIcao, state.arrIcao);
       if (gcNm !== null && gcNm > 0) {
-        dom.paRoute.innerHTML = `${formatNumber(gcNm)} NM / ${formatNumber(gcNm * 1.852)} KM <span class="pa-gc-badge" title="Great Circle direct distance between airports">GC</span>`;
+        dom.paRoute.textContent = `${formatNumber(gcNm)} NM / ${formatNumber(gcNm * 1.852)} KM`;
+        isGcDist = true;
       } else {
         dom.paRoute.textContent = '-- NM / -- KM';
       }
     }
+    if (dom.paRouteGc) dom.paRouteGc.hidden = !isGcDist;
 
     const blk = resolvePlannedBlock(state);
     dom.paBlock.innerHTML = blk

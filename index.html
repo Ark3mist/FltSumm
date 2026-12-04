@@ -424,9 +424,6 @@
       <div class="tab-pane" id="tab-flight" role="tabpanel" aria-labelledby="tabbtn-flight" data-tab-label="Flight" hidden>
       <!-- Flight Time PA Reference Card -->
       <section class="pa-card" id="pa-card" aria-label="Flight Reference">
-        <div class="pa-head">
-          <span class="pa-source mono" id="pa-source"></span>
-        </div>
         <div class="pa-main">
           <div class="pa-block">
             <div class="pa-time mono" id="pa-flight-time">--:--</div>
@@ -452,7 +449,7 @@
         </div>
         <div class="pa-facts">
           <div class="pa-fact">
-            <span class="pa-fact-label">Distance</span>
+            <span class="pa-fact-label">Distance <span class="pa-gc-badge" id="pa-route-gc" hidden title="Great Circle direct distance between airports">GC</span></span>
             <span class="pa-fact-value mono" id="pa-route">-- NM / -- KM</span>
           </div>
           <div class="pa-fact">

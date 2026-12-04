@@ -1000,15 +1000,20 @@ body {
   display: inline-flex;
   align-items: center;
   vertical-align: middle;
-  margin-left: 0.4rem;
-  padding: 0.1rem 0.4rem;
+  margin-left: 0.3rem;
+  padding: 0.04rem 0.34rem;
   border-radius: 999px;
-  font-size: 0.68rem;
+  font-size: 0.62rem;
   font-weight: 700;
+  line-height: 1.25;
   letter-spacing: 0.05em;
   color: var(--status-caution);
   background: rgba(245, 166, 35, 0.16);
   border: 1px solid rgba(245, 166, 35, 0.55);
+}
+
+.pa-gc-badge[hidden] {
+  display: none;
 }
 
 .pa-fact-time-row {
