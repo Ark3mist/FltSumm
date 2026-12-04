@@ -1306,7 +1306,7 @@
       (buttons || []).forEach((b) => {
         const el = document.createElement('button');
         el.type = 'button';
-        el.className = `btn btn-lg${b.primary ? ' btn-primary' : ''}`;
+        el.className = `btn btn-lg${b.danger ? ' btn-danger' : b.primary ? ' btn-primary' : ''}`;
         el.textContent = b.label;
         el.addEventListener('click', () => done(b.value));
         dom.askActions.appendChild(el);
@@ -3165,7 +3165,7 @@
     if (historyRecords.length === 0) {
       dom.historyList.innerHTML = `
         <div class="empty-history">
-          <p style="margin:0 0 0.35rem; font-weight:600; color:var(--text-primary);">No Closed Flights Yet</p>
+          <p style="margin:0 0 0.35rem; font-weight:600; color:var(--color-text-primary);">No Closed Flights Yet</p>
           <p style="margin:0;">Closed flights are automatically archived here on your device for instant recall, PDF export, or combining into 1 duty.</p>
         </div>
       `;
@@ -3332,7 +3332,7 @@
         'Kept: Flight History, custom announcements, settings and saved PIC licences.\n\n' +
         'Unclosed sector data cannot be recovered.',
       buttons: [
-        { label: 'Clear & Start Fresh', value: 'erase', primary: true },
+        { label: 'Clear & Start Fresh', value: 'erase', primary: true, danger: true },
         { label: 'Cancel', value: 'cancel' }
       ]
     });
@@ -3357,7 +3357,7 @@
       title: 'Clear Flight History?',
       message: `Delete all ${n} closed flight${n === 1 ? '' : 's'} from History on this device?\n\nThe sector you are working on and the loaded duty day are not affected.\n\nThis cannot be undone.`,
       buttons: [
-        { label: `Delete ${n} Record${n === 1 ? '' : 's'}`, value: 'clear', primary: true },
+        { label: `Delete ${n} Record${n === 1 ? '' : 's'}`, value: 'clear', primary: true, danger: true },
         { label: 'Cancel', value: 'cancel' }
       ]
     });
@@ -4660,7 +4660,7 @@
         (sec.isClosed ? '\nIts closed record stays in Flight History.' : '') +
         '\n\nThis cannot be undone.',
       buttons: [
-        { label: 'Delete Sector', value: 'delete', primary: true },
+        { label: 'Delete Sector', value: 'delete', primary: true, danger: true },
         { label: 'Keep Sector', value: 'keep' }
       ]
     });
