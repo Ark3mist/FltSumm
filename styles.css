@@ -996,6 +996,21 @@ body {
   margin-left: 0.3rem;
 }
 
+.pa-gc-badge {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  margin-left: 0.4rem;
+  padding: 0.1rem 0.4rem;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--status-caution);
+  background: rgba(245, 166, 35, 0.16);
+  border: 1px solid rgba(245, 166, 35, 0.55);
+}
+
 .pa-fact-time-row {
   display: flex;
   align-items: baseline;
@@ -2568,7 +2583,7 @@ body {
   padding-top: 0.95rem;
   border-top: 1px solid var(--color-border-subtle);
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0.95rem;
 }
 

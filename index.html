@@ -40,7 +40,6 @@
         <div>
           <h1 class="brand-title">FltSumm</h1>
           <div class="brand-subtitle">
-            <span>EFB Post-Flight Log</span>
             <span class="net-indicator" id="net-status-badge" title="Application runs 100% locally offline">
               <span class="net-dot"></span>
               <span id="net-status-text">EFB Ready</span>
@@ -644,10 +643,9 @@
         <div class="panel-header">
           <div class="panel-heading-group">
             <span class="section-tag mono">3A</span>
-            <h2 class="panel-title" id="heading-oooi">OOOI Times &amp; Delay Reporting (24h UTC)</h2>
+            <h2 class="panel-title" id="heading-oooi">OOOI Time</h2>
           </div>
           <div class="panel-header-actions">
-            <span class="field-hint">Type HHMM or HH:MM &bull; Automatic 00:00Z midnight rollover</span>
             <button type="button" class="btn btn-sm" data-plan-reset="times" title="Replace OUT / OFF / ON / IN with planned values">&#8634; Reset times to plan</button>
           </div>
         </div>
@@ -890,7 +888,7 @@
         <div class="panel-header">
           <div class="panel-heading-group">
             <span class="section-tag mono">3B</span>
-            <h2 class="panel-title" id="heading-fuel">Fuel Recording &amp; Burn Reconciliation</h2>
+            <h2 class="panel-title" id="heading-fuel">Fuel Record</h2>
           </div>
           <button type="button" class="btn btn-sm" data-plan-reset="fuel" title="Replace the four fuel figures with planned values">&#8634; Reset fuel to plan</button>
 
@@ -1044,6 +1042,25 @@
                   min="0"
                   step="1"
                   placeholder="Optional OFP ref"
+                >
+                <span class="input-unit-tag mono" data-fuel-unit-label>KG</span>
+              </div>
+            </div>
+
+            <div class="field-group" id="group-plannedSectorFuel">
+              <div class="field-label-row">
+                <label class="field-label" for="fuel-planned-sector">Sector Fuel</label>
+                <span class="field-source-badge" id="badge-plannedSectorFuel" hidden></span>
+              </div>
+              <div class="input-with-unit">
+                <input
+                  type="number"
+                  id="fuel-planned-sector"
+                  class="input-control mono"
+                  inputmode="numeric"
+                  min="0"
+                  step="1"
+                  placeholder="Min Sector Fuel"
                 >
                 <span class="input-unit-tag mono" data-fuel-unit-label>KG</span>
               </div>

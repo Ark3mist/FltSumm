@@ -23,15 +23,22 @@ with open(src, newline='', encoding='utf-8') as f:
             continue
         rank = {'large_airport': 3, 'medium_airport': 2, 'small_airport': 1}[t] + (1 if sched else 0)
         name = re.sub(r'\s+', ' ', r['name']).strip()
+        try:
+            lat = round(float(r['latitude_deg']), 3)
+            lon = round(float(r['longitude_deg']), 3)
+        except (ValueError, TypeError):
+            lat, lon = None, None
         entry = [name, r['municipality'].strip(), (r['iata_code'] or '').strip().upper(), r['iso_country'].strip()]
+        if lat is not None and lon is not None:
+            entry.extend([lat, lon])
         if code not in keep or rank > keep[code][0]:
             keep[code] = (rank, entry)
         counts[t] = counts.get(t, 0) + 1
 data = {k: v[1] for k, v in sorted(keep.items())}
-js = ("/**\n * FltSumm — ICAO airport name lookup (offline).\n"
+js = ("/**\n * FltSumm — ICAO airport name & coordinate lookup (offline).\n"
       " * Source: OurAirports open data (https://ourairports.com/data/), public domain.\n"
       " * Scope: large & medium airports, plus small airports with scheduled service, that have a 4-letter ICAO code.\n"
-      " * Format: ICAO -> [name, municipality, IATA, ISO country]. Regenerate with the build script noted in README.\n */\n"
+      " * Format: ICAO -> [name, municipality, IATA, ISO country, lat, lon]. Regenerate with the build script noted in README.\n */\n"
       "window.AIRPORTS = " + json.dumps(data, ensure_ascii=False, separators=(',', ':')) + ";\n")
 open(out, 'w', encoding='utf-8').write(js)
 print(len(data), 'airports', counts, round(len(js.encode())/1024), 'KB')

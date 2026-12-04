@@ -343,6 +343,7 @@
       fuelLanding: '',
       fuelOnChocks: '',
       plannedBlockFuel: '',
+      plannedSectorFuel: '',
       plannedTripFuel: '',
       plannedTaxiFuel: '',
       plannedDistanceNm: '',
@@ -544,6 +545,7 @@
     dom.fuelTakeoff = document.getElementById('fuel-takeoff');
     dom.fuelOnChocks = document.getElementById('fuel-on-chocks');
     dom.fuelPlannedBlock = document.getElementById('fuel-planned-block');
+    dom.fuelPlannedSector = document.getElementById('fuel-planned-sector');
     dom.fuelPlannedTrip = document.getElementById('fuel-planned-trip');
     dom.fuelLanding = document.getElementById('fuel-landing');
     dom.fuelPlannedTaxi = document.getElementById('fuel-planned-taxi');
@@ -1494,10 +1496,27 @@
     }
   }
 
-  /** ICAO -> { name, city, iata, country } from the bundled OurAirports table (airports.js). */
+  /** ICAO -> { name, city, iata, country, lat, lon } from the bundled OurAirports table (airports.js). */
   function airportInfo(icao) {
     const a = icao && window.AIRPORTS ? window.AIRPORTS[String(icao).toUpperCase()] : null;
-    return a ? { name: a[0], city: a[1], iata: a[2], country: a[3] } : null;
+    return a ? { name: a[0], city: a[1], iata: a[2], country: a[3], lat: a[4], lon: a[5] } : null;
+  }
+
+  /** Great Circle direct distance in NM between two ICAO airports using Haversine formula. */
+  function greatCircleDistanceNm(depIcao, arrIcao) {
+    const a = airportInfo(depIcao);
+    const b = airportInfo(arrIcao);
+    if (!a || !b || typeof a.lat !== 'number' || typeof a.lon !== 'number' || typeof b.lat !== 'number' || typeof b.lon !== 'number') {
+      return null;
+    }
+    const toRad = (deg) => (deg * Math.PI) / 180;
+    const dLat = toRad(b.lat - a.lat);
+    const dLon = toRad(b.lon - a.lon);
+    const lat1 = toRad(a.lat);
+    const lat2 = toRad(b.lat);
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
+    const nm = 2 * 3440.065 * Math.asin(Math.min(1, Math.sqrt(h)));
+    return Number.isFinite(nm) && nm > 0 ? Math.round(nm) : null;
   }
 
   function renderAirportName(nameEl, codeEl, icao) {
@@ -1566,7 +1585,12 @@
     if (distNm !== null && distNm > 0) {
       dom.paRoute.textContent = `${formatNumber(distNm)} NM / ${formatNumber(distNm * 1.852)} KM`;
     } else {
-      dom.paRoute.textContent = '-- NM / -- KM';
+      const gcNm = greatCircleDistanceNm(state.depIcao, state.arrIcao);
+      if (gcNm !== null && gcNm > 0) {
+        dom.paRoute.innerHTML = `${formatNumber(gcNm)} NM / ${formatNumber(gcNm * 1.852)} KM <span class="pa-gc-badge" title="Great Circle direct distance between airports">GC</span>`;
+      } else {
+        dom.paRoute.textContent = '-- NM / -- KM';
+      }
     }
 
     const blk = resolvePlannedBlock(state);
@@ -2360,6 +2384,7 @@
     dom.fuelOnChocks.value = state.fuelOnChocks || '';
     dom.fuelPlannedTaxi.value = state.plannedTaxiFuel || '';
     dom.fuelPlannedBlock.value = state.plannedBlockFuel || '';
+    if (dom.fuelPlannedSector) dom.fuelPlannedSector.value = state.plannedSectorFuel || '';
     dom.fuelPlannedTrip.value = state.plannedTripFuel || '';
     dom.fltRemarks.value = state.remarks || '';
     dom.flagAsr.checked = Boolean(state.asrRaised);
@@ -2417,6 +2442,7 @@
     setSingleBadge(document.getElementById('badge-picName'), document.getElementById('group-picName'), fs.picName);
     setSingleBadge(document.getElementById('badge-plannedBlockTime'), document.getElementById('group-plannedBlockTime'), fs.plannedBlockTime);
     setSingleBadge(document.getElementById('badge-plannedBlockFuel'), document.getElementById('group-plannedBlockFuel'), fs.plannedBlockFuel);
+    setSingleBadge(document.getElementById('badge-plannedSectorFuel'), document.getElementById('group-plannedSectorFuel'), fs.plannedSectorFuel === 'auto' ? 'auto' : null);
     setSingleBadge(document.getElementById('badge-plannedTripFuel'), document.getElementById('group-plannedTripFuel'), fs.plannedTripFuel);
     setSingleBadge(document.getElementById('badge-plannedTaxiFuel'), document.getElementById('group-plannedTaxiFuel'), fs.plannedTaxiFuel);
 
@@ -2465,6 +2491,7 @@
       dom.fuelLanding,
       dom.fuelOnChocks,
       dom.fuelPlannedBlock,
+      dom.fuelPlannedSector,
       dom.fuelPlannedTrip,
       dom.fuelPlannedTaxi,
       dom.fltRemarks,
@@ -3487,6 +3514,7 @@
     plannedTaxiFuel: 'Taxi Fuel (OFP)',
     picName: 'PIC Name',
     plannedBlockFuel: 'Planned Block Fuel',
+    plannedSectorFuel: 'Sector Fuel',
     plannedTripFuel: 'Planned Trip Fuel'
   };
 
@@ -3553,9 +3581,15 @@
     applyField('plannedFlightTime', ext.plannedFlightTime);
     applyField('plannedBlockTime', ext.plannedBlockTime);
     applyField('plannedBlockFuel', ext.plannedBlockFuel);
+    applyField('plannedSectorFuel', ext.plannedSectorFuel);
     applyField('plannedTripFuel', ext.plannedTripFuel);
     applyField('plannedTaxiFuel', ext.plannedTaxiFuel);
-    applyField('plannedDistanceNm', ext.plannedDistanceNm);
+    if (ext.plannedDistanceNm) {
+      applyField('plannedDistanceNm', ext.plannedDistanceNm);
+    } else {
+      state.plannedDistanceNm = '';
+      newSources.plannedDistanceNm = 'manual';
+    }
     const prevPic = String(state.picName || '').trim().toUpperCase();
     applyField('picName', ext.picName);
     const picChanged = Boolean(ext.picName && prevPic && prevPic !== String(ext.picName).toUpperCase());
@@ -6248,6 +6282,7 @@
     bindFuelInput(dom.fuelOnChocks, 'fuelOnChocks', null);
     bindFuelInput(dom.fuelPlannedTaxi, 'plannedTaxiFuel', 'plannedTaxiFuel');
     bindFuelInput(dom.fuelPlannedBlock, 'plannedBlockFuel', 'plannedBlockFuel');
+    if (dom.fuelPlannedSector) bindFuelInput(dom.fuelPlannedSector, 'plannedSectorFuel', 'plannedSectorFuel');
     bindFuelInput(dom.fuelPlannedTrip, 'plannedTripFuel', 'plannedTripFuel');
 
     // PLAN boxes: tap the badge to confirm the planned figure; focusing a planned box selects it for overtyping
