@@ -617,7 +617,6 @@
     // B737 Cabin Crew Working Positions
     dom.cabinPosSection = document.getElementById('cabin-pos-section');
     dom.cabinPosCount = document.getElementById('cabin-pos-count');
-    dom.cabinPosHint = document.getElementById('cabin-pos-hint');
     dom.cabinPosAlert = document.getElementById('cabin-pos-alert');
     dom.cabinPosGrid = document.getElementById('cabin-pos-grid');
 
@@ -5891,7 +5890,6 @@
           <tbody>${tableRowsHtml}</tbody>
         </table>
       </div>
-      <div class="icc-footnote">All times shown in Local Time (LT) derived from Crew Report &amp; OFP. Values marked with <code>Z</code> are awaiting OFP UTC offset.</div>
     `;
   }
 

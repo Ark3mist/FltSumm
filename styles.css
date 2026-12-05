@@ -763,7 +763,7 @@ body {
 }
 
 [data-theme="light"] .pa-tag {
-  color: #ffffff;
+  color: var(--color-text-primary);
 }
 
 .pa-title {
@@ -4554,14 +4554,14 @@ body {
   position: absolute;
   inset: 0 auto 0 0;
   width: 0%;
-  background: rgba(241, 77, 65, 0.38);
+  background: var(--color-status-warning-border);
   pointer-events: none;
   transition: width 0.05s linear;
 }
 
 .btn-hold.is-holding {
   border-color: var(--highlight-delay);
-  color: #ffffff;
+  color: var(--color-text-primary);
 }
 
 .hold-btn-label {
