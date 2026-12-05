@@ -40,7 +40,6 @@
         <div>
           <h1 class="brand-title">FltSumm</h1>
           <div class="brand-subtitle">
-            <span>EFB Post-Flight Log</span>
             <span class="net-indicator" id="net-status-badge" title="Application runs 100% locally offline">
               <span class="net-dot"></span>
               <span id="net-status-text">EFB Ready</span>
@@ -108,19 +107,19 @@
   <nav class="tab-bar" aria-label="FltSumm sections">
     <div class="tab-bar-inner" role="tablist" id="tab-list">
       <button type="button" class="tab-btn" role="tab" id="tabbtn-ofp" data-tab="ofp" aria-controls="tab-ofp" aria-selected="true">
-        <span class="tab-num mono">1</span><span class="tab-label">OFP</span>
+        <span class="tab-label mono">OFP</span>
       </button>
       <button type="button" class="tab-btn" role="tab" id="tabbtn-flight" data-tab="flight" aria-controls="tab-flight" aria-selected="false" tabindex="-1">
-        <span class="tab-num mono">2</span><span class="tab-label">Flight</span>
+        <span class="tab-label mono">FLT</span>
       </button>
       <button type="button" class="tab-btn" role="tab" id="tabbtn-oooi" data-tab="oooi" aria-controls="tab-oooi" aria-selected="false" tabindex="-1">
-        <span class="tab-num mono">3</span><span class="tab-label">OOOI &amp; Fuel</span>
+        <span class="tab-label mono">OOOI</span>
       </button>
       <button type="button" class="tab-btn" role="tab" id="tabbtn-summary" data-tab="summary" aria-controls="tab-summary" aria-selected="false" tabindex="-1">
-        <span class="tab-num mono">4</span><span class="tab-label">Summary</span><span class="tab-dot" id="tab-summary-dot" hidden></span>
+        <span class="tab-label mono">SUMM</span><span class="tab-dot" id="tab-summary-dot" hidden></span>
       </button>
       <button type="button" class="tab-btn" role="tab" id="tabbtn-settings" data-tab="settings" aria-controls="tab-settings" aria-selected="false" tabindex="-1">
-        <span class="tab-num mono">5</span><span class="tab-label">Settings</span>
+        <span class="tab-label mono">SETT</span>
       </button>
     </div>
   </nav>
@@ -425,9 +424,6 @@
       <div class="tab-pane" id="tab-flight" role="tabpanel" aria-labelledby="tabbtn-flight" data-tab-label="Flight" hidden>
       <!-- Flight Time PA Reference Card -->
       <section class="pa-card" id="pa-card" aria-label="Flight Reference">
-        <div class="pa-head">
-          <span class="pa-source mono" id="pa-source"></span>
-        </div>
         <div class="pa-main">
           <div class="pa-block">
             <div class="pa-time mono" id="pa-flight-time">--:--</div>
@@ -453,7 +449,7 @@
         </div>
         <div class="pa-facts">
           <div class="pa-fact">
-            <span class="pa-fact-label">Distance</span>
+            <span class="pa-fact-label">Distance <span class="pa-gc-badge" id="pa-route-gc" hidden title="Great Circle direct distance between airports">GC</span></span>
             <span class="pa-fact-value mono" id="pa-route">-- NM / -- KM</span>
           </div>
           <div class="pa-fact">
@@ -514,6 +510,15 @@
             <div class="field-group cf-fosn">
               <label class="field-label" for="crew-fo-sn">FO S/N</label>
               <input type="text" id="crew-fo-sn" class="input-control mono uppercase-input" placeholder="S/N" maxlength="20" autocomplete="off" spellcheck="false">
+            </div>
+            <div class="field-group cf-forole">
+              <label class="field-label" for="crew-fo-role">Role</label>
+              <select id="crew-fo-role" class="input-control">
+                <option value="SO">SO</option>
+                <option value="FO" selected>FO</option>
+                <option value="RHS">RHS</option>
+                <option value="CMD Training">CMD Training</option>
+              </select>
             </div>
 
             <!-- Other Crew (SNY / Checker / Observer) — directly under FO -->
@@ -644,10 +649,9 @@
         <div class="panel-header">
           <div class="panel-heading-group">
             <span class="section-tag mono">3A</span>
-            <h2 class="panel-title" id="heading-oooi">OOOI Times &amp; Delay Reporting (24h UTC)</h2>
+            <h2 class="panel-title" id="heading-oooi">OOOI Time</h2>
           </div>
           <div class="panel-header-actions">
-            <span class="field-hint">Type HHMM or HH:MM &bull; Automatic 00:00Z midnight rollover</span>
             <button type="button" class="btn btn-sm" data-plan-reset="times" title="Replace OUT / OFF / ON / IN with planned values">&#8634; Reset times to plan</button>
           </div>
         </div>
@@ -890,7 +894,7 @@
         <div class="panel-header">
           <div class="panel-heading-group">
             <span class="section-tag mono">3B</span>
-            <h2 class="panel-title" id="heading-fuel">Fuel Recording &amp; Burn Reconciliation</h2>
+            <h2 class="panel-title" id="heading-fuel">Fuel Record</h2>
           </div>
           <button type="button" class="btn btn-sm" data-plan-reset="fuel" title="Replace the four fuel figures with planned values">&#8634; Reset fuel to plan</button>
 
@@ -1044,6 +1048,25 @@
                   min="0"
                   step="1"
                   placeholder="Optional OFP ref"
+                >
+                <span class="input-unit-tag mono" data-fuel-unit-label>KG</span>
+              </div>
+            </div>
+
+            <div class="field-group" id="group-plannedSectorFuel">
+              <div class="field-label-row">
+                <label class="field-label" for="fuel-planned-sector">Sector Fuel</label>
+                <span class="field-source-badge" id="badge-plannedSectorFuel" hidden></span>
+              </div>
+              <div class="input-with-unit">
+                <input
+                  type="number"
+                  id="fuel-planned-sector"
+                  class="input-control mono"
+                  inputmode="numeric"
+                  min="0"
+                  step="1"
+                  placeholder="Min Sector Fuel"
                 >
                 <span class="input-unit-tag mono" data-fuel-unit-label>KG</span>
               </div>

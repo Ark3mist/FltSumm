@@ -17,7 +17,7 @@
 
   const TAB_ORDER = ['ofp', 'flight', 'oooi', 'summary', 'settings'];
   /** Crew identity fields offered for carry-over when a new sector starts. */
-  const CREW_KEEP_KEYS = ['picName', 'picStaffNo', 'picLicence', 'foName', 'foStaffNo', 'iccName', 'iccStaffNo', 'thirdCrewName', 'thirdCrewStaffNo', 'thirdCrewRank', 'thirdCrewShown'];
+  const CREW_KEEP_KEYS = ['picName', 'picStaffNo', 'picLicence', 'foName', 'foStaffNo', 'foRole', 'iccName', 'iccStaffNo', 'thirdCrewName', 'thirdCrewStaffNo', 'thirdCrewRank', 'thirdCrewShown'];
   const KG_PER_LB = 0.45359237;
   const DEFAULT_SETTINGS = {
     taxiOutMins: 15,
@@ -303,6 +303,7 @@
       picLicence: '',
       foName: '',
       foStaffNo: '',
+      foRole: 'FO',
       thirdCrewName: '',
       thirdCrewStaffNo: '',
       thirdCrewRank: '',
@@ -343,6 +344,7 @@
       fuelLanding: '',
       fuelOnChocks: '',
       plannedBlockFuel: '',
+      plannedSectorFuel: '',
       plannedTripFuel: '',
       plannedTaxiFuel: '',
       plannedDistanceNm: '',
@@ -426,6 +428,7 @@
       thirdCrewName: document.getElementById('crew-third-name'),
       thirdCrewStaffNo: document.getElementById('crew-third-sn')
     };
+    dom.crewFoRole = document.getElementById('crew-fo-role');
     dom.crewThirdRank = document.getElementById('crew-third-rank');
     dom.thirdCrewRows = Array.from(document.querySelectorAll('.crew-third-row'));
     dom.btnAddThirdCrew = document.getElementById('btn-add-third-crew');
@@ -452,6 +455,7 @@
     dom.paFlightSub = document.getElementById('pa-flight-sub');
     dom.paSource = document.getElementById('pa-source');
     dom.paRoute = document.getElementById('pa-route');
+    dom.paRouteGc = document.getElementById('pa-route-gc');
     dom.paDepName = document.getElementById('pa-dep-name');
     dom.paDepCode = document.getElementById('pa-dep-code');
     dom.paArrName = document.getElementById('pa-arr-name');
@@ -551,6 +555,7 @@
     dom.fuelTakeoff = document.getElementById('fuel-takeoff');
     dom.fuelOnChocks = document.getElementById('fuel-on-chocks');
     dom.fuelPlannedBlock = document.getElementById('fuel-planned-block');
+    dom.fuelPlannedSector = document.getElementById('fuel-planned-sector');
     dom.fuelPlannedTrip = document.getElementById('fuel-planned-trip');
     dom.fuelLanding = document.getElementById('fuel-landing');
     dom.fuelPlannedTaxi = document.getElementById('fuel-planned-taxi');
@@ -1502,13 +1507,126 @@
     }
   }
 
-  /** ICAO -> { name, city, iata, country } from the bundled OurAirports table (airports.js). */
+  /** ICAO -> { name, city, iata, country, lat, lon } from the bundled OurAirports table (airports.js). */
   function airportInfo(icao) {
     const a = icao && window.AIRPORTS ? window.AIRPORTS[String(icao).toUpperCase()] : null;
-    return a ? { name: a[0], city: a[1], iata: a[2], country: a[3] } : null;
+    return a ? { name: a[0], city: a[1], iata: a[2], country: a[3], lat: a[4], lon: a[5] } : null;
   }
 
-  function renderAirportName(nameEl, codeEl, icao) {
+  /** Great Circle direct distance in NM between two ICAO airports using Haversine formula. */
+  function greatCircleDistanceNm(depIcao, arrIcao) {
+    const a = airportInfo(depIcao);
+    const b = airportInfo(arrIcao);
+    if (!a || !b || typeof a.lat !== 'number' || typeof a.lon !== 'number' || typeof b.lat !== 'number' || typeof b.lon !== 'number') {
+      return null;
+    }
+    const toRad = (deg) => (deg * Math.PI) / 180;
+    const dLat = toRad(b.lat - a.lat);
+    const dLon = toRad(b.lon - a.lon);
+    const lat1 = toRad(a.lat);
+    const lat2 = toRad(b.lat);
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
+    const nm = 2 * 3440.065 * Math.asin(Math.min(1, Math.sqrt(h)));
+    return Number.isFinite(nm) && nm > 0 ? Math.round(nm) : null;
+  }
+
+  const COUNTRY_TZ = {
+    MY: 'Asia/Kuala_Lumpur', SG: 'Asia/Singapore', BN: 'Asia/Brunei', IN: 'Asia/Kolkata',
+    LK: 'Asia/Colombo', BD: 'Asia/Dhaka', NP: 'Asia/Kathmandu', PK: 'Asia/Karachi',
+    MV: 'Indian/Maldives', MM: 'Asia/Yangon', TH: 'Asia/Bangkok', KH: 'Asia/Phnom_Penh',
+    LA: 'Asia/Vientiane', VN: 'Asia/Ho_Chi_Minh', PH: 'Asia/Manila', HK: 'Asia/Hong_Kong',
+    MO: 'Asia/Macau', TW: 'Asia/Taipei', CN: 'Asia/Shanghai', JP: 'Asia/Tokyo',
+    KR: 'Asia/Seoul', AE: 'Asia/Dubai', QA: 'Asia/Qatar', SA: 'Asia/Riyadh',
+    OM: 'Asia/Muscat', BH: 'Asia/Bahrain', KW: 'Asia/Kuwait', JO: 'Asia/Amman',
+    IL: 'Asia/Jerusalem', TR: 'Europe/Istanbul', EG: 'Africa/Cairo', ZA: 'Africa/Johannesburg',
+    MA: 'Africa/Casablanca', KE: 'Africa/Nairobi', ET: 'Africa/Addis_Ababa', MU: 'Indian/Mauritius',
+    GB: 'Europe/London', IE: 'Europe/Dublin', PT: 'Europe/Lisbon', FR: 'Europe/Paris',
+    DE: 'Europe/Berlin', NL: 'Europe/Amsterdam', BE: 'Europe/Brussels', CH: 'Europe/Zurich',
+    IT: 'Europe/Rome', ES: 'Europe/Madrid', AT: 'Europe/Vienna', SE: 'Europe/Stockholm',
+    NO: 'Europe/Oslo', DK: 'Europe/Copenhagen', FI: 'Europe/Helsinki', GR: 'Europe/Athens',
+    PL: 'Europe/Warsaw', CZ: 'Europe/Prague', HU: 'Europe/Budapest', RO: 'Europe/Bucharest',
+    NZ: 'Pacific/Auckland', FJ: 'Pacific/Fiji', PG: 'Pacific/Port_Moresby', GU: 'Pacific/Guam',
+    TL: 'Asia/Dili', UZ: 'Asia/Tashkent', KZ: 'Asia/Almaty', AZ: 'Asia/Baku',
+    GE: 'Asia/Tbilisi', AM: 'Asia/Yerevan', IR: 'Asia/Tehran', IQ: 'Asia/Baghdad',
+    LB: 'Asia/Beirut', CY: 'Asia/Nicosia', IS: 'Atlantic/Reykjavik', AR: 'America/Argentina/Buenos_Aires',
+    CL: 'America/Santiago', CO: 'America/Bogota', PE: 'America/Lima'
+  };
+
+  function resolveAirportTimeZone(icao, info) {
+    if (!info) return null;
+    const code = String(icao || '').toUpperCase();
+    const cc = String(info.country || '').toUpperCase();
+    if (COUNTRY_TZ[cc]) return COUNTRY_TZ[cc];
+    const lon = typeof info.lon === 'number' ? info.lon : null;
+    const lat = typeof info.lat === 'number' ? info.lat : null;
+    if (cc === 'ID') {
+      if (code.startsWith('WI')) return 'Asia/Jakarta';
+      if (lon !== null && lon >= 126.5) return 'Asia/Jayapura';
+      return 'Asia/Makassar';
+    }
+    if (cc === 'AU') {
+      if (code === 'YPDN' || (lon !== null && lon >= 129 && lon < 138 && lat !== null && lat > -26)) return 'Australia/Darwin';
+      if (code === 'YPAD' || (lon !== null && lon >= 129 && lon < 141 && lat !== null && lat <= -26)) return 'Australia/Adelaide';
+      if (lon !== null && lon < 129) return 'Australia/Perth';
+      if (code === 'YBBN' || code === 'YBCG' || code === 'YBCS' || (lat !== null && lat > -28.2)) return 'Australia/Brisbane';
+      return 'Australia/Sydney';
+    }
+    if (cc === 'US' || cc === 'CA') {
+      if (code.startsWith('PH')) return 'Pacific/Honolulu';
+      if (code.startsWith('PA')) return 'America/Anchorage';
+      if (lon !== null) {
+        if (lon < -114.5) return 'America/Los_Angeles';
+        if (lon < -102) return 'America/Denver';
+        if (lon < -86.5) return 'America/Chicago';
+        return 'America/New_York';
+      }
+    }
+    return null;
+  }
+
+  function getUtcOffsetMinsForTz(tz, dateIso) {
+    if (!tz) return null;
+    try {
+      const refDate = dateIso && /^\d{4}-\d{2}-\d{2}$/.test(dateIso) ? new Date(`${dateIso}T12:00:00Z`) : new Date();
+      const parts = new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'shortOffset' }).formatToParts(refDate);
+      const tzPart = parts.find((p) => p.type === 'timeZoneName');
+      if (!tzPart) return null;
+      const val = tzPart.value.trim();
+      if (val === 'GMT' || val === 'UTC') return 0;
+      const m = val.match(/(?:GMT|UTC)([+-])(\d{1,2})(?::?(\d{2}))?/);
+      if (!m) return null;
+      const sign = m[1] === '-' ? -1 : 1;
+      const h = parseInt(m[2], 10);
+      const mins = m[3] ? parseInt(m[3], 10) : 0;
+      return sign * (h * 60 + mins);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function resolveAirportUtcOffsetMins(icao, explicitOffsetMins, dateIso) {
+    if (explicitOffsetMins !== null && explicitOffsetMins !== undefined && Number.isFinite(explicitOffsetMins)) {
+      return explicitOffsetMins;
+    }
+    const info = airportInfo(icao);
+    if (!info) return null;
+    const tz = resolveAirportTimeZone(icao, info);
+    const offset = getUtcOffsetMinsForTz(tz, dateIso);
+    if (offset !== null) return offset;
+    if (typeof info.lon === 'number') return Math.round(info.lon / 15) * 60;
+    return null;
+  }
+
+  function formatUtcOffsetSpaced(offsetMins) {
+    if (offsetMins === null || offsetMins === undefined || !Number.isFinite(offsetMins)) return '';
+    const sign = offsetMins >= 0 ? '+' : '-';
+    const abs = Math.abs(offsetMins);
+    const h = Math.floor(abs / 60);
+    const m = abs % 60;
+    return m === 0 ? `UTC ${sign}${h}` : `UTC ${sign}${h}:${String(m).padStart(2, '0')}`;
+  }
+
+  function renderAirportName(nameEl, codeEl, icao, explicitOffsetMins) {
     const info = airportInfo(icao);
     if (!/^[A-Z]{4}$/.test(icao || '')) {
       nameEl.textContent = '--';
@@ -1517,7 +1635,12 @@
     } else if (info) {
       nameEl.textContent = info.name;
       nameEl.classList.remove('is-unknown');
-      codeEl.textContent = [icao, info.iata].filter(Boolean).join(' / ');
+      const codeStr = [icao, info.iata].filter(Boolean).join(' / ');
+      const offsetMins = resolveAirportUtcOffsetMins(icao, explicitOffsetMins, state.date);
+      const offsetLabel = formatUtcOffsetSpaced(offsetMins);
+      codeEl.innerHTML = offsetLabel
+        ? `${escapeHtml(codeStr)} <span class="pa-utc-offset">${escapeHtml(offsetLabel)}</span>`
+        : escapeHtml(codeStr);
     } else {
       nameEl.textContent = 'Airport name not in database';
       nameEl.classList.add('is-unknown');
@@ -1559,8 +1682,8 @@
     const depIata = (airportInfo(state.depIcao) || {}).iata || state.depIcao || '';
     const arrIata = (airportInfo(state.arrIcao) || {}).iata || state.arrIcao || '';
     dom.paFlightSub.textContent = depIata && arrIata ? `${depIata} \u2192 ${arrIata}` : 'Flight';
-    renderAirportName(dom.paDepName, dom.paDepCode, state.depIcao);
-    renderAirportName(dom.paArrName, dom.paArrCode, state.arrIcao);
+    renderAirportName(dom.paDepName, dom.paDepCode, state.depIcao, state.depTzOffsetMins);
+    renderAirportName(dom.paArrName, dom.paArrCode, state.arrIcao, state.arrTzOffsetMins);
     const fMins = isValidHHMM(state.plannedFlightTime) ? hhmmToMinutes(state.plannedFlightTime) : null;
     const src = (state.fieldSources || {}).plannedFlightTime;
 
@@ -1568,14 +1691,21 @@
     renderSplitFlap(dom.paFlightTime, timeDisplay);
     dom.paFlightWords.textContent =
       fMins !== null ? durationWords(fMins) : 'Parse an OFP or enter Flight Time (OFP) on the OFP tab';
-    dom.paSource.textContent = fMins === null ? '' : src === 'auto' ? 'FROM OFP' : 'PILOT ENTRY';
 
     const distNm = parseFuelValue(state.plannedDistanceNm);
+    let isGcDist = false;
     if (distNm !== null && distNm > 0) {
       dom.paRoute.textContent = `${formatNumber(distNm)} NM / ${formatNumber(distNm * 1.852)} KM`;
     } else {
-      dom.paRoute.textContent = '-- NM / -- KM';
+      const gcNm = greatCircleDistanceNm(state.depIcao, state.arrIcao);
+      if (gcNm !== null && gcNm > 0) {
+        dom.paRoute.textContent = `${formatNumber(gcNm)} NM / ${formatNumber(gcNm * 1.852)} KM`;
+        isGcDist = true;
+      } else {
+        dom.paRoute.textContent = '-- NM / -- KM';
+      }
     }
+    if (dom.paRouteGc) dom.paRouteGc.hidden = !isGcDist;
 
     const blk = resolvePlannedBlock(state);
     dom.paBlock.innerHTML = blk
@@ -2346,6 +2476,7 @@
     Object.entries(dom.crewInputs).forEach(([k, el]) => {
       if (el) el.value = state[k] || '';
     });
+    if (dom.crewFoRole) dom.crewFoRole.value = state.foRole || 'FO';
     if (dom.crewThirdRank) dom.crewThirdRank.value = otherCrewRole(state.thirdCrewRank);
     renderThirdCrewVisibility();
     dom.crewCount.value = state.crewCount === '' || state.crewCount === undefined ? '' : String(state.crewCount);
@@ -2368,6 +2499,7 @@
     dom.fuelOnChocks.value = state.fuelOnChocks || '';
     dom.fuelPlannedTaxi.value = state.plannedTaxiFuel || '';
     dom.fuelPlannedBlock.value = state.plannedBlockFuel || '';
+    if (dom.fuelPlannedSector) dom.fuelPlannedSector.value = state.plannedSectorFuel || '';
     dom.fuelPlannedTrip.value = state.plannedTripFuel || '';
     dom.fltRemarks.value = state.remarks || '';
     dom.flagAsr.checked = Boolean(state.asrRaised);
@@ -2425,6 +2557,7 @@
     setSingleBadge(document.getElementById('badge-picName'), document.getElementById('group-picName'), fs.picName);
     setSingleBadge(document.getElementById('badge-plannedBlockTime'), document.getElementById('group-plannedBlockTime'), fs.plannedBlockTime);
     setSingleBadge(document.getElementById('badge-plannedBlockFuel'), document.getElementById('group-plannedBlockFuel'), fs.plannedBlockFuel);
+    setSingleBadge(document.getElementById('badge-plannedSectorFuel'), document.getElementById('group-plannedSectorFuel'), fs.plannedSectorFuel === 'auto' ? 'auto' : null);
     setSingleBadge(document.getElementById('badge-plannedTripFuel'), document.getElementById('group-plannedTripFuel'), fs.plannedTripFuel);
     setSingleBadge(document.getElementById('badge-plannedTaxiFuel'), document.getElementById('group-plannedTaxiFuel'), fs.plannedTaxiFuel);
 
@@ -2453,6 +2586,7 @@
       dom.fltPlannedFlightTime,
       dom.fltPlannedBlockTime,
       ...Object.values(dom.crewInputs).filter(Boolean),
+      dom.crewFoRole,
       dom.crewThirdRank,
       dom.btnAddThirdCrew,
       dom.btnRemoveThirdCrew,
@@ -2473,6 +2607,7 @@
       dom.fuelLanding,
       dom.fuelOnChocks,
       dom.fuelPlannedBlock,
+      dom.fuelPlannedSector,
       dom.fuelPlannedTrip,
       dom.fuelPlannedTaxi,
       dom.fltRemarks,
@@ -2966,7 +3101,7 @@
       (unclosedWarning ? 'This sector is NOT closed \u2014 its flight inputs will be cleared.\n\n' : '') +
       'Keep the same crew for the next sector?\n' +
       `PIC: ${crewLine(state.picName, state.picStaffNo, state.picLicence) || '--'}\n` +
-      `FO: ${crewLine(state.foName, state.foStaffNo, '') || '--'}\n` +
+      `${state.foRole || 'FO'}: ${crewLine(state.foName, state.foStaffNo, '') || '--'}\n` +
       (hasThirdCrew(state) ? `Other: ${thirdCrewLabel(state)}\n` : '') +
       `ICC: ${crewLine(state.iccName, state.iccStaffNo, '') || '--'}`;
     const choice = await askNewSectorChoice(msg);
@@ -3505,6 +3640,7 @@
     plannedTaxiFuel: 'Taxi Fuel (OFP)',
     picName: 'PIC Name',
     plannedBlockFuel: 'Planned Block Fuel',
+    plannedSectorFuel: 'Sector Fuel',
     plannedTripFuel: 'Planned Trip Fuel'
   };
 
@@ -3571,9 +3707,15 @@
     applyField('plannedFlightTime', ext.plannedFlightTime);
     applyField('plannedBlockTime', ext.plannedBlockTime);
     applyField('plannedBlockFuel', ext.plannedBlockFuel);
+    applyField('plannedSectorFuel', ext.plannedSectorFuel);
     applyField('plannedTripFuel', ext.plannedTripFuel);
     applyField('plannedTaxiFuel', ext.plannedTaxiFuel);
-    applyField('plannedDistanceNm', ext.plannedDistanceNm);
+    if (ext.plannedDistanceNm) {
+      applyField('plannedDistanceNm', ext.plannedDistanceNm);
+    } else {
+      state.plannedDistanceNm = '';
+      newSources.plannedDistanceNm = 'manual';
+    }
     const prevPic = String(state.picName || '').trim().toUpperCase();
     applyField('picName', ext.picName);
     const picChanged = Boolean(ext.picName && prevPic && prevPic !== String(ext.picName).toUpperCase());
@@ -3760,7 +3902,7 @@
           </tr>
           <tr>
             <th>Pilot in Command</th><td>${escapeHtml(crewLine(rec.picName, rec.picStaffNo, rec.picLicence) || '--')}</td>
-            <th>First Officer</th><td>${escapeHtml(crewLine(rec.foName, rec.foStaffNo, '') || '--')}</td>
+            <th>${escapeHtml(rec.foRole || 'FO')}</th><td>${escapeHtml(crewLine(rec.foName, rec.foStaffNo, '') || '--')}</td>
           </tr>
           ${hasThirdCrew(rec) ? `<tr><th>Other Crew</th><td colspan="3">${escapeHtml(thirdCrewLabel(rec))}</td></tr>` : ''}
           <tr>
@@ -3995,7 +4137,7 @@
     const pobP = pobInfo(rec);
     drawFullRow(
       'Flight Crew',
-      `PIC: ${crewLine(rec.picName, rec.picStaffNo, rec.picLicence) || '--'}   |   FO: ${crewLine(rec.foName, rec.foStaffNo, '') || '--'}${hasThirdCrew(rec) ? `   |   Other: ${thirdCrewLabel(rec)}` : ''}`,
+      `PIC: ${crewLine(rec.picName, rec.picStaffNo, rec.picLicence) || '--'}   |   ${rec.foRole || 'FO'}: ${crewLine(rec.foName, rec.foStaffNo, '') || '--'}${hasThirdCrew(rec) ? `   |   Other: ${thirdCrewLabel(rec)}` : ''}`,
       false
     );
     drawFullRow(
@@ -5399,6 +5541,7 @@
       picStaffNo: firstSec.picStaffNo || (dutyDay && dutyDay.pilotStaffNo) || '',
       foName: firstSec.foName || '',
       foStaffNo: firstSec.foStaffNo || '',
+      foRole: firstSec.foRole || 'FO',
       thirdCrew: thirdSec ? thirdCrewLabel(thirdSec) : '',
       iccName: firstSec.iccName || '',
       delayedCount,
@@ -5416,7 +5559,7 @@
     const metaItems = [
       `<div><span class="icc-meta-label">Date</span><strong class="mono">${escapeHtml(fmtDate(data.date))}</strong></div>`,
       `<div><span class="icc-meta-label">PIC</span><strong>${escapeHtml(data.picName || '--')}${data.picStaffNo ? ` (${escapeHtml(data.picStaffNo)})` : ''}</strong></div>`,
-      `<div><span class="icc-meta-label">FO</span><strong>${escapeHtml(data.foName || '--')}${data.foStaffNo ? ` (${escapeHtml(data.foStaffNo)})` : ''}</strong></div>`,
+      `<div><span class="icc-meta-label">${escapeHtml(data.foRole || 'FO')}</span><strong>${escapeHtml(data.foName || '--')}${data.foStaffNo ? ` (${escapeHtml(data.foStaffNo)})` : ''}</strong></div>`,
       data.thirdCrew ? `<div><span class="icc-meta-label">Other Crew</span><strong>${escapeHtml(data.thirdCrew)}</strong></div>` : ''
     ].filter(Boolean);
 
@@ -6278,6 +6421,13 @@
     });
     if (dom.btnAddThirdCrew) dom.btnAddThirdCrew.addEventListener('click', addThirdCrew);
     if (dom.btnRemoveThirdCrew) dom.btnRemoveThirdCrew.addEventListener('click', removeThirdCrew);
+    if (dom.crewFoRole) {
+      dom.crewFoRole.addEventListener('change', () => {
+        state.foRole = dom.crewFoRole.value || 'FO';
+        recalculateAndRender();
+        saveActiveFlight();
+      });
+    }
     if (dom.crewThirdRank) {
       dom.crewThirdRank.addEventListener('change', () => {
         state.thirdCrewRank = dom.crewThirdRank.value;
@@ -6443,6 +6593,7 @@
     bindFuelInput(dom.fuelOnChocks, 'fuelOnChocks', null);
     bindFuelInput(dom.fuelPlannedTaxi, 'plannedTaxiFuel', 'plannedTaxiFuel');
     bindFuelInput(dom.fuelPlannedBlock, 'plannedBlockFuel', 'plannedBlockFuel');
+    if (dom.fuelPlannedSector) bindFuelInput(dom.fuelPlannedSector, 'plannedSectorFuel', 'plannedSectorFuel');
     bindFuelInput(dom.fuelPlannedTrip, 'plannedTripFuel', 'plannedTripFuel');
 
     // PLAN boxes: tap the badge to confirm the planned figure; focusing a planned box selects it for overtyping

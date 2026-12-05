@@ -157,6 +157,11 @@
       /^[^\S\n]*(?:BLOCK|RAMP|GATE)[^\S\n]+(?:[A-Z]{3,4}[^\S\n]+)?(?:\d{2}:\d{2}[^\S\n]+)?(\d{1,3}(?:,\d{3})+|\d{3,6})(?:[^\S\n]+(\d{1,3}(?:,\d{3})+|\d{3,6}))?\b/im
     ],
 
+    // 8b. Minimum Sector Fuel (e.g., "MINIMUM SECTOR FUEL 4300 01:57", "MIN SECTOR FUEL: 4,300 KG")
+    plannedSectorFuel: [
+      /(?:MIN(?:IMUM)?\.?\s*SECT(?:OR)?|MIN\.?\s*SEC(?:T|TOR)?|SECTOR)\s*(?:FUEL)?\s*[:./-]?\s*(?:[A-Z]{3,4}\s+)?(?:\d{2}:\d{2}\s+)?(\d{1,3}(?:,\d{3})+|\d{3,6})(?:[^\S\n]+(\d{1,3}(?:,\d{3})+|\d{3,6}))?\b/i
+    ],
+
     // 9. Planned Trip / Enroute Burn Fuel (supports both FUEL-TIME and TIME-FUEL column orders)
     plannedTripFuel: [
       /(?:PLN\s*TRIP|PLANNED\s*TRIP|TRIP\s*FUEL|ENROUTE\s*BURN|FLT\s*BURN|BURN\s*\/\s*TRIP|DEST\s*BURN)\s*(?:FUEL)?\s*[:./-]?\s*(?:[A-Z]{3,4}\s+)?(?:\d{2}:\d{2}\s+)?(\d{1,3}(?:,\d{3})+|\d{3,6})(?:[^\S\n]+(\d{1,3}(?:,\d{3})+|\d{3,6}))?\b/i,
@@ -310,6 +315,7 @@
       plannedFlightTime: null,
       plannedBlockTime: null,
       plannedBlockFuel: null,
+      plannedSectorFuel: null,
       plannedTripFuel: null,
       plannedTaxiFuel: null,
       picName: null,
@@ -495,6 +501,15 @@
       }
     }
 
+    // 8b. Minimum Sector Fuel
+    for (const pattern of OFP_PATTERNS.plannedSectorFuel) {
+      const val = pickFuelFromMatch(text.match(pattern));
+      if (val) {
+        extracted.plannedSectorFuel = val;
+        break;
+      }
+    }
+
     // 9. Planned Trip Fuel
     for (const pattern of OFP_PATTERNS.plannedTripFuel) {
       const val = pickFuelFromMatch(text.match(pattern));
@@ -545,6 +560,7 @@
     ];
 
     const autoFilledFields = trackableKeys.filter((k) => Boolean(extracted[k]));
+    if (extracted.plannedSectorFuel) autoFilledFields.push('plannedSectorFuel');
     const missingFields = trackableKeys.filter((k) => !extracted[k]);
 
     return {
