@@ -507,6 +507,8 @@
     dom.storageDataMeter = document.getElementById('storage-data-meter');
     dom.storageDataHint = document.getElementById('storage-data-hint');
     dom.storageTotal = document.getElementById('storage-total');
+    dom.clearCacheFill = document.getElementById('clear-cache-fill');
+    dom.clearCacheLabel = document.getElementById('clear-cache-label');
 
     // OOOI
     dom.oooiOut = document.getElementById('oooi-out');
@@ -2238,17 +2240,167 @@
   }
 
   /* ========================================================================
-     Persistence (localStorage)
+     Persistence (localStorage + 20 MB IndexedDB mirror & overflow)
      ======================================================================== */
-  function saveDutyDay() {
+  const STORAGE_LIMIT_BYTES = 20 * 1024 * 1024; // 20 MB flight data storage budget
+  const APP_CACHE_LIMIT_BYTES = 20 * 1024 * 1024; // 20 MB offline app cache budget
+  const IDB_NAME = 'fltsumm_efb_storage_v1';
+  const IDB_STORE = 'kv';
+  let idbPromise = null;
+
+  function openStorageDB() {
+    if (idbPromise) return idbPromise;
+    if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+    idbPromise = new Promise((resolve) => {
+      try {
+        const req = indexedDB.open(IDB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(IDB_STORE)) {
+            db.createObjectStore(IDB_STORE);
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(null);
+      } catch (_) {
+        resolve(null);
+      }
+    });
+    return idbPromise;
+  }
+
+  async function idbPut(key, value) {
+    const db = await openStorageDB();
+    if (!db) return false;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(IDB_STORE, 'readwrite');
+        tx.objectStore(IDB_STORE).put(value, key);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+      } catch (_) {
+        resolve(false);
+      }
+    });
+  }
+
+  async function idbGet(key) {
+    const db = await openStorageDB();
+    if (!db) return null;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(IDB_STORE, 'readonly');
+        const req = tx.objectStore(IDB_STORE).get(key);
+        req.onsuccess = () => resolve(req.result === undefined ? null : req.result);
+        req.onerror = () => resolve(null);
+      } catch (_) {
+        resolve(null);
+      }
+    });
+  }
+
+  async function idbDelete(key) {
+    const db = await openStorageDB();
+    if (!db) return false;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(IDB_STORE, 'readwrite');
+        tx.objectStore(IDB_STORE).delete(key);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+      } catch (_) {
+        resolve(false);
+      }
+    });
+  }
+
+  async function idbEstimateBytes() {
+    const db = await openStorageDB();
+    if (!db) return 0;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(IDB_STORE, 'readonly');
+        const req = tx.objectStore(IDB_STORE).getAll();
+        req.onsuccess = () => {
+          let bytes = 0;
+          for (const val of req.result || []) {
+            if (typeof val === 'string') bytes += val.length * 2;
+            else if (val) bytes += JSON.stringify(val).length * 2;
+          }
+          resolve(bytes);
+        };
+        req.onerror = () => resolve(0);
+      } catch (_) {
+        resolve(0);
+      }
+    });
+  }
+
+  async function requestPersistentStorage() {
     try {
-      if (dutyDay) {
-        localStorage.setItem(STORAGE_KEYS.DUTY_DAY, JSON.stringify(dutyDay));
+      if (navigator.storage && typeof navigator.storage.persist === 'function') {
+        await navigator.storage.persist();
+      }
+    } catch (_) {
+      /* optional browser hint */
+    }
+  }
+
+  async function hydrateFromIndexedDB() {
+    try {
+      let changed = false;
+      const idbHistRaw = await idbGet(STORAGE_KEYS.HISTORY);
+      if (typeof idbHistRaw === 'string') {
+        const parsed = JSON.parse(idbHistRaw);
+        if (Array.isArray(parsed) && parsed.length > historyRecords.length) {
+          historyRecords = parsed;
+          changed = true;
+        }
+      }
+      if (!localStorage.getItem(STORAGE_KEYS.ACTIVE_FLIGHT)) {
+        const idbActiveRaw = await idbGet(STORAGE_KEYS.ACTIVE_FLIGHT);
+        if (typeof idbActiveRaw === 'string') {
+          const parsed = JSON.parse(idbActiveRaw);
+          if (parsed && typeof parsed === 'object') {
+            state = Object.assign(createBlankFlightState(), parsed);
+            if (!state.date) state.date = getTodayUTC();
+            convertRecordToKg(state);
+            changed = true;
+          }
+        }
+      }
+      if (!dutyDay) {
+        const idbDutyRaw = await idbGet(STORAGE_KEYS.DUTY_DAY);
+        if (typeof idbDutyRaw === 'string') {
+          const parsed = JSON.parse(idbDutyRaw);
+          if (parsed && Array.isArray(parsed.days) && parsed.days.length > 0) {
+            dutyDay = parsed;
+            dutyDay.days.forEach((d) => (d.sectors || []).forEach(convertRecordToKg));
+            changed = true;
+          }
+        }
+      }
+      if (changed) {
+        syncInputsFromState();
+        renderHistoryDrawer();
+      }
+    } catch (_) {
+      /* non-fatal hydration fallback */
+    }
+  }
+
+  function saveDutyDay() {
+    const serialized = dutyDay ? JSON.stringify(dutyDay) : null;
+    if (serialized) idbPut(STORAGE_KEYS.DUTY_DAY, serialized);
+    else idbDelete(STORAGE_KEYS.DUTY_DAY);
+    try {
+      if (serialized) {
+        localStorage.setItem(STORAGE_KEYS.DUTY_DAY, serialized);
       } else {
         localStorage.removeItem(STORAGE_KEYS.DUTY_DAY);
       }
     } catch (err) {
-      console.warn('localStorage dutyDay save failed:', err);
+      console.warn('localStorage dutyDay save fell back to 20 MB IndexedDB:', err);
     }
   }
 
@@ -2296,18 +2448,23 @@
       persistTimer = null;
     }
     if (persistSuspended) return;
+    const serialized = JSON.stringify(state);
+    idbPut(STORAGE_KEYS.ACTIVE_FLIGHT, serialized);
+    let lsOk = true;
     try {
-      localStorage.setItem(STORAGE_KEYS.ACTIVE_FLIGHT, JSON.stringify(state));
-      if (dutyDay) saveDutyDay();
-      const nowStr = getCurrentUTCHHMM();
-      if (dom.autosaveStatus) {
-        dom.autosaveStatus.textContent = state.isClosed
-          ? `Flight locked & archived in local history`
-          : `Auto-saved locally (${nowStr}Z)`;
-      }
+      localStorage.setItem(STORAGE_KEYS.ACTIVE_FLIGHT, serialized);
     } catch (err) {
-      console.warn('localStorage save failed:', err);
-      if (dom.autosaveStatus) dom.autosaveStatus.textContent = 'Device storage full \u2014 latest changes not saved';
+      lsOk = false;
+      console.warn('localStorage save fell back to 20 MB IndexedDB:', err);
+    }
+    if (dutyDay) saveDutyDay();
+    const nowStr = getCurrentUTCHHMM();
+    if (dom.autosaveStatus) {
+      dom.autosaveStatus.textContent = state.isClosed
+        ? `Flight locked & archived in local history`
+        : lsOk
+          ? `Auto-saved locally (${nowStr}Z)`
+          : `Auto-saved to extended 20 MB storage (${nowStr}Z)`;
     }
   }
 
@@ -2389,15 +2546,22 @@
   }
 
   function saveHistory() {
-    try {
-      localStorage.setItem(STORAGE_KEYS.HISTORY, JSON.stringify(historyRecords));
-      renderHistoryDrawer();
-      return true;
-    } catch (err) {
-      showToast('Device storage full \u2014 History could not be saved. Clear old History to free space.');
+    const serialized = JSON.stringify(historyRecords);
+    const estBytes = serialized.length * 2;
+    if (estBytes > STORAGE_LIMIT_BYTES) {
+      showToast('20 MB history storage limit reached \u2014 clear old History to free space.');
       renderHistoryDrawer();
       return false;
     }
+    idbPut(STORAGE_KEYS.HISTORY, serialized);
+    try {
+      localStorage.setItem(STORAGE_KEYS.HISTORY, serialized);
+    } catch (err) {
+      console.warn('localStorage history exceeded 5 MB, saved to 20 MB IndexedDB:', err);
+    }
+    renderHistoryDrawer();
+    if (activeTab === 'settings') renderCacheInfo();
+    return true;
   }
 
   /* ========================================================================
@@ -3532,6 +3696,7 @@
     suspendPersist();
     try {
       [STORAGE_KEYS.ACTIVE_FLIGHT, STORAGE_KEYS.DUTY_DAY, STORAGE_KEYS.TAB].forEach((k) => localStorage.removeItem(k));
+      await Promise.all([idbDelete(STORAGE_KEYS.ACTIVE_FLIGHT), idbDelete(STORAGE_KEYS.DUTY_DAY)]);
     } catch (e) {
       showToast('Could not clear stored data on this device.');
       return;
@@ -4328,8 +4493,8 @@
   const isAppCacheName = (k) => k.startsWith('fltsumm');
   /** Tesseract.js stores its OCR language file in this IndexedDB database. */
   const OCR_DB_NAME = 'keyval-store';
-  /** Safari / Chrome give each site roughly 5 MB of localStorage, which holds all flight data. */
-  const LOCAL_STORAGE_LIMIT_BYTES = 5 * 1024 * 1024;
+  /** Extended offline storage limit (20 MB via IndexedDB + localStorage mirror). */
+  const LOCAL_STORAGE_LIMIT_BYTES = STORAGE_LIMIT_BYTES;
   const CACHE_CLEARED_KEY = 'fltsumm_cache_cleared_bytes';
 
   function formatBytes(bytes) {
@@ -4426,7 +4591,14 @@
   async function renderStorageUsage() {
     if (!dom.storageTotal) return;
     const seq = ++storageRenderSeq;
-    const local = measureLocalData();
+    const localLs = measureLocalData();
+    let idbBytes = 0;
+    try {
+      idbBytes = await idbEstimateBytes();
+    } catch (_) {
+      idbBytes = 0;
+    }
+    const local = localLs === null && idbBytes === 0 ? null : Math.max(localLs || 0, idbBytes);
     let app = null;
     let ocr = 0;
     try {
@@ -4440,22 +4612,23 @@
       ocr = 0;
     }
     if (seq !== storageRenderSeq) return;
-    dom.storageApp.textContent = app === null ? 'Not available here' : formatBytes(app);
+    dom.storageApp.textContent = app === null ? 'Not available here' : `${formatBytes(app)} / 20 MB`;
     dom.storageOcrRow.hidden = !ocr;
     dom.storageOcr.textContent = formatBytes(ocr);
-    dom.storageData.textContent = local === null ? 'Unavailable' : formatBytes(local);
+    dom.storageData.textContent = local === null ? 'Unavailable' : `${formatBytes(local)} / 20 MB`;
     const pct = local === null ? 0 : Math.min(100, (local / LOCAL_STORAGE_LIMIT_BYTES) * 100);
     dom.storageDataMeter.style.width = `${pct.toFixed(1)}%`;
     dom.storageDataMeter.classList.toggle('is-caution', pct >= 60 && pct < 85);
     dom.storageDataMeter.classList.toggle('is-warning', pct >= 85);
     dom.storageDataHint.textContent =
       pct >= 85
-        ? `Flight data is ${Math.round(pct)}% of the ~5 MB browser limit. Delete old History entries soon, or new sectors may fail to save.`
-        : `Flight data is ${pct < 1 ? '<1' : Math.round(pct)}% of the ~5 MB browser limit.`;
+        ? `Flight data is ${Math.round(pct)}% of the 20 MB limit. Delete old History entries soon to free space.`
+        : `Flight data is ${pct < 1 ? '<1' : Math.round(pct)}% of the 20 MB limit (extended offline storage).`;
     dom.storageTotal.textContent = formatBytes((app || 0) + ocr + (local || 0));
   }
 
   async function renderCacheInfo() {
+    renderStorageUsage();
     if (!dom.cacheVersion) return;
     if (!('caches' in window) || !('serviceWorker' in navigator) || window.location.protocol === 'file:') {
       dom.cacheVersion.textContent = 'Offline cache not available here (open the app from its web address)';
@@ -4486,17 +4659,29 @@
     if (activeTab === 'settings') setTimeout(renderStorageUsage, 2500);
   }
 
+  const CLEAR_CACHE_HOLD_MS = 2000;
+  const CLEAR_CACHE_DEFAULT_LABEL = 'Hold 2s to clear cache & reload';
+
   async function clearAppCache() {
     const offline = !navigator.onLine;
-    const ok = window.confirm(
-      offline
-        ? 'You appear to be OFFLINE.\n\nAfter clearing, the app cannot load again until you are back online.\n\nClear the cache anyway?'
-        : 'Clear the app cache and reload the latest version?\n\nYour current sector, flight history and settings are kept.'
-    );
-    if (!ok) return;
+    if (offline) {
+      const choice = await askChoice({
+        title: 'You Are Currently OFFLINE',
+        message:
+          'Clearing the app cache while offline will delete the stored copy of FltSumm.\n\n' +
+          'The app will NOT be able to reload until you are back online.\n\n' +
+          'Are you sure you want to clear the cache?',
+        buttons: [
+          { label: 'Cancel (Keep Offline Copy)', value: 'cancel', primary: true },
+          { label: 'Clear Anyway (Offline)', value: 'clear', danger: true }
+        ]
+      });
+      if (choice !== 'clear') return;
+    }
     saveActiveFlight({ immediate: true });
     dom.btnClearCache.disabled = true;
-    dom.btnClearCache.textContent = 'Clearing\u2026';
+    if (dom.clearCacheLabel) dom.clearCacheLabel.textContent = 'Clearing\u2026';
+    else dom.btnClearCache.textContent = 'Clearing\u2026';
     let freed = 0;
     try {
       freed += (await measureAppCache()) || 0;
@@ -4536,6 +4721,90 @@
       await Promise.allSettled(APP_SHELL_FILES.map((u) => fetch(u, { cache: 'reload' })));
     }
     window.location.reload();
+  }
+
+  function bindClearCacheHold() {
+    const btn = dom.btnClearCache;
+    if (!btn) return;
+    let holdStart = 0;
+    let rafId = null;
+    let completed = false;
+    let activePointerId = null;
+
+    const resetHold = ({ showHint = false } = {}) => {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      const wasHolding = holdStart > 0 && !completed;
+      holdStart = 0;
+      activePointerId = null;
+      btn.classList.remove('is-holding');
+      if (dom.clearCacheFill) dom.clearCacheFill.style.width = '0%';
+      if (!btn.disabled && dom.clearCacheLabel) {
+        dom.clearCacheLabel.textContent = CLEAR_CACHE_DEFAULT_LABEL;
+      }
+      if (showHint && wasHolding) {
+        showToast('Press and hold for 2 seconds to clear cache & reload.');
+      }
+    };
+
+    const tick = () => {
+      if (!holdStart || completed) return;
+      const elapsed = performance.now() - holdStart;
+      const pct = Math.min(100, (elapsed / CLEAR_CACHE_HOLD_MS) * 100);
+      if (dom.clearCacheFill) dom.clearCacheFill.style.width = `${pct.toFixed(1)}%`;
+      const remSec = Math.max(0, (CLEAR_CACHE_HOLD_MS - elapsed) / 1000);
+      if (dom.clearCacheLabel) {
+        dom.clearCacheLabel.textContent = remSec > 0 ? `Keep holding\u2026 ${remSec.toFixed(1)}s` : 'Clearing\u2026';
+      }
+      if (elapsed >= CLEAR_CACHE_HOLD_MS) {
+        completed = true;
+        rafId = null;
+        holdStart = 0;
+        activePointerId = null;
+        btn.classList.remove('is-holding');
+        clearAppCache().finally(() => {
+          completed = false;
+          if (!btn.disabled) resetHold({ showHint: false });
+        });
+        return;
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+
+    const startHold = (e) => {
+      if (btn.disabled || holdStart || completed) return;
+      if (e.type === 'pointerdown' && e.button !== 0 && e.pointerType === 'mouse') return;
+      holdStart = performance.now();
+      btn.classList.add('is-holding');
+      if (e.pointerId !== undefined) {
+        activePointerId = e.pointerId;
+        try {
+          btn.setPointerCapture(e.pointerId);
+        } catch (_) {
+          /* ignore */
+        }
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+
+    btn.addEventListener('pointerdown', startHold);
+    btn.addEventListener('pointerup', () => resetHold({ showHint: true }));
+    btn.addEventListener('pointercancel', () => resetHold({ showHint: false }));
+    btn.addEventListener('pointerleave', (e) => {
+      if (activePointerId !== null && e.pointerType === 'mouse') resetHold({ showHint: false });
+    });
+    btn.addEventListener('keydown', (e) => {
+      if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
+        e.preventDefault();
+        startHold(e);
+      }
+    });
+    btn.addEventListener('keyup', (e) => {
+      if (e.key === ' ' || e.key === 'Enter') resetHold({ showHint: true });
+    });
+    btn.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
   function registerServiceWorker() {
@@ -6733,7 +7002,7 @@
         recalculateAndRender();
       });
     });
-    dom.btnClearCache.addEventListener('click', clearAppCache);
+    bindClearCacheHold();
     dom.tabList.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-tab="settings"]');
       if (btn) renderCacheInfo();
@@ -6996,6 +7265,8 @@
     renderCacheInfo();
     reportCacheClearResult();
     renderHistoryDrawer();
+    requestPersistentStorage();
+    hydrateFromIndexedDB();
     bindEvents();
     // Write any pending (debounced) changes before the app is hidden, closed or reloaded
     document.addEventListener('visibilitychange', () => {

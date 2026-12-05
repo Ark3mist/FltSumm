@@ -2,7 +2,8 @@
  * FltSumm Service Worker (sw.js)
  * Offline-first precaching of core app shell + opportunistic caching of CDN libraries (pdf.js & jsPDF).
  */
-const CACHE_NAME = 'fltsumm-efb-v54';
+const CACHE_NAME = 'fltsumm-efb-v55';
+const MAX_CACHE_BYTES = 20 * 1024 * 1024; // 20 MB offline app cache budget
 
 const CORE_ASSETS = [
   './',
@@ -24,6 +25,47 @@ const OPTIONAL_CDN_ASSETS = [
   'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js'
 ];
 
+function isCoreRequest(req) {
+  try {
+    const url = new URL(req.url);
+    if (url.origin !== self.location.origin) return false;
+    return CORE_ASSETS.some((asset) => new URL(asset, self.location.href).pathname === url.pathname);
+  } catch (_) {
+    return false;
+  }
+}
+
+async function trimCacheToBudget(cache) {
+  try {
+    const keys = await cache.keys();
+    let total = 0;
+    const entries = [];
+    for (const req of keys) {
+      const res = await cache.match(req);
+      if (!res) continue;
+      let size = Number(res.headers.get('content-length')) || 0;
+      if (!size) {
+        try {
+          size = (await res.clone().arrayBuffer()).byteLength;
+        } catch (_) {
+          size = 0;
+        }
+      }
+      total += size;
+      entries.push({ req, size, core: isCoreRequest(req) });
+    }
+    if (total <= MAX_CACHE_BYTES) return;
+    for (const item of entries) {
+      if (total <= MAX_CACHE_BYTES) break;
+      if (item.core) continue;
+      await cache.delete(item.req);
+      total -= item.size;
+    }
+  } catch (_) {
+    /* best-effort cache budget trim */
+  }
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then(async (cache) => {
@@ -37,6 +79,7 @@ self.addEventListener('install', (event) => {
           })
         )
       );
+      await trimCacheToBudget(cache);
     })
   );
   self.skipWaiting();
@@ -71,14 +114,15 @@ async function appShell(request) {
   return response;
 }
 
-/** Versioned CDN libraries (pdf.js, jsPDF): cache-first, they never change at a pinned URL. */
+/** Versioned CDN libraries (pdf.js, jsPDF, Tesseract): cache-first within 20 MB budget. */
 async function cacheFirst(request) {
   const cached = await caches.match(request, { cacheName: CACHE_NAME });
   if (cached) return cached;
   const response = await fetch(request);
   if (response && response.ok && (response.type === 'basic' || response.type === 'cors')) {
     const cache = await caches.open(CACHE_NAME);
-    cache.put(request, response.clone());
+    await cache.put(request, response.clone());
+    trimCacheToBudget(cache);
   }
   return response;
 }

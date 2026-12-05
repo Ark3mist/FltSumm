@@ -1293,21 +1293,29 @@
             <button type="button" class="btn btn-sm" id="btn-reset-settings">Reset to Defaults</button>
           </div>
 
-          <h3 class="settings-subtitle">Storage &amp; App Cache</h3>
+          <h3 class="settings-subtitle">Storage &amp; App Cache (20 MB)</h3>
           <div class="storage-box" id="storage-box" aria-live="polite">
             <div class="storage-row"><span>App files (offline copy)</span><span class="mono" id="storage-app">&hellip;</span></div>
             <div class="storage-row" id="storage-ocr-row" hidden><span>OCR language data</span><span class="mono" id="storage-ocr">&hellip;</span></div>
             <div class="storage-row"><span>Flight data (sectors, history, settings)</span><span class="mono" id="storage-data">&hellip;</span></div>
             <div class="storage-meter" aria-hidden="true"><span class="storage-meter-fill" id="storage-data-meter"></span></div>
-            <div class="field-hint" id="storage-data-hint">Browser limit for flight data is about 5 MB.</div>
+            <div class="field-hint" id="storage-data-hint">Storage limit for flight data &amp; app cache is 20 MB.</div>
             <div class="storage-row storage-total"><span>Total used</span><span class="mono" id="storage-total">&hellip;</span></div>
           </div>
           <div class="cache-box">
             <div class="cache-info">
               <span class="cache-version mono" id="cache-version">Checking&hellip;</span>
-              <span class="field-hint">Clears the app files and OCR data, then reloads the latest version (it re-downloads a fresh offline copy). Your current sector, flight history and settings are kept.</span>
+              <span class="field-hint">Press and hold for 2 seconds to clear app files and OCR data, then reload the latest version. Your current sector, flight history and settings are kept.</span>
             </div>
-            <button type="button" class="btn btn-caution" id="btn-clear-cache">Clear cache &amp; reload</button>
+            <button
+              type="button"
+              class="btn btn-caution btn-hold"
+              id="btn-clear-cache"
+              aria-label="Press and hold for 2 seconds to clear cache and reload"
+            >
+              <span class="hold-btn-fill" id="clear-cache-fill" aria-hidden="true"></span>
+              <span class="hold-btn-label" id="clear-cache-label">Hold 2s to clear cache &amp; reload</span>
+            </button>
           </div>
         </div>
       </section>
