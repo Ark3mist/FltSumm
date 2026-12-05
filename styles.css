@@ -4387,3 +4387,156 @@ body {
 .delay-cons-text {
   color: var(--color-status-nominal);
 }
+
+
+/* ==========================================================================
+   Layout alignment pass (all phones / tablets, portrait & landscape)
+   ========================================================================== */
+
+/* Flight Reference: flight time and flight number boards share one top line */
+.pa-main,
+.pa-main > .pa-block-flight {
+  align-items: flex-start;
+}
+
+@media screen and (min-width: 641px) {
+  .pa-main > .pa-block-flight {
+    align-items: flex-end;
+  }
+}
+
+/* Distance column sized to its value so "NM / KM" stays on one line; Block Time shifts right */
+.pa-facts {
+  grid-template-columns: minmax(max-content, 1.3fr) repeat(3, minmax(0, 1fr));
+}
+
+.pa-fact {
+  min-width: 0;
+}
+
+#pa-route {
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .pa-facts {
+    grid-template-columns: minmax(max-content, 1.2fr) minmax(0, 1fr);
+  }
+}
+
+.pa-fact-label {
+  white-space: nowrap;
+}
+
+/* Flight Crew Announcements: minimise button sits on the title row, right-aligned */
+.pa-ann-panel > .panel-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas: "title actions collapse";
+  align-items: center;
+  column-gap: 0.55rem;
+  row-gap: 0.6rem;
+}
+
+.pa-ann-panel > .panel-header > .panel-heading-group { grid-area: title; min-width: 0; }
+.pa-ann-panel > .panel-header > .pa-ann-header-actions { grid-area: actions; }
+.pa-ann-panel > .panel-header > .pa-collapse-btn { grid-area: collapse; justify-self: end; }
+
+@media (max-width: 820px) {
+  .pa-ann-panel > .panel-header {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "title collapse"
+      "actions actions";
+  }
+}
+
+.pa-ann-panel.is-collapsed > .panel-header {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "title collapse";
+}
+
+.pa-ann-panel.is-collapsed .pa-ann-header-actions {
+  display: none;
+}
+
+/* Narrow phones (< 400 px): header controls fit without sideways scrolling */
+@media (max-width: 400px) {
+  .efb-header-inner {
+    padding-left: 0.6rem;
+    padding-right: 0.6rem;
+  }
+
+  .header-controls {
+    gap: 0.25rem;
+  }
+
+  .header-controls .btn {
+    padding-left: 0.5rem;
+    padding-right: 0.5rem;
+  }
+
+  .utc-clock-box {
+    padding-left: 0.32rem;
+    padding-right: 0.32rem;
+  }
+
+  .flip-digit {
+    --flap-w: 16px;
+    --flap-h: 23px;
+    --flap-font: 16px;
+  }
+
+  .pa-fact-value {
+    font-size: 0.95rem;
+  }
+}
+
+/* Phones: size both boards so time + flight number fit side by side without squashing;
+   a longer flight number wraps below instead of crushing the tiles */
+@media (max-width: 640px) {
+  .pa-main {
+    flex-wrap: wrap;
+    column-gap: 0.9rem;
+  }
+
+  .pa-main > .pa-block {
+    flex: 0 0 auto;
+  }
+
+  .pa-main > .pa-block:first-child {
+    width: min-content;
+    max-width: 100%;
+  }
+
+  .pa-main > .pa-block:first-child .pa-words {
+    font-size: 1rem;
+    line-height: 1.25;
+  }
+
+  .pa-time,
+  .pa-flightno {
+    font-size: min(2.55rem, calc((100vw - 7.6rem) / 9.4));
+  }
+
+  /* Facts: Distance + Block Time on row 1, STD + STA on row 2; right column right-aligned */
+  .pa-facts {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 1.25rem;
+    row-gap: 0.7rem;
+  }
+
+  .pa-fact:nth-child(1) { flex: 0 0 auto; }
+  .pa-fact:nth-child(2) { flex: 1 1 auto; align-items: flex-end; text-align: right; }
+  .pa-fact:nth-child(3) { flex: 1 1 40%; }
+  .pa-fact:nth-child(4) { flex: 1 1 40%; align-items: flex-end; text-align: right; }
+  .pa-fact:nth-child(4) .pa-fact-time-row { justify-content: flex-end; }
+}
+
+/* Clear space between Distance and Block Time on wider screens */
+@media (min-width: 641px) {
+  .pa-facts {
+    column-gap: 1.25rem;
+  }
+}

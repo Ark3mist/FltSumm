@@ -1604,16 +1604,22 @@
     }
   }
 
+  /** A real-world UTC offset: whole quarter-hours between UTC-12 and UTC+14. */
+  function isPlausibleUtcOffset(mins) {
+    return mins !== null && mins !== undefined && Number.isFinite(mins) && mins % 15 === 0 && mins >= -720 && mins <= 840;
+  }
+
+  /**
+   * UTC offset for an airport. The time-zone database wins; an offset derived from roster LT vs
+   * OFP UTC is only used for airports it does not know (a retimed flight or an OFP from another
+   * sector makes the derived value wrong, e.g. "LHR UTC +7:20").
+   */
   function resolveAirportUtcOffsetMins(icao, explicitOffsetMins, dateIso) {
-    if (explicitOffsetMins !== null && explicitOffsetMins !== undefined && Number.isFinite(explicitOffsetMins)) {
-      return explicitOffsetMins;
-    }
     const info = airportInfo(icao);
-    if (!info) return null;
-    const tz = resolveAirportTimeZone(icao, info);
-    const offset = getUtcOffsetMinsForTz(tz, dateIso);
-    if (offset !== null) return offset;
-    if (typeof info.lon === 'number') return Math.round(info.lon / 15) * 60;
+    const tzOffset = info ? getUtcOffsetMinsForTz(resolveAirportTimeZone(icao, info), dateIso) : null;
+    if (tzOffset !== null) return tzOffset;
+    if (isPlausibleUtcOffset(explicitOffsetMins)) return explicitOffsetMins;
+    if (info && typeof info.lon === 'number') return Math.round(info.lon / 15) * 60;
     return null;
   }
 
@@ -3739,11 +3745,11 @@
     let tzNote = '';
     if (window.CrewReportParser) {
       if (state.stdLocal && state.std) {
-        const depOff = window.CrewReportParser.deriveOffsetMinutes(state.stdLocal, state.std);
+        const depOff = resolveAirportUtcOffsetMins(state.depIcao, window.CrewReportParser.deriveOffsetMinutes(state.stdLocal, state.std), state.date);
         if (depOff !== null) state.depTzOffsetMins = depOff;
       }
       if (state.staLocal && state.sta) {
-        const arrOff = window.CrewReportParser.deriveOffsetMinutes(state.staLocal, state.sta);
+        const arrOff = resolveAirportUtcOffsetMins(state.arrIcao, window.CrewReportParser.deriveOffsetMinutes(state.staLocal, state.sta), state.date);
         if (arrOff !== null) state.arrTzOffsetMins = arrOff;
       }
       if (state.depTzOffsetMins !== null || state.arrTzOffsetMins !== null) {
@@ -5447,6 +5453,8 @@
           arrOff = CR.deriveOffsetMinutes(sec.staLocal, sec.sta);
         }
       }
+      depOff = resolveAirportUtcOffsetMins(sec.depIcao, depOff, sec.date);
+      arrOff = resolveAirportUtcOffsetMins(sec.arrIcao, arrOff, sec.date);
 
       const stdLt = sec.stdLocal || (depOff !== null && sec.std ? CR.utcToLocalHHMM(sec.std, depOff) : sec.std ? `${sec.std}Z` : '--:--');
       const staLt = sec.staLocal || (arrOff !== null && sec.sta ? CR.utcToLocalHHMM(sec.sta, arrOff) : sec.sta ? `${sec.sta}Z` : '--:--');
