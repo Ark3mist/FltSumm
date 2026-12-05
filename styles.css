@@ -619,7 +619,7 @@ summary:focus-visible {
    Primary Tab Bar (fixed to the bottom of the screen for thumb reach)
    ========================================================================== */
 :root {
-  --tabbar-h: 66px;
+  --tabbar-h: 42px;
 }
 
 body {
@@ -640,29 +640,30 @@ body {
 .tab-bar-inner {
   max-width: 1120px;
   margin: 0 auto;
-  padding: 0 0.75rem;
+  padding: 0 0.5rem;
   /* Equal-width columns for however many tabs exist, always one centred row */
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
-  gap: 0.25rem;
+  gap: 0.15rem;
 }
 
 .tab-btn {
   position: relative;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   align-items: center;
   justify-content: center;
   gap: 0.2rem;
   min-height: var(--tabbar-h);
-  padding: 0.3rem 0.3rem;
+  padding: 0.2rem 0.25rem;
   border: none;
-  border-top: 3px solid transparent;
+  border-top: 2px solid transparent;
   background: transparent;
   color: var(--color-text-secondary);
-  font-size: 0.85rem;
+  font-size: 0.78rem;
   font-weight: 700;
+  letter-spacing: 0.06em;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
   transition: color 0.14s ease, background-color 0.14s ease;
@@ -686,8 +687,8 @@ body {
 
 .tab-dot {
   position: absolute;
-  top: 9px;
-  right: calc(50% - 22px);
+  top: 6px;
+  right: calc(50% - 26px);
 }
 
 .tab-num {
@@ -2072,7 +2073,7 @@ body {
   grid-column: span 2;
 }
 
-/* Landscape: PIC | S/N | Licence | Crew | Pax  /  FO | S/N | POB  /  Other Crew | S/N | Role */
+/* Landscape: PIC | S/N | Licence | Crew | Pax  /  FO | S/N | Role | POB  /  Other Crew | S/N | Role */
 .crew-compact .cf-pic { order: 1; }
 .crew-compact .cf-picsn { order: 2; }
 .crew-compact .cf-piclic { order: 3; }
@@ -2080,15 +2081,16 @@ body {
 .crew-compact .cf-pax { order: 5; }
 .crew-compact .cf-fo { order: 6; }
 .crew-compact .cf-fosn { order: 7; }
-.crew-compact .cf-pob { order: 8; grid-column: span 2; }
+.crew-compact .cf-forole { order: 8; }
+.crew-compact .cf-pob { order: 9; grid-column: span 2; }
 .crew-compact .cf-oth { order: 10; grid-column: 1 / span 2; }
 .crew-compact .cf-othsn { order: 11; }
 .crew-compact .cf-othrole { order: 12; }
 
 @media (max-width: 960px) {
-  .crew-compact .cf-oth { order: 8; }
-  .crew-compact .cf-othsn { order: 9; }
-  .crew-compact .cf-othrole { order: 10; }
+  .crew-compact .cf-oth { order: 10; }
+  .crew-compact .cf-othsn { order: 11; }
+  .crew-compact .cf-othrole { order: 12; }
   .crew-compact .cf-crew { order: 13; }
   .crew-compact .cf-pax { order: 14; }
   .crew-compact .cf-pob { order: 15; }

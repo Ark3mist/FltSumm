@@ -107,19 +107,19 @@
   <nav class="tab-bar" aria-label="FltSumm sections">
     <div class="tab-bar-inner" role="tablist" id="tab-list">
       <button type="button" class="tab-btn" role="tab" id="tabbtn-ofp" data-tab="ofp" aria-controls="tab-ofp" aria-selected="true">
-        <span class="tab-num mono">1</span><span class="tab-label">OFP</span>
+        <span class="tab-label mono">OFP</span>
       </button>
       <button type="button" class="tab-btn" role="tab" id="tabbtn-flight" data-tab="flight" aria-controls="tab-flight" aria-selected="false" tabindex="-1">
-        <span class="tab-num mono">2</span><span class="tab-label">Flight</span>
+        <span class="tab-label mono">FLT</span>
       </button>
       <button type="button" class="tab-btn" role="tab" id="tabbtn-oooi" data-tab="oooi" aria-controls="tab-oooi" aria-selected="false" tabindex="-1">
-        <span class="tab-num mono">3</span><span class="tab-label">OOOI &amp; Fuel</span>
+        <span class="tab-label mono">OOOI</span>
       </button>
       <button type="button" class="tab-btn" role="tab" id="tabbtn-summary" data-tab="summary" aria-controls="tab-summary" aria-selected="false" tabindex="-1">
-        <span class="tab-num mono">4</span><span class="tab-label">Summary</span><span class="tab-dot" id="tab-summary-dot" hidden></span>
+        <span class="tab-label mono">SUMM</span><span class="tab-dot" id="tab-summary-dot" hidden></span>
       </button>
       <button type="button" class="tab-btn" role="tab" id="tabbtn-settings" data-tab="settings" aria-controls="tab-settings" aria-selected="false" tabindex="-1">
-        <span class="tab-num mono">5</span><span class="tab-label">Settings</span>
+        <span class="tab-label mono">SETT</span>
       </button>
     </div>
   </nav>
@@ -510,6 +510,15 @@
             <div class="field-group cf-fosn">
               <label class="field-label" for="crew-fo-sn">FO S/N</label>
               <input type="text" id="crew-fo-sn" class="input-control mono uppercase-input" placeholder="S/N" maxlength="20" autocomplete="off" spellcheck="false">
+            </div>
+            <div class="field-group cf-forole">
+              <label class="field-label" for="crew-fo-role">Role</label>
+              <select id="crew-fo-role" class="input-control">
+                <option value="SO">SO</option>
+                <option value="FO" selected>FO</option>
+                <option value="RHS">RHS</option>
+                <option value="CMD Training">CMD Training</option>
+              </select>
             </div>
 
             <!-- Other Crew (SNY / Checker / Observer) — directly under FO -->

@@ -17,7 +17,7 @@
 
   const TAB_ORDER = ['ofp', 'flight', 'oooi', 'summary', 'settings'];
   /** Crew identity fields offered for carry-over when a new sector starts. */
-  const CREW_KEEP_KEYS = ['picName', 'picStaffNo', 'picLicence', 'foName', 'foStaffNo', 'iccName', 'iccStaffNo', 'thirdCrewName', 'thirdCrewStaffNo', 'thirdCrewRank', 'thirdCrewShown'];
+  const CREW_KEEP_KEYS = ['picName', 'picStaffNo', 'picLicence', 'foName', 'foStaffNo', 'foRole', 'iccName', 'iccStaffNo', 'thirdCrewName', 'thirdCrewStaffNo', 'thirdCrewRank', 'thirdCrewShown'];
   const KG_PER_LB = 0.45359237;
   const DEFAULT_SETTINGS = {
     taxiOutMins: 15,
@@ -303,6 +303,7 @@
       picLicence: '',
       foName: '',
       foStaffNo: '',
+      foRole: 'FO',
       thirdCrewName: '',
       thirdCrewStaffNo: '',
       thirdCrewRank: '',
@@ -427,6 +428,7 @@
       thirdCrewName: document.getElementById('crew-third-name'),
       thirdCrewStaffNo: document.getElementById('crew-third-sn')
     };
+    dom.crewFoRole = document.getElementById('crew-fo-role');
     dom.crewThirdRank = document.getElementById('crew-third-rank');
     dom.thirdCrewRows = Array.from(document.querySelectorAll('.crew-third-row'));
     dom.btnAddThirdCrew = document.getElementById('btn-add-third-crew');
@@ -2365,6 +2367,7 @@
     Object.entries(dom.crewInputs).forEach(([k, el]) => {
       if (el) el.value = state[k] || '';
     });
+    if (dom.crewFoRole) dom.crewFoRole.value = state.foRole || 'FO';
     if (dom.crewThirdRank) dom.crewThirdRank.value = otherCrewRole(state.thirdCrewRank);
     renderThirdCrewVisibility();
     dom.crewCount.value = state.crewCount === '' || state.crewCount === undefined ? '' : String(state.crewCount);
@@ -2474,6 +2477,7 @@
       dom.fltPlannedFlightTime,
       dom.fltPlannedBlockTime,
       ...Object.values(dom.crewInputs).filter(Boolean),
+      dom.crewFoRole,
       dom.crewThirdRank,
       dom.btnAddThirdCrew,
       dom.btnRemoveThirdCrew,
@@ -2988,7 +2992,7 @@
       (unclosedWarning ? 'This sector is NOT closed \u2014 its flight inputs will be cleared.\n\n' : '') +
       'Keep the same crew for the next sector?\n' +
       `PIC: ${crewLine(state.picName, state.picStaffNo, state.picLicence) || '--'}\n` +
-      `FO: ${crewLine(state.foName, state.foStaffNo, '') || '--'}\n` +
+      `${state.foRole || 'FO'}: ${crewLine(state.foName, state.foStaffNo, '') || '--'}\n` +
       (hasThirdCrew(state) ? `Other: ${thirdCrewLabel(state)}\n` : '') +
       `ICC: ${crewLine(state.iccName, state.iccStaffNo, '') || '--'}`;
     const choice = await askNewSectorChoice(msg);
@@ -3779,7 +3783,7 @@
           </tr>
           <tr>
             <th>Pilot in Command</th><td>${escapeHtml(crewLine(rec.picName, rec.picStaffNo, rec.picLicence) || '--')}</td>
-            <th>First Officer</th><td>${escapeHtml(crewLine(rec.foName, rec.foStaffNo, '') || '--')}</td>
+            <th>${escapeHtml(rec.foRole || 'FO')}</th><td>${escapeHtml(crewLine(rec.foName, rec.foStaffNo, '') || '--')}</td>
           </tr>
           ${hasThirdCrew(rec) ? `<tr><th>Other Crew</th><td colspan="3">${escapeHtml(thirdCrewLabel(rec))}</td></tr>` : ''}
           <tr>
@@ -4014,7 +4018,7 @@
     const pobP = pobInfo(rec);
     drawFullRow(
       'Flight Crew',
-      `PIC: ${crewLine(rec.picName, rec.picStaffNo, rec.picLicence) || '--'}   |   FO: ${crewLine(rec.foName, rec.foStaffNo, '') || '--'}${hasThirdCrew(rec) ? `   |   Other: ${thirdCrewLabel(rec)}` : ''}`,
+      `PIC: ${crewLine(rec.picName, rec.picStaffNo, rec.picLicence) || '--'}   |   ${rec.foRole || 'FO'}: ${crewLine(rec.foName, rec.foStaffNo, '') || '--'}${hasThirdCrew(rec) ? `   |   Other: ${thirdCrewLabel(rec)}` : ''}`,
       false
     );
     drawFullRow(
@@ -5241,6 +5245,7 @@
       picStaffNo: firstSec.picStaffNo || (dutyDay && dutyDay.pilotStaffNo) || '',
       foName: firstSec.foName || '',
       foStaffNo: firstSec.foStaffNo || '',
+      foRole: firstSec.foRole || 'FO',
       thirdCrew: thirdSec ? thirdCrewLabel(thirdSec) : '',
       iccName: firstSec.iccName || '',
       delayedCount,
@@ -5258,7 +5263,7 @@
     const metaItems = [
       `<div><span class="icc-meta-label">Date</span><strong class="mono">${escapeHtml(fmtDate(data.date))}</strong></div>`,
       `<div><span class="icc-meta-label">PIC</span><strong>${escapeHtml(data.picName || '--')}${data.picStaffNo ? ` (${escapeHtml(data.picStaffNo)})` : ''}</strong></div>`,
-      `<div><span class="icc-meta-label">FO</span><strong>${escapeHtml(data.foName || '--')}${data.foStaffNo ? ` (${escapeHtml(data.foStaffNo)})` : ''}</strong></div>`,
+      `<div><span class="icc-meta-label">${escapeHtml(data.foRole || 'FO')}</span><strong>${escapeHtml(data.foName || '--')}${data.foStaffNo ? ` (${escapeHtml(data.foStaffNo)})` : ''}</strong></div>`,
       data.thirdCrew ? `<div><span class="icc-meta-label">Other Crew</span><strong>${escapeHtml(data.thirdCrew)}</strong></div>` : ''
     ].filter(Boolean);
 
@@ -6120,6 +6125,13 @@
     });
     if (dom.btnAddThirdCrew) dom.btnAddThirdCrew.addEventListener('click', addThirdCrew);
     if (dom.btnRemoveThirdCrew) dom.btnRemoveThirdCrew.addEventListener('click', removeThirdCrew);
+    if (dom.crewFoRole) {
+      dom.crewFoRole.addEventListener('change', () => {
+        state.foRole = dom.crewFoRole.value || 'FO';
+        recalculateAndRender();
+        saveActiveFlight();
+      });
+    }
     if (dom.crewThirdRank) {
       dom.crewThirdRank.addEventListener('change', () => {
         state.thirdCrewRank = dom.crewThirdRank.value;
