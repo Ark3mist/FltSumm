@@ -1017,6 +1017,13 @@ body {
   display: none;
 }
 
+.pa-utc-offset {
+  display: inline-block;
+  margin-left: 0.45rem;
+  color: var(--color-text-secondary);
+  font-weight: 600;
+}
+
 .pa-fact-time-row {
   display: flex;
   align-items: baseline;
@@ -3441,10 +3448,12 @@ body {
 
 .cabin-pos-count {
   font-size: 0.74rem;
-  padding: 0.15rem 0.45rem;
+  font-weight: 700;
+  padding: 0.15rem 0.5rem;
   border-radius: 999px;
-  background: var(--color-surface-subtle);
-  color: var(--color-text-secondary);
+  background-color: var(--color-data-external-bg);
+  color: var(--color-data-external);
+  border: 1px solid var(--color-data-external-border);
 }
 
 .cabin-pos-alert {

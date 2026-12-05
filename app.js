@@ -1522,7 +1522,103 @@
     return Number.isFinite(nm) && nm > 0 ? Math.round(nm) : null;
   }
 
-  function renderAirportName(nameEl, codeEl, icao) {
+  const COUNTRY_TZ = {
+    MY: 'Asia/Kuala_Lumpur', SG: 'Asia/Singapore', BN: 'Asia/Brunei', IN: 'Asia/Kolkata',
+    LK: 'Asia/Colombo', BD: 'Asia/Dhaka', NP: 'Asia/Kathmandu', PK: 'Asia/Karachi',
+    MV: 'Indian/Maldives', MM: 'Asia/Yangon', TH: 'Asia/Bangkok', KH: 'Asia/Phnom_Penh',
+    LA: 'Asia/Vientiane', VN: 'Asia/Ho_Chi_Minh', PH: 'Asia/Manila', HK: 'Asia/Hong_Kong',
+    MO: 'Asia/Macau', TW: 'Asia/Taipei', CN: 'Asia/Shanghai', JP: 'Asia/Tokyo',
+    KR: 'Asia/Seoul', AE: 'Asia/Dubai', QA: 'Asia/Qatar', SA: 'Asia/Riyadh',
+    OM: 'Asia/Muscat', BH: 'Asia/Bahrain', KW: 'Asia/Kuwait', JO: 'Asia/Amman',
+    IL: 'Asia/Jerusalem', TR: 'Europe/Istanbul', EG: 'Africa/Cairo', ZA: 'Africa/Johannesburg',
+    MA: 'Africa/Casablanca', KE: 'Africa/Nairobi', ET: 'Africa/Addis_Ababa', MU: 'Indian/Mauritius',
+    GB: 'Europe/London', IE: 'Europe/Dublin', PT: 'Europe/Lisbon', FR: 'Europe/Paris',
+    DE: 'Europe/Berlin', NL: 'Europe/Amsterdam', BE: 'Europe/Brussels', CH: 'Europe/Zurich',
+    IT: 'Europe/Rome', ES: 'Europe/Madrid', AT: 'Europe/Vienna', SE: 'Europe/Stockholm',
+    NO: 'Europe/Oslo', DK: 'Europe/Copenhagen', FI: 'Europe/Helsinki', GR: 'Europe/Athens',
+    PL: 'Europe/Warsaw', CZ: 'Europe/Prague', HU: 'Europe/Budapest', RO: 'Europe/Bucharest',
+    NZ: 'Pacific/Auckland', FJ: 'Pacific/Fiji', PG: 'Pacific/Port_Moresby', GU: 'Pacific/Guam',
+    TL: 'Asia/Dili', UZ: 'Asia/Tashkent', KZ: 'Asia/Almaty', AZ: 'Asia/Baku',
+    GE: 'Asia/Tbilisi', AM: 'Asia/Yerevan', IR: 'Asia/Tehran', IQ: 'Asia/Baghdad',
+    LB: 'Asia/Beirut', CY: 'Asia/Nicosia', IS: 'Atlantic/Reykjavik', AR: 'America/Argentina/Buenos_Aires',
+    CL: 'America/Santiago', CO: 'America/Bogota', PE: 'America/Lima'
+  };
+
+  function resolveAirportTimeZone(icao, info) {
+    if (!info) return null;
+    const code = String(icao || '').toUpperCase();
+    const cc = String(info.country || '').toUpperCase();
+    if (COUNTRY_TZ[cc]) return COUNTRY_TZ[cc];
+    const lon = typeof info.lon === 'number' ? info.lon : null;
+    const lat = typeof info.lat === 'number' ? info.lat : null;
+    if (cc === 'ID') {
+      if (code.startsWith('WI')) return 'Asia/Jakarta';
+      if (lon !== null && lon >= 126.5) return 'Asia/Jayapura';
+      return 'Asia/Makassar';
+    }
+    if (cc === 'AU') {
+      if (code === 'YPDN' || (lon !== null && lon >= 129 && lon < 138 && lat !== null && lat > -26)) return 'Australia/Darwin';
+      if (code === 'YPAD' || (lon !== null && lon >= 129 && lon < 141 && lat !== null && lat <= -26)) return 'Australia/Adelaide';
+      if (lon !== null && lon < 129) return 'Australia/Perth';
+      if (code === 'YBBN' || code === 'YBCG' || code === 'YBCS' || (lat !== null && lat > -28.2)) return 'Australia/Brisbane';
+      return 'Australia/Sydney';
+    }
+    if (cc === 'US' || cc === 'CA') {
+      if (code.startsWith('PH')) return 'Pacific/Honolulu';
+      if (code.startsWith('PA')) return 'America/Anchorage';
+      if (lon !== null) {
+        if (lon < -114.5) return 'America/Los_Angeles';
+        if (lon < -102) return 'America/Denver';
+        if (lon < -86.5) return 'America/Chicago';
+        return 'America/New_York';
+      }
+    }
+    return null;
+  }
+
+  function getUtcOffsetMinsForTz(tz, dateIso) {
+    if (!tz) return null;
+    try {
+      const refDate = dateIso && /^\d{4}-\d{2}-\d{2}$/.test(dateIso) ? new Date(`${dateIso}T12:00:00Z`) : new Date();
+      const parts = new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'shortOffset' }).formatToParts(refDate);
+      const tzPart = parts.find((p) => p.type === 'timeZoneName');
+      if (!tzPart) return null;
+      const val = tzPart.value.trim();
+      if (val === 'GMT' || val === 'UTC') return 0;
+      const m = val.match(/(?:GMT|UTC)([+-])(\d{1,2})(?::?(\d{2}))?/);
+      if (!m) return null;
+      const sign = m[1] === '-' ? -1 : 1;
+      const h = parseInt(m[2], 10);
+      const mins = m[3] ? parseInt(m[3], 10) : 0;
+      return sign * (h * 60 + mins);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function resolveAirportUtcOffsetMins(icao, explicitOffsetMins, dateIso) {
+    if (explicitOffsetMins !== null && explicitOffsetMins !== undefined && Number.isFinite(explicitOffsetMins)) {
+      return explicitOffsetMins;
+    }
+    const info = airportInfo(icao);
+    if (!info) return null;
+    const tz = resolveAirportTimeZone(icao, info);
+    const offset = getUtcOffsetMinsForTz(tz, dateIso);
+    if (offset !== null) return offset;
+    if (typeof info.lon === 'number') return Math.round(info.lon / 15) * 60;
+    return null;
+  }
+
+  function formatUtcOffsetSpaced(offsetMins) {
+    if (offsetMins === null || offsetMins === undefined || !Number.isFinite(offsetMins)) return '';
+    const sign = offsetMins >= 0 ? '+' : '-';
+    const abs = Math.abs(offsetMins);
+    const h = Math.floor(abs / 60);
+    const m = abs % 60;
+    return m === 0 ? `UTC ${sign}${h}` : `UTC ${sign}${h}:${String(m).padStart(2, '0')}`;
+  }
+
+  function renderAirportName(nameEl, codeEl, icao, explicitOffsetMins) {
     const info = airportInfo(icao);
     if (!/^[A-Z]{4}$/.test(icao || '')) {
       nameEl.textContent = '--';
@@ -1531,7 +1627,12 @@
     } else if (info) {
       nameEl.textContent = info.name;
       nameEl.classList.remove('is-unknown');
-      codeEl.textContent = [icao, info.iata].filter(Boolean).join(' / ');
+      const codeStr = [icao, info.iata].filter(Boolean).join(' / ');
+      const offsetMins = resolveAirportUtcOffsetMins(icao, explicitOffsetMins, state.date);
+      const offsetLabel = formatUtcOffsetSpaced(offsetMins);
+      codeEl.innerHTML = offsetLabel
+        ? `${escapeHtml(codeStr)} <span class="pa-utc-offset">${escapeHtml(offsetLabel)}</span>`
+        : escapeHtml(codeStr);
     } else {
       nameEl.textContent = 'Airport name not in database';
       nameEl.classList.add('is-unknown');
@@ -1573,8 +1674,8 @@
     const depIata = (airportInfo(state.depIcao) || {}).iata || state.depIcao || '';
     const arrIata = (airportInfo(state.arrIcao) || {}).iata || state.arrIcao || '';
     dom.paFlightSub.textContent = depIata && arrIata ? `${depIata} \u2192 ${arrIata}` : 'Flight';
-    renderAirportName(dom.paDepName, dom.paDepCode, state.depIcao);
-    renderAirportName(dom.paArrName, dom.paArrCode, state.arrIcao);
+    renderAirportName(dom.paDepName, dom.paDepCode, state.depIcao, state.depTzOffsetMins);
+    renderAirportName(dom.paArrName, dom.paArrCode, state.arrIcao, state.arrTzOffsetMins);
     const fMins = isValidHHMM(state.plannedFlightTime) ? hhmmToMinutes(state.plannedFlightTime) : null;
     const src = (state.fieldSources || {}).plannedFlightTime;
 
