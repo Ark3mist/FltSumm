@@ -496,6 +496,13 @@
     dom.settingsStatus = document.getElementById('settings-status');
     dom.cacheVersion = document.getElementById('cache-version');
     dom.btnClearCache = document.getElementById('btn-clear-cache');
+    dom.storageApp = document.getElementById('storage-app');
+    dom.storageOcr = document.getElementById('storage-ocr');
+    dom.storageOcrRow = document.getElementById('storage-ocr-row');
+    dom.storageData = document.getElementById('storage-data');
+    dom.storageDataMeter = document.getElementById('storage-data-meter');
+    dom.storageDataHint = document.getElementById('storage-data-hint');
+    dom.storageTotal = document.getElementById('storage-total');
 
     // OOOI
     dom.oooiOut = document.getElementById('oooi-out');
@@ -1126,6 +1133,7 @@
     });
     activeTab = name;
     if (name === 'summary' && typeof renderDaySummary === 'function') renderDaySummary();
+    if (name === 'settings' && typeof renderStorageUsage === 'function') renderStorageUsage();
     if (persist) {
       try {
         localStorage.setItem(STORAGE_KEYS.TAB, name);
@@ -3190,7 +3198,16 @@
     showToast(`Deleted duty (${members.length} flights).`);
   }
 
+  /** The drawer list is only built while the drawer is open; otherwise just the count badge updates. */
   function renderHistoryDrawer() {
+    if (!dom.historyDrawer || !dom.historyDrawer.classList.contains('is-open')) {
+      dom.historyCountBadge.textContent = String(buildHistoryEntries().length);
+      return;
+    }
+    renderHistoryDrawerList();
+  }
+
+  function renderHistoryDrawerList() {
     const entries = buildHistoryEntries();
     dom.historyCountBadge.textContent = String(entries.length);
     updateHistoryEditUI();
@@ -3340,6 +3357,7 @@
   }
 
   function openHistoryDrawer() {
+    renderHistoryDrawerList();
     dom.drawerBackdrop.classList.add('is-open');
     dom.historyDrawer.classList.add('is-open');
     dom.historyDrawer.setAttribute('aria-hidden', 'false');
@@ -4158,6 +4176,137 @@
   /** App shell files re-downloaded (bypassing the HTTP cache) when the cache is cleared. */
   const APP_SHELL_FILES = ['./', './index.html', './styles.css', './airports.js', './parser.js', './crew_report.js', './announcements.js', './app.js', './manifest.json', './icon.svg', './sw.js'];
 
+  /** Caches owned by this app (the origin can be shared with other GitHub Pages projects). */
+  const isAppCacheName = (k) => k.startsWith('fltsumm');
+  /** Tesseract.js stores its OCR language file in this IndexedDB database. */
+  const OCR_DB_NAME = 'keyval-store';
+  /** Safari / Chrome give each site roughly 5 MB of localStorage, which holds all flight data. */
+  const LOCAL_STORAGE_LIMIT_BYTES = 5 * 1024 * 1024;
+  const CACHE_CLEARED_KEY = 'fltsumm_cache_cleared_bytes';
+
+  function formatBytes(bytes) {
+    if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB';
+    if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  /** Bytes of flight data in localStorage (UTF-16: 2 bytes per character). */
+  function measureLocalData() {
+    let chars = 0;
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k || !k.startsWith('fltsumm')) continue;
+        chars += k.length + (localStorage.getItem(k) || '').length;
+      }
+    } catch (err) {
+      return null;
+    }
+    return chars * 2;
+  }
+
+  async function measureAppCache() {
+    if (!('caches' in window)) return null;
+    let total = 0;
+    const keys = (await caches.keys()).filter(isAppCacheName);
+    for (const key of keys) {
+      const cache = await caches.open(key);
+      const reqs = await cache.keys();
+      for (const req of reqs) {
+        const res = await cache.match(req);
+        if (!res) continue;
+        const len = Number(res.headers.get('content-length'));
+        total += len > 0 ? len : (await res.clone().blob()).size;
+      }
+    }
+    return total;
+  }
+
+  function ocrDbExists() {
+    if (!('indexedDB' in window)) return Promise.resolve(false);
+    if (typeof indexedDB.databases !== 'function') return Promise.resolve(true);
+    return indexedDB.databases().then((list) => list.some((d) => d.name === OCR_DB_NAME)).catch(() => false);
+  }
+
+  /** Size of the OCR language data; opens the database only if it already exists (never creates it). */
+  async function measureOcrData() {
+    if (!(await ocrDbExists())) return 0;
+    return new Promise((resolve) => {
+      let req;
+      try {
+        req = indexedDB.open(OCR_DB_NAME);
+      } catch (err) {
+        resolve(0);
+        return;
+      }
+      let created = false;
+      req.onupgradeneeded = () => { created = true; };
+      req.onerror = () => resolve(0);
+      req.onsuccess = () => {
+        const db = req.result;
+        const done = (n) => {
+          db.close();
+          if (created) indexedDB.deleteDatabase(OCR_DB_NAME);
+          resolve(n);
+        };
+        if (!db.objectStoreNames.length) return done(0);
+        let bytes = 0;
+        try {
+          const tx = db.transaction(Array.from(db.objectStoreNames), 'readonly');
+          Array.from(db.objectStoreNames).forEach((name) => {
+            const cur = tx.objectStore(name).openCursor();
+            cur.onsuccess = () => {
+              const c = cur.result;
+              if (!c) return;
+              const v = c.value;
+              if (v && typeof v.byteLength === 'number') bytes += v.byteLength;
+              else if (v && typeof v.size === 'number') bytes += v.size;
+              else if (typeof v === 'string') bytes += v.length * 2;
+              c.continue();
+            };
+          });
+          tx.oncomplete = () => done(bytes);
+          tx.onerror = () => done(bytes);
+        } catch (err) {
+          done(0);
+        }
+      };
+    });
+  }
+
+  let storageRenderSeq = 0;
+  async function renderStorageUsage() {
+    if (!dom.storageTotal) return;
+    const seq = ++storageRenderSeq;
+    const local = measureLocalData();
+    let app = null;
+    let ocr = 0;
+    try {
+      app = await measureAppCache();
+    } catch (err) {
+      app = null;
+    }
+    try {
+      ocr = await measureOcrData();
+    } catch (err) {
+      ocr = 0;
+    }
+    if (seq !== storageRenderSeq) return;
+    dom.storageApp.textContent = app === null ? 'Not available here' : formatBytes(app);
+    dom.storageOcrRow.hidden = !ocr;
+    dom.storageOcr.textContent = formatBytes(ocr);
+    dom.storageData.textContent = local === null ? 'Unavailable' : formatBytes(local);
+    const pct = local === null ? 0 : Math.min(100, (local / LOCAL_STORAGE_LIMIT_BYTES) * 100);
+    dom.storageDataMeter.style.width = `${pct.toFixed(1)}%`;
+    dom.storageDataMeter.classList.toggle('is-caution', pct >= 60 && pct < 85);
+    dom.storageDataMeter.classList.toggle('is-warning', pct >= 85);
+    dom.storageDataHint.textContent =
+      pct >= 85
+        ? `Flight data is ${Math.round(pct)}% of the ~5 MB browser limit. Delete old History entries soon, or new sectors may fail to save.`
+        : `Flight data is ${pct < 1 ? '<1' : Math.round(pct)}% of the ~5 MB browser limit.`;
+    dom.storageTotal.textContent = formatBytes((app || 0) + ocr + (local || 0));
+  }
+
   async function renderCacheInfo() {
     if (!dom.cacheVersion) return;
     if (!('caches' in window) || !('serviceWorker' in navigator) || window.location.protocol === 'file:') {
@@ -4166,13 +4315,27 @@
       return;
     }
     try {
-      const keys = (await caches.keys()).filter((k) => k.startsWith('fltsumm'));
+      const keys = (await caches.keys()).filter(isAppCacheName);
       const reg = await navigator.serviceWorker.getRegistration();
       const sw = reg && reg.active ? 'offline mode active' : 'offline mode not installed yet';
       dom.cacheVersion.textContent = `${keys.length ? keys.join(', ') : 'No cached copy'} \u2022 ${sw}`;
     } catch (err) {
       dom.cacheVersion.textContent = 'Cache status unavailable';
     }
+  }
+
+  /** After a cache clear + reload: report what was freed once the fresh offline copy is in. */
+  function reportCacheClearResult() {
+    let before = null;
+    try {
+      before = sessionStorage.getItem(CACHE_CLEARED_KEY);
+      if (before !== null) sessionStorage.removeItem(CACHE_CLEARED_KEY);
+    } catch (err) {
+      before = null;
+    }
+    if (before === null) return;
+    showToast(`Cache cleared (${formatBytes(Number(before))}). Latest version loaded; a fresh offline copy is being saved.`);
+    if (activeTab === 'settings') setTimeout(renderStorageUsage, 2500);
   }
 
   async function clearAppCache() {
@@ -4186,17 +4349,39 @@
     saveActiveFlight({ immediate: true });
     dom.btnClearCache.disabled = true;
     dom.btnClearCache.textContent = 'Clearing\u2026';
+    let freed = 0;
     try {
-      const keys = await caches.keys();
+      freed += (await measureAppCache()) || 0;
+      freed += (await measureOcrData()) || 0;
+    } catch (err) {
+      /* size is informational only */
+    }
+    try {
+      const keys = (await caches.keys()).filter(isAppCacheName);
       await Promise.all(keys.map((k) => caches.delete(k)));
     } catch (err) {
       console.warn('Cache clear failed:', err);
+    }
+    try {
+      if ('indexedDB' in window) {
+        await new Promise((resolve) => {
+          const del = indexedDB.deleteDatabase(OCR_DB_NAME);
+          del.onsuccess = del.onerror = del.onblocked = () => resolve();
+        });
+      }
+    } catch (err) {
+      console.warn('OCR data clear failed:', err);
     }
     try {
       const regs = await navigator.serviceWorker.getRegistrations();
       await Promise.all(regs.map((r) => r.unregister()));
     } catch (err) {
       console.warn('Service worker unregister failed:', err);
+    }
+    try {
+      sessionStorage.setItem(CACHE_CLEARED_KEY, String(freed));
+    } catch (err) {
+      /* toast only */
     }
     if (!offline) {
       // Refresh the browser's own HTTP cache too, so the reload gets the newest files
@@ -4219,7 +4404,17 @@
       });
       window.addEventListener('load', () => {
         navigator.serviceWorker.ready.then(() => renderCacheInfo()).catch(() => {});
-        navigator.serviceWorker.register('./sw.js').catch((err) => {
+        navigator.serviceWorker.register('./sw.js').then((reg) => {
+          // The app opens from its offline copy instantly; look for a newer release in the
+          // background whenever it comes back to the foreground (iPad apps stay resident for days).
+          let lastCheck = Date.now();
+          document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState !== 'visible' || !navigator.onLine) return;
+            if (Date.now() - lastCheck < 60000) return;
+            lastCheck = Date.now();
+            reg.update().catch(() => {});
+          });
+        }).catch((err) => {
           console.warn('Service worker registration skipped:', err);
         });
       });
@@ -6640,6 +6835,7 @@
     syncInputsFromState();
     restoreActiveTab();
     renderCacheInfo();
+    reportCacheClearResult();
     renderHistoryDrawer();
     bindEvents();
     // Write any pending (debounced) changes before the app is hidden, closed or reloaded

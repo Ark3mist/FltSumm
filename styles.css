@@ -2478,6 +2478,54 @@ body {
   color: var(--color-text-primary);
 }
 
+.storage-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.85rem 1rem;
+  margin-bottom: 0.7rem;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background-color: var(--color-surface-input);
+  font-size: 0.88rem;
+}
+
+.storage-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  color: var(--color-text-secondary);
+}
+
+.storage-row .mono {
+  color: var(--color-text-primary);
+  font-weight: 700;
+}
+
+.storage-total {
+  padding-top: 0.4rem;
+  border-top: 1px solid var(--color-border);
+  color: var(--color-text-primary);
+  font-weight: 700;
+}
+
+.storage-meter {
+  height: 6px;
+  border-radius: 3px;
+  background-color: var(--color-border);
+  overflow: hidden;
+}
+
+.storage-meter-fill {
+  display: block;
+  height: 100%;
+  width: 0;
+  background-color: var(--color-status-nominal);
+}
+
+.storage-meter-fill.is-caution { background-color: var(--color-status-caution); }
+.storage-meter-fill.is-warning { background-color: var(--color-status-warning); }
+
 .settings-unit-row {
   display: flex;
   align-items: center;
