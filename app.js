@@ -1892,7 +1892,7 @@
         (ms, i) => `
       <div class="ms-row" role="listitem" data-ms-id="${escapeHtml(ms.id)}">
         <input type="text" class="ms-input ms-title" data-ms-field="title" maxlength="40" autocomplete="off" placeholder="Custom task\u2026" value="${escapeHtml(ms.title)}" aria-label="Task ${i + 1} name">
-        <select class="ms-input ms-offset mono" data-ms-field="offset" aria-label="Task ${i + 1} minutes before STD">${milestoneOffsetOptions(ms.offset)}</select>
+        <span class="ms-offset-wrap"><select class="ms-input ms-offset mono" data-ms-field="offset" aria-label="Task ${i + 1} minutes before STD">${milestoneOffsetOptions(ms.offset)}</select></span>
         <span class="ms-time mono" data-ms-time></span>
         <span class="ms-count mono" data-ms-count aria-live="off"></span>
         <label class="ms-done" title="Done"><input type="checkbox" data-ms-field="done" ${ms.done ? 'checked' : ''} aria-label="Task ${i + 1} done"></label>
