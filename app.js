@@ -455,6 +455,16 @@
     dom.paFlightNo = document.getElementById('pa-flight-no');
     dom.msList = document.getElementById('ms-list');
     dom.btnMsAdd = document.getElementById('btn-ms-add');
+    dom.sopBox = document.getElementById('sop-box');
+    dom.sopOffsetPills = document.getElementById('sop-offset-pills');
+    dom.sopOffsetInput = document.getElementById('sop-offset-input');
+    dom.btnSopAddOffset = document.getElementById('btn-sop-add-offset');
+    dom.sopOffsetMsg = document.getElementById('sop-offset-msg');
+    dom.btnSopResetOffsets = document.getElementById('btn-sop-reset-offsets');
+    dom.sopTaskList = document.getElementById('sop-task-list');
+    dom.sopTaskCount = document.getElementById('sop-task-count');
+    dom.btnSopAddTask = document.getElementById('btn-sop-add-task');
+    dom.btnSopApply = document.getElementById('btn-sop-apply');
     dom.paFlightSub = document.getElementById('pa-flight-sub');
     dom.paSource = document.getElementById('pa-source');
     dom.paRoute = document.getElementById('pa-route');
@@ -1813,34 +1823,84 @@
 
   const msId = () => `ms_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
-  function loadMilestoneTemplate() {
+  /* SETT > Pre-Departure Tasks: user's T-minus options and default sector task list.
+     First run migrates from the v58/v59 "last used list" (MS_TEMPLATE_KEY), which is left as is. */
+  const MS_OFFSETS_KEY = 'fltsumm_ms_offsets_v1';
+  const MS_DEFAULTS_KEY = 'fltsumm_ms_defaults_v1';
+  const MS_OFFSET_CHOICES = [-30, -25, -20, -15, -10, -5];
+  const MS_OFFSET_MIN = -180;
+  const MS_OFFSET_MAX = 60;
+
+  const isValidMsOffset = (o) => Number.isInteger(o) && o !== 0 && o >= MS_OFFSET_MIN && o <= MS_OFFSET_MAX;
+  const sortOffsets = (list) => Array.from(new Set(list.filter(isValidMsOffset))).sort((a, b) => a - b);
+  const cleanDefaultTask = (t) => ({ title: String((t && t.title) || '').slice(0, 40), offset: t && Number.isFinite(t.offset) ? t.offset : null });
+
+  function readJsonKey(key) {
     try {
-      const t = JSON.parse(localStorage.getItem(MS_TEMPLATE_KEY) || 'null');
-      if (Array.isArray(t)) return t.slice(0, MS_MAX);
+      return JSON.parse(localStorage.getItem(key) || 'null');
     } catch (err) {
-      /* fall back to defaults */
+      return null;
     }
-    return MS_DEFAULT;
   }
 
-  function saveMilestoneTemplate() {
+  function writeJsonKey(key, value) {
     try {
-      const t = (state.milestones || []).map((m) => ({ title: m.title || '', offset: Number.isFinite(m.offset) ? m.offset : null }));
-      localStorage.setItem(MS_TEMPLATE_KEY, JSON.stringify(t));
+      localStorage.setItem(key, JSON.stringify(value));
     } catch (err) {
-      /* template is a convenience only */
+      showToast('Could not save Pre-Departure settings (storage full?).');
     }
+  }
+
+  let msOffsets = null;
+  let msDefaults = null;
+
+  function loadMsSettings() {
+    const legacy = readJsonKey(MS_TEMPLATE_KEY);
+    const legacyList = Array.isArray(legacy) ? legacy.slice(0, MS_MAX).map(cleanDefaultTask) : null;
+
+    const savedDefaults = readJsonKey(MS_DEFAULTS_KEY);
+    if (Array.isArray(savedDefaults)) {
+      msDefaults = savedDefaults.slice(0, MS_MAX).map(cleanDefaultTask);
+    } else {
+      msDefaults = (legacyList || MS_DEFAULT).map(cleanDefaultTask);
+      writeJsonKey(MS_DEFAULTS_KEY, msDefaults);
+    }
+
+    const savedOffsets = readJsonKey(MS_OFFSETS_KEY);
+    if (Array.isArray(savedOffsets)) {
+      msOffsets = sortOffsets(savedOffsets.map(Number));
+    } else {
+      // keep any offset the pilot already used (e.g. -45 typed before the dropdown existed)
+      msOffsets = sortOffsets(MS_OFFSET_CHOICES.concat(msDefaults.map((t) => t.offset)));
+      writeJsonKey(MS_OFFSETS_KEY, msOffsets);
+    }
+  }
+
+  function getMsOffsets() {
+    if (!msOffsets) loadMsSettings();
+    return msOffsets;
+  }
+
+  function getMsDefaults() {
+    if (!msDefaults) loadMsSettings();
+    return msDefaults;
+  }
+
+  function saveMsOffsets() {
+    writeJsonKey(MS_OFFSETS_KEY, msOffsets);
+  }
+
+  function saveMsDefaults() {
+    writeJsonKey(MS_DEFAULTS_KEY, msDefaults);
+  }
+
+  function buildMilestonesFromDefaults() {
+    return getMsDefaults().map((t) => ({ id: msId(), title: t.title, offset: t.offset, done: false, doneAtMs: null }));
   }
 
   function ensureMilestones() {
     if (Array.isArray(state.milestones)) return state.milestones;
-    state.milestones = loadMilestoneTemplate().map((t) => ({
-      id: msId(),
-      title: String(t.title || ''),
-      offset: Number.isFinite(t.offset) ? t.offset : null,
-      done: false,
-      doneAtMs: null
-    }));
+    state.milestones = buildMilestonesFromDefaults();
     return state.milestones;
   }
 
@@ -1868,12 +1928,11 @@
     return `${past ? '+' : '-'}${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
   }
 
-  const MS_OFFSET_CHOICES = [-5, -10, -15, -20, -25, -30];
-
+  /** Dropdown options = SETT offset list; a value removed in SETT stays selectable in rows that use it. */
   function milestoneOffsetOptions(current) {
-    const list = MS_OFFSET_CHOICES.slice();
+    const list = getMsOffsets().slice();
     if (Number.isFinite(current) && !list.includes(current)) list.push(current);
-    list.sort((a, b) => b - a);
+    list.sort((a, b) => a - b);
     return ['<option value="">--</option>']
       .concat(list.map((o) => `<option value="${o}"${o === current ? ' selected' : ''}>${formatMilestoneOffset(o)}m</option>`))
       .join('');
@@ -1956,7 +2015,6 @@
       } else {
         return;
       }
-      saveMilestoneTemplate();
       updateMilestoneTimers();
       saveActiveFlight();
     });
@@ -1977,7 +2035,6 @@
       const ms = findMs(del);
       if (!ms) return;
       state.milestones = state.milestones.filter((m) => m !== ms);
-      saveMilestoneTemplate();
       renderMilestones();
       saveActiveFlight();
     });
@@ -1986,13 +2043,144 @@
         const list = ensureMilestones();
         if (list.length >= MS_MAX) return;
         list.push({ id: msId(), title: '', offset: null, done: false, doneAtMs: null });
-        saveMilestoneTemplate();
-        renderMilestones();
+          renderMilestones();
         saveActiveFlight();
         const inputs = dom.msList.querySelectorAll('.ms-title');
         if (inputs.length) inputs[inputs.length - 1].focus();
       });
     }
+  }
+
+  /* ---------- SETT: Pre-Departure Tasks ---------- */
+  function showSopMsg(text, isError) {
+    if (!dom.sopOffsetMsg) return;
+    dom.sopOffsetMsg.hidden = !text;
+    dom.sopOffsetMsg.textContent = text || '';
+    dom.sopOffsetMsg.classList.toggle('is-error', Boolean(isError));
+  }
+
+  function renderSopSettings() {
+    if (!dom.sopOffsetPills) return;
+    const offsets = getMsOffsets();
+    dom.sopOffsetPills.innerHTML = offsets.length
+      ? offsets
+          .map(
+            (o) => `<span class="sop-pill mono" role="listitem">${escapeHtml(formatMilestoneOffset(o))}m<button type="button" class="sop-pill-del" data-sop-offset="${o}" aria-label="Remove ${escapeHtml(formatMilestoneOffset(o))} minutes" title="Remove">&times;</button></span>`
+          )
+          .join('')
+      : '<span class="field-hint">No offsets. Add one below or tap Reset Offsets.</span>';
+
+    const tasks = getMsDefaults();
+    dom.sopTaskList.innerHTML = tasks.length
+      ? tasks
+          .map(
+            (t, i) => `
+      <div class="sop-task-row" role="listitem" data-sop-idx="${i}">
+        <span class="sop-task-num mono">${i + 1}.</span>
+        <input type="text" class="ms-input sop-task-name" data-sop-field="title" maxlength="40" autocomplete="off" placeholder="Custom task\u2026" value="${escapeHtml(t.title)}" aria-label="Default task ${i + 1} name">
+        <span class="ms-offset-wrap sop-task-offset"><select class="ms-input ms-offset mono" data-sop-field="offset" aria-label="Default task ${i + 1} minutes from STD">${milestoneOffsetOptions(t.offset)}</select></span>
+        <button type="button" class="ms-del sop-task-del" data-sop-del="${i}" aria-label="Delete default task ${i + 1}" title="Delete">&times;</button>
+      </div>`
+          )
+          .join('')
+      : '<div class="field-hint">No default tasks: new sectors start with an empty 2B list.</div>';
+    dom.sopTaskCount.textContent = `${tasks.length}/${MS_MAX}`;
+    dom.btnSopAddTask.disabled = tasks.length >= MS_MAX;
+  }
+
+  function addSopOffset() {
+    const raw = dom.sopOffsetInput.value;
+    const off = parseMilestoneOffset(raw);
+    if (off === null) return showSopMsg('Enter minutes, e.g. 45 (before STD) or +5 (after STD).', true);
+    if (off === undefined) return showSopMsg('Numbers only, e.g. 45, -45 or +5.', true);
+    if (off === 0) return showSopMsg('0 is STD itself, so it is not added.', true);
+    if (off < MS_OFFSET_MIN || off > MS_OFFSET_MAX) return showSopMsg('Range is -180m to +60m.', true);
+    if (getMsOffsets().includes(off)) return showSopMsg(`${formatMilestoneOffset(off)}m is already in the list.`, true);
+    msOffsets = sortOffsets(msOffsets.concat(off));
+    saveMsOffsets();
+    dom.sopOffsetInput.value = '';
+    showSopMsg(`Added ${formatMilestoneOffset(off)}m.`, false);
+    renderSopSettings();
+    renderMilestones();
+  }
+
+  function bindSopSettings() {
+    if (!dom.sopBox) return;
+    dom.btnSopAddOffset.addEventListener('click', addSopOffset);
+    dom.sopOffsetInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        addSopOffset();
+      }
+    });
+    dom.sopOffsetInput.addEventListener('input', () => showSopMsg(''));
+    dom.sopOffsetPills.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-sop-offset]');
+      if (!btn) return;
+      const off = Number(btn.getAttribute('data-sop-offset'));
+      msOffsets = msOffsets.filter((o) => o !== off);
+      saveMsOffsets();
+      showSopMsg(`Removed ${formatMilestoneOffset(off)}m. Tasks already using it keep it.`, false);
+      renderSopSettings();
+      renderMilestones();
+    });
+    dom.btnSopResetOffsets.addEventListener('click', async () => {
+      const ok = await askChoice({
+        title: 'Reset Offsets?',
+        message: `Restore the standard list: ${MS_OFFSET_CHOICES.map((o) => `${o}m`).join(', ')}.\nTasks already using a removed offset keep it.`,
+        buttons: [
+          { label: 'Cancel', value: 'cancel' },
+          { label: 'Reset', value: 'reset', primary: true }
+        ]
+      });
+      if (ok !== 'reset') return;
+      msOffsets = sortOffsets(MS_OFFSET_CHOICES);
+      saveMsOffsets();
+      showSopMsg('Offsets reset.', false);
+      renderSopSettings();
+      renderMilestones();
+    });
+    dom.sopTaskList.addEventListener('input', (e) => {
+      const row = e.target.closest('[data-sop-idx]');
+      if (!row) return;
+      const t = msDefaults[Number(row.getAttribute('data-sop-idx'))];
+      if (!t) return;
+      const field = e.target.getAttribute('data-sop-field');
+      if (field === 'title') t.title = e.target.value;
+      else if (field === 'offset') t.offset = e.target.value === '' ? null : Number(e.target.value);
+      else return;
+      saveMsDefaults();
+    });
+    dom.sopTaskList.addEventListener('click', (e) => {
+      const del = e.target.closest('[data-sop-del]');
+      if (!del) return;
+      msDefaults.splice(Number(del.getAttribute('data-sop-del')), 1);
+      saveMsDefaults();
+      renderSopSettings();
+    });
+    dom.btnSopAddTask.addEventListener('click', () => {
+      if (getMsDefaults().length >= MS_MAX) return;
+      msDefaults.push({ title: '', offset: null });
+      saveMsDefaults();
+      renderSopSettings();
+      const names = dom.sopTaskList.querySelectorAll('.sop-task-name');
+      if (names.length) names[names.length - 1].focus();
+    });
+    dom.btnSopApply.addEventListener('click', async () => {
+      const ok = await askChoice({
+        title: 'Apply to Current Flight?',
+        message: `Replace the 2B Pre-Departure list on ${state.flightNumber || 'the current sector'} with your ${getMsDefaults().length} default task(s).\nAll ticks on this sector are cleared.`,
+        buttons: [
+          { label: 'Cancel', value: 'cancel' },
+          { label: 'Apply', value: 'apply', primary: true }
+        ]
+      });
+      if (ok !== 'apply') return;
+      state.milestones = buildMilestonesFromDefaults();
+      renderMilestones();
+      saveActiveFlight();
+      showToast('Default tasks applied to the current sector.');
+    });
   }
 
   function updatePATMinus(nowDateObj) {
@@ -7468,6 +7656,8 @@
     hydrateFromIndexedDB();
     bindEvents();
     bindMilestones();
+    bindSopSettings();
+    renderSopSettings();
     // Write any pending (debounced) changes before the app is hidden, closed or reloaded
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') flushPersist();

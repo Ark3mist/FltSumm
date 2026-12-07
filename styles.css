@@ -4595,7 +4595,10 @@ body {
 .ms-panel button,
 .ms-panel input,
 .ms-panel select,
-.ms-panel label {
+.ms-panel label,
+.sop-box button,
+.sop-box input,
+.sop-box select {
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
@@ -4902,4 +4905,175 @@ select.ms-offset {
 
 .ms-panel > .panel-header .panel-title {
   white-space: nowrap;
+}
+
+
+/* ==========================================================================
+   SETT: Pre-Departure Tasks (T-minus options + default sector tasks)
+   Reuses the 2B field, dropdown and delete styles (16px, 44px targets).
+   ========================================================================== */
+.sop-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 1rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background-color: var(--color-surface-input);
+  overflow-x: clip;
+}
+
+.sop-sub-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 44px;
+}
+
+.sop-sub-head-tasks {
+  margin-top: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.sop-link-btn {
+  min-height: 44px;
+}
+
+.sop-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sop-pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding-left: 14px;
+  border: 1px solid var(--color-border);
+  border-radius: 22px;
+  background-color: var(--color-surface-raised);
+  color: var(--color-text-primary);
+  font-size: 16px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.sop-pill-del {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 22px;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 1.2rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.sop-pill-del:active,
+.sop-pill-del:focus-visible {
+  color: var(--color-status-warning);
+  background-color: var(--color-status-warning-bg);
+}
+
+@media (hover: hover) {
+  .sop-pill-del:hover {
+    color: var(--color-status-warning);
+    background-color: var(--color-status-warning-bg);
+  }
+}
+
+.sop-add-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.sop-offset-input {
+  flex: 0 1 9rem;
+  min-width: 0;
+  border-color: var(--color-border);
+  background-color: var(--color-surface-raised);
+  font-variant-numeric: tabular-nums;
+}
+
+.sop-add-row .btn,
+.sop-actions .btn {
+  min-height: 44px;
+}
+
+.sop-msg {
+  font-size: 0.82rem;
+  color: var(--color-status-nominal);
+}
+
+.sop-msg.is-error {
+  color: var(--color-status-caution);
+}
+
+.sop-tasks {
+  container-type: inline-size;
+  container-name: sop;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sop-task-row {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) 104px 46px;
+  grid-template-areas: "num name offset del";
+  align-items: center;
+  column-gap: 10px;
+  row-gap: 2px;
+  padding: 2px 4px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 10px;
+  background-color: var(--color-surface-raised);
+}
+
+.sop-task-num {
+  grid-area: num;
+  text-align: right;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.sop-task-name { grid-area: name; }
+.sop-task-offset { grid-area: offset; }
+.sop-task-del { grid-area: del; justify-self: end; }
+
+.sop-task-row select.ms-offset {
+  background-color: var(--color-surface-input);
+}
+
+/* Narrow (iPhone / Slide Over): name on top, offset + delete below */
+@container sop (max-width: 360px) {
+  .sop-task-row {
+    grid-template-columns: 20px minmax(0, 1fr) 46px;
+    grid-template-areas:
+      "num name name"
+      ". offset del";
+    column-gap: 6px;
+  }
+
+  .sop-task-offset {
+    max-width: 120px;
+  }
+}
+
+.sop-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+#btn-sop-add-task:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }

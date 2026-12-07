@@ -1304,6 +1304,33 @@
             <button type="button" class="btn btn-sm" id="btn-reset-settings">Reset to Defaults</button>
           </div>
 
+          <h3 class="settings-subtitle">Pre-Departure Tasks</h3>
+          <div class="sop-box" id="sop-box">
+            <div class="sop-sub-head">
+              <span class="field-label">T-Minus Offset Options</span>
+              <button type="button" class="btn btn-sm sop-link-btn" id="btn-sop-reset-offsets">Reset Offsets</button>
+            </div>
+            <div class="sop-pills" id="sop-offset-pills" role="list" aria-label="T-minus offset options"></div>
+            <div class="sop-add-row">
+              <label class="sr-only" for="sop-offset-input">Minutes from STD</label>
+              <input type="text" id="sop-offset-input" class="ms-input sop-offset-input mono" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="45 or +5">
+              <button type="button" class="btn" id="btn-sop-add-offset">+ Add</button>
+            </div>
+            <div class="sop-msg" id="sop-offset-msg" role="status" hidden></div>
+            <div class="field-hint">Plain numbers are minutes before STD (45 &rarr; &minus;45m). Use + for after STD. Range &minus;180 to +60.</div>
+
+            <div class="sop-sub-head sop-sub-head-tasks">
+              <span class="field-label">Default Sector Tasks</span>
+              <span class="field-hint mono" id="sop-task-count"></span>
+            </div>
+            <div class="sop-tasks" id="sop-task-list" role="list"></div>
+            <div class="sop-actions">
+              <button type="button" class="btn" id="btn-sop-add-task">+ Add Default Task</button>
+              <button type="button" class="btn btn-primary" id="btn-sop-apply">Apply to Current Flight</button>
+            </div>
+            <div class="field-hint">Loaded into 2B Pre-Departure on every new sector and on Start Fresh. Editing here does not change the current flight unless you tap Apply.</div>
+          </div>
+
           <h3 class="settings-subtitle">Storage &amp; App Cache (20 MB)</h3>
           <div class="storage-box" id="storage-box" aria-live="polite">
             <div class="storage-row"><span>App files (offline copy)</span><span class="mono" id="storage-app">&hellip;</span></div>
