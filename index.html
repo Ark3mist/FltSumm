@@ -573,11 +573,25 @@
         </div>
       </section>
 
-      <!-- Section 2B: Flight Crew Announcements (MAB CAM + Customizable) -->
-      <section class="panel pa-ann-panel" id="panel-pa-ann" aria-labelledby="heading-pa-ann">
+      <!-- Section 2B: Pre-Departure Milestones (offsets from STD, live countdown) -->
+      <section class="panel ms-panel" id="panel-milestones" aria-labelledby="heading-milestones">
         <div class="panel-header">
           <div class="panel-heading-group">
             <span class="section-tag mono">2B</span>
+            <h2 class="panel-title" id="heading-milestones">Pre-Departure Milestones</h2>
+          </div>
+          <button type="button" class="btn btn-sm" id="btn-ms-add">+ Add Task</button>
+        </div>
+        <div class="panel-body ms-body">
+          <div class="ms-list" id="ms-list" role="list"></div>
+        </div>
+      </section>
+
+      <!-- Section 2C: Flight Crew Announcements (MAB CAM + Customizable) -->
+      <section class="panel pa-ann-panel" id="panel-pa-ann" aria-labelledby="heading-pa-ann">
+        <div class="panel-header">
+          <div class="panel-heading-group">
+            <span class="section-tag mono">2C</span>
             <h2 class="panel-title" id="heading-pa-ann">Flight Crew Announcements</h2>
             <span class="field-source-badge is-auto mono" id="pa-custom-badge" hidden>Customised</span>
           </div>

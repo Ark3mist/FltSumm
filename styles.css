@@ -4568,3 +4568,209 @@ body {
   position: relative;
   z-index: 1;
 }
+
+
+/* ==========================================================================
+   Section 2B: Pre-Departure Milestones
+   ========================================================================== */
+.ms-body {
+  padding-top: 0.6rem;
+  padding-bottom: 0.7rem;
+}
+
+.ms-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.ms-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 4.6rem 4.4rem 6.6rem 2.75rem 2.25rem;
+  grid-template-areas: "title offset time count done del";
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.3rem 0.4rem 0.3rem 0.3rem;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 10px;
+  background-color: var(--color-surface-input);
+  transition: opacity 0.15s ease;
+}
+
+.ms-title { grid-area: title; }
+.ms-offset-wrap { grid-area: offset; }
+.ms-time { grid-area: time; }
+.ms-count { grid-area: count; }
+.ms-done { grid-area: done; }
+.ms-del { grid-area: del; }
+
+.ms-input {
+  width: 100%;
+  min-height: 40px;
+  padding: 0.35rem 0.55rem;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background-color: transparent;
+  color: var(--color-text-primary);
+  font-size: 0.98rem;
+  font-weight: 600;
+}
+
+.ms-input:hover { border-color: var(--color-border); }
+
+.ms-input:focus {
+  outline: none;
+  border-color: var(--color-status-advisory);
+  background-color: var(--color-surface-raised);
+}
+
+.ms-input::placeholder {
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+
+.ms-offset-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.ms-offset {
+  padding-right: 1.3rem;
+  text-align: right;
+}
+
+.ms-offset-unit {
+  position: absolute;
+  right: 0.5rem;
+  font-size: 0.78rem;
+  color: var(--color-text-muted);
+  pointer-events: none;
+}
+
+.ms-time,
+.ms-count {
+  font-size: 0.98rem;
+  font-weight: 700;
+  text-align: right;
+  white-space: nowrap;
+  color: var(--color-text-secondary);
+}
+
+.ms-count {
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.ms-count.is-empty,
+.ms-time.is-empty {
+  color: var(--color-text-muted);
+  font-weight: 500;
+}
+
+.ms-row.is-overdue .ms-count {
+  color: var(--color-status-caution);
+}
+
+.ms-done {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  cursor: pointer;
+}
+
+.ms-done input {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  width: 26px;
+  height: 26px;
+  margin: 0;
+  border: 2px solid var(--color-border-strong);
+  border-radius: 6px;
+  background-color: var(--color-surface-raised);
+  cursor: pointer;
+}
+
+.ms-done input:checked {
+  border-color: var(--color-status-nominal);
+  background-color: var(--color-status-nominal-bg);
+}
+
+.ms-done input:checked::after {
+  content: "";
+  position: absolute;
+  left: 7px;
+  top: 2px;
+  width: 7px;
+  height: 13px;
+  border: solid var(--color-status-nominal);
+  border-width: 0 3px 3px 0;
+  transform: rotate(45deg);
+}
+
+.ms-done input:focus-visible {
+  outline: 2px solid var(--color-status-advisory);
+  outline-offset: 2px;
+}
+
+.ms-panel > .panel-header {
+  flex-wrap: nowrap;
+}
+
+.ms-panel > .panel-header .panel-heading-group {
+  min-width: 0;
+}
+
+#btn-ms-add {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.ms-del {
+  min-height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 1.25rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ms-del:hover,
+.ms-del:focus-visible {
+  color: var(--color-status-warning);
+  background-color: var(--color-status-warning-bg);
+}
+
+.ms-row.is-done {
+  opacity: 0.45;
+}
+
+.ms-row.is-done .ms-title {
+  text-decoration: line-through;
+}
+
+#btn-ms-add:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Phones: task + tick + delete on line 1; offset, time, countdown on line 2 */
+@media (max-width: 560px) {
+  .ms-row {
+    grid-template-columns: 4.4rem 4.2rem minmax(0, 1fr) 2.75rem 2.25rem;
+    grid-template-areas:
+      "title title title done del"
+      "offset time count count count";
+    row-gap: 0.1rem;
+  }
+
+  .ms-count {
+    text-align: left;
+    padding-left: 0.4rem;
+  }
+}

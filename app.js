@@ -294,6 +294,7 @@
 
   function createBlankFlightState() {
     return {
+      milestones: null,
       recordId: `flt_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       date: getTodayUTC(),
       flightNumber: '',
@@ -452,6 +453,8 @@
     dom.paFlightTime = document.getElementById('pa-flight-time');
     dom.paFlightWords = document.getElementById('pa-flight-words');
     dom.paFlightNo = document.getElementById('pa-flight-no');
+    dom.msList = document.getElementById('ms-list');
+    dom.btnMsAdd = document.getElementById('btn-ms-add');
     dom.paFlightSub = document.getElementById('pa-flight-sub');
     dom.paSource = document.getElementById('pa-source');
     dom.paRoute = document.getElementById('pa-route');
@@ -466,7 +469,7 @@
     dom.paSta = document.getElementById('pa-sta');
     dom.paStaTminus = document.getElementById('pa-sta-tminus');
 
-    // Flight Crew Announcements (Section 2B)
+    // Flight Crew Announcements (Section 2C)
     dom.paQuickChips = document.getElementById('pa-quick-chips');
     dom.paAnnSelect = document.getElementById('pa-ann-select');
     dom.paCustomBadge = document.getElementById('pa-custom-badge');
@@ -1796,6 +1799,194 @@
     badgeEl.classList.toggle('is-past', info.isPast);
   }
 
+  /* ========================================================================
+     Section 2B: Pre-Departure Milestones (offset from STD, live countdown)
+     Task names & offsets are remembered across sectors; ticks are per sector.
+     ======================================================================== */
+  const MS_TEMPLATE_KEY = 'fltsumm_milestones_v1';
+  const MS_MAX = 5;
+  const MS_DEFAULT = [
+    { title: 'APU Start', offset: -15 },
+    { title: 'ATC Clearance', offset: -20 },
+    { title: '', offset: null }
+  ];
+
+  const msId = () => `ms_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+  function loadMilestoneTemplate() {
+    try {
+      const t = JSON.parse(localStorage.getItem(MS_TEMPLATE_KEY) || 'null');
+      if (Array.isArray(t)) return t.slice(0, MS_MAX);
+    } catch (err) {
+      /* fall back to defaults */
+    }
+    return MS_DEFAULT;
+  }
+
+  function saveMilestoneTemplate() {
+    try {
+      const t = (state.milestones || []).map((m) => ({ title: m.title || '', offset: Number.isFinite(m.offset) ? m.offset : null }));
+      localStorage.setItem(MS_TEMPLATE_KEY, JSON.stringify(t));
+    } catch (err) {
+      /* template is a convenience only */
+    }
+  }
+
+  function ensureMilestones() {
+    if (Array.isArray(state.milestones)) return state.milestones;
+    state.milestones = loadMilestoneTemplate().map((t) => ({
+      id: msId(),
+      title: String(t.title || ''),
+      offset: Number.isFinite(t.offset) ? t.offset : null,
+      done: false,
+      doneAtMs: null
+    }));
+    return state.milestones;
+  }
+
+  /** "-15", "15" -> -15 (before STD); "+5" -> +5 (after STD); blank -> null. */
+  function parseMilestoneOffset(raw) {
+    const v = String(raw || '').trim().replace(/m(in)?$/i, '').trim();
+    if (!v) return null;
+    const m = v.match(/^([+-]?)(\d{1,3})$/);
+    if (!m) return undefined;
+    const n = parseInt(m[2], 10);
+    return m[1] === '+' ? n : -n;
+  }
+
+  function formatMilestoneOffset(off) {
+    if (!Number.isFinite(off)) return '';
+    return off > 0 ? `+${off}` : off === 0 ? '0' : String(off);
+  }
+
+  function formatCountdownHMS(ms) {
+    const past = ms < 0;
+    const total = Math.floor(Math.abs(ms) / 1000);
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const sec = total % 60;
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${past ? '+' : '-'}${pad(h)}:${pad(m)}:${pad(sec)}`;
+  }
+
+  function milestoneTargetMs(ms, stdMs) {
+    if (stdMs === null || !Number.isFinite(ms.offset)) return null;
+    return stdMs + ms.offset * 60000;
+  }
+
+  function renderMilestones() {
+    if (!dom.msList) return;
+    const list = ensureMilestones();
+    dom.msList.innerHTML = list
+      .map(
+        (ms, i) => `
+      <div class="ms-row" role="listitem" data-ms-id="${escapeHtml(ms.id)}">
+        <input type="text" class="ms-input ms-title" data-ms-field="title" maxlength="40" autocomplete="off" placeholder="Custom task\u2026" value="${escapeHtml(ms.title)}" aria-label="Task ${i + 1} name">
+        <label class="ms-offset-wrap"><input type="text" class="ms-input ms-offset mono" data-ms-field="offset" maxlength="4" inputmode="numeric" autocomplete="off" placeholder="--" value="${escapeHtml(formatMilestoneOffset(ms.offset))}" aria-label="Task ${i + 1} minutes from STD (minus = before)"><span class="ms-offset-unit" aria-hidden="true">m</span></label>
+        <span class="ms-time mono" data-ms-time></span>
+        <span class="ms-count mono" data-ms-count aria-live="off"></span>
+        <label class="ms-done" title="Done"><input type="checkbox" data-ms-field="done" ${ms.done ? 'checked' : ''} aria-label="Task ${i + 1} done"></label>
+        <button type="button" class="ms-del" data-ms-del aria-label="Delete task ${i + 1}" title="Delete task">&times;</button>
+      </div>`
+      )
+      .join('');
+    if (dom.btnMsAdd) {
+      dom.btnMsAdd.disabled = list.length >= MS_MAX;
+      dom.btnMsAdd.title = list.length >= MS_MAX ? `Maximum ${MS_MAX} tasks` : 'Add a task';
+    }
+    updateMilestoneTimers();
+  }
+
+  /** Per-second refresh: target time, live countdown, overdue flag (frozen once ticked). */
+  function updateMilestoneTimers(nowDateObj) {
+    if (!dom.msList || !Array.isArray(state.milestones)) return;
+    const nowMs = (nowDateObj || new Date()).getTime();
+    const stdMs = resolveScheduleTargetMs(state.date, state.std, nowMs);
+    const rows = dom.msList.children;
+    state.milestones.forEach((ms, i) => {
+      const row = rows[i];
+      if (!row) return;
+      const target = milestoneTargetMs(ms, stdMs);
+      const timeEl = row.querySelector('[data-ms-time]');
+      const countEl = row.querySelector('[data-ms-count]');
+      const timeText = target === null ? '--:--Z' : `${formatMinutesHHMM(Math.floor((((target / 60000) % 1440) + 1440) % 1440))}Z`;
+      if (timeEl.textContent !== timeText) timeEl.textContent = timeText;
+      timeEl.classList.toggle('is-empty', target === null);
+      let countText = '--:--';
+      let overdue = false;
+      if (target !== null) {
+        const ref = ms.done && Number.isFinite(ms.doneAtMs) ? ms.doneAtMs : nowMs;
+        countText = formatCountdownHMS(target - ref);
+        overdue = !ms.done && nowMs > target;
+      }
+      if (countEl.textContent !== countText) countEl.textContent = countText;
+      countEl.classList.toggle('is-empty', target === null);
+      row.classList.toggle('is-done', Boolean(ms.done));
+      row.classList.toggle('is-overdue', overdue);
+    });
+  }
+
+  function bindMilestones() {
+    if (!dom.msList) return;
+    const findMs = (el) => {
+      const row = el.closest('[data-ms-id]');
+      return row ? (state.milestones || []).find((m) => m.id === row.getAttribute('data-ms-id')) : null;
+    };
+    dom.msList.addEventListener('input', (e) => {
+      const ms = findMs(e.target);
+      if (!ms) return;
+      const field = e.target.getAttribute('data-ms-field');
+      if (field === 'title') {
+        ms.title = e.target.value;
+      } else if (field === 'offset') {
+        const off = parseMilestoneOffset(e.target.value);
+        e.target.classList.toggle('is-invalid', off === undefined);
+        if (off === undefined) return;
+        ms.offset = off;
+      } else {
+        return;
+      }
+      saveMilestoneTemplate();
+      updateMilestoneTimers();
+      saveActiveFlight();
+    });
+    dom.msList.addEventListener('change', (e) => {
+      const ms = findMs(e.target);
+      if (!ms) return;
+      const field = e.target.getAttribute('data-ms-field');
+      if (field === 'done') {
+        ms.done = e.target.checked;
+        ms.doneAtMs = ms.done ? Date.now() : null;
+        updateMilestoneTimers();
+        saveActiveFlight();
+      } else if (field === 'offset' && !e.target.classList.contains('is-invalid')) {
+        e.target.value = formatMilestoneOffset(ms.offset);
+      }
+    });
+    dom.msList.addEventListener('click', (e) => {
+      const del = e.target.closest('[data-ms-del]');
+      if (!del) return;
+      const ms = findMs(del);
+      if (!ms) return;
+      state.milestones = state.milestones.filter((m) => m !== ms);
+      saveMilestoneTemplate();
+      renderMilestones();
+      saveActiveFlight();
+    });
+    if (dom.btnMsAdd) {
+      dom.btnMsAdd.addEventListener('click', () => {
+        const list = ensureMilestones();
+        if (list.length >= MS_MAX) return;
+        list.push({ id: msId(), title: '', offset: null, done: false, doneAtMs: null });
+        saveMilestoneTemplate();
+        renderMilestones();
+        saveActiveFlight();
+        const inputs = dom.msList.querySelectorAll('.ms-title');
+        if (inputs.length) inputs[inputs.length - 1].focus();
+      });
+    }
+  }
+
   function updatePATMinus(nowDateObj) {
     if (!dom.paStdTminus || !dom.paStaTminus) return;
     const nowMs = (nowDateObj || new Date()).getTime();
@@ -1816,7 +2007,7 @@
   }
 
   /* ========================================================================
-     Section 2B: Flight Crew Announcements (MH CAM + Pilot Customization)
+     Section 2C: Flight Crew Announcements (MH CAM + Pilot Customization)
      ======================================================================== */
   let paPrefs = {
     selectedId: 'welcome_1',
@@ -2634,6 +2825,7 @@
 
   function syncInputsFromState() {
     fillPicLicence(state);
+    renderMilestones();
     dom.fltDate.value = fmtDate(state.date || getTodayUTC());
     dom.fltNumber.value = state.flightNumber || '';
     dom.fltReg.value = state.registration || '';
@@ -4477,6 +4669,7 @@
     updateFlipClock(now);
     if (dom.liveDate) dom.liveDate.textContent = formatUTCDateReadable(now);
     updatePATMinus(now);
+    updateMilestoneTimers(now);
 
     const online = navigator.onLine;
     if (dom.netBadge && dom.netText) {
@@ -7036,7 +7229,7 @@
       saveActiveFlight();
     });
 
-    // Section 2B: Flight Crew Announcements Controls
+    // Section 2C: Flight Crew Announcements Controls
     const selectPAAnnouncement = (id) => {
       paPrefs.selectedId = id;
       savePAPrefs();
@@ -7266,6 +7459,7 @@
     requestPersistentStorage();
     hydrateFromIndexedDB();
     bindEvents();
+    bindMilestones();
     // Write any pending (debounced) changes before the app is hidden, closed or reloaded
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') flushPersist();
