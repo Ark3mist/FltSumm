@@ -4586,7 +4586,7 @@ body {
 
 .ms-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 4.6rem 4.4rem 6.6rem 2.75rem 2.25rem;
+  grid-template-columns: minmax(0, 1fr) 5.2rem 4.4rem 5.6rem 2.75rem 2.25rem;
   grid-template-areas: "title offset time count done del";
   align-items: center;
   gap: 0.5rem;
@@ -4598,7 +4598,7 @@ body {
 }
 
 .ms-title { grid-area: title; }
-.ms-offset-wrap { grid-area: offset; }
+.ms-offset { grid-area: offset; }
 .ms-time { grid-area: time; }
 .ms-count { grid-area: count; }
 .ms-done { grid-area: done; }
@@ -4629,23 +4629,15 @@ body {
   font-weight: 400;
 }
 
-.ms-offset-wrap {
-  position: relative;
-  display: flex;
-  align-items: center;
-}
-
-.ms-offset {
-  padding-right: 1.3rem;
-  text-align: right;
-}
-
-.ms-offset-unit {
-  position: absolute;
-  right: 0.5rem;
-  font-size: 0.78rem;
-  color: var(--color-text-muted);
-  pointer-events: none;
+/* Offset: one-tap dropdown (-5 ... -30 min) */
+select.ms-offset {
+  min-height: 38px;
+  padding: 0.25rem 0.4rem;
+  border: 1px solid var(--color-border);
+  background-color: var(--color-surface-raised);
+  text-align: center;
+  text-align-last: center;
+  cursor: pointer;
 }
 
 .ms-time,
@@ -4657,19 +4649,33 @@ body {
   color: var(--color-text-secondary);
 }
 
+/* Countdown badge styled like the STD / STA T-minus on the flight card */
 .ms-count {
-  color: var(--color-text-primary);
+  justify-self: end;
+  padding: 0.12rem 0.45rem;
+  border-radius: 5px;
   font-variant-numeric: tabular-nums;
+  letter-spacing: 0.03em;
+  background-color: var(--color-status-nominal-bg);
+  color: var(--color-status-nominal);
+  border: 1px solid var(--color-status-nominal-border);
+}
+
+.ms-row.is-overdue .ms-count {
+  background-color: var(--color-status-warning-bg);
+  color: var(--color-status-warning);
+  border-color: var(--color-status-warning-border);
+}
+
+.ms-count.is-empty {
+  background: transparent;
+  border-color: transparent;
 }
 
 .ms-count.is-empty,
 .ms-time.is-empty {
   color: var(--color-text-muted);
   font-weight: 500;
-}
-
-.ms-row.is-overdue .ms-count {
-  color: var(--color-status-caution);
 }
 
 .ms-done {
@@ -4762,7 +4768,7 @@ body {
 /* Phones: task + tick + delete on line 1; offset, time, countdown on line 2 */
 @media (max-width: 560px) {
   .ms-row {
-    grid-template-columns: 4.4rem 4.2rem minmax(0, 1fr) 2.75rem 2.25rem;
+    grid-template-columns: 5.2rem 4.4rem minmax(0, 1fr) 2.75rem 2.25rem;
     grid-template-areas:
       "title title title done del"
       "offset time count count count";
@@ -4770,7 +4776,7 @@ body {
   }
 
   .ms-count {
-    text-align: left;
-    padding-left: 0.4rem;
+    justify-self: start;
+    margin-left: 0.4rem;
   }
 }

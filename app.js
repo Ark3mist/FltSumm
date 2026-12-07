@@ -1859,14 +1859,24 @@
     return off > 0 ? `+${off}` : off === 0 ? '0' : String(off);
   }
 
-  function formatCountdownHMS(ms) {
+  /** MM:SS countdown (minutes keep counting past 59, e.g. -75:12). */
+  function formatCountdownMS(ms) {
     const past = ms < 0;
     const total = Math.floor(Math.abs(ms) / 1000);
-    const h = Math.floor(total / 3600);
-    const m = Math.floor((total % 3600) / 60);
+    const m = Math.floor(total / 60);
     const sec = total % 60;
-    const pad = (n) => String(n).padStart(2, '0');
-    return `${past ? '+' : '-'}${pad(h)}:${pad(m)}:${pad(sec)}`;
+    return `${past ? '+' : '-'}${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+  }
+
+  const MS_OFFSET_CHOICES = [-5, -10, -15, -20, -25, -30];
+
+  function milestoneOffsetOptions(current) {
+    const list = MS_OFFSET_CHOICES.slice();
+    if (Number.isFinite(current) && !list.includes(current)) list.push(current);
+    list.sort((a, b) => b - a);
+    return ['<option value="">--</option>']
+      .concat(list.map((o) => `<option value="${o}"${o === current ? ' selected' : ''}>${formatMilestoneOffset(o)}m</option>`))
+      .join('');
   }
 
   function milestoneTargetMs(ms, stdMs) {
@@ -1882,7 +1892,7 @@
         (ms, i) => `
       <div class="ms-row" role="listitem" data-ms-id="${escapeHtml(ms.id)}">
         <input type="text" class="ms-input ms-title" data-ms-field="title" maxlength="40" autocomplete="off" placeholder="Custom task\u2026" value="${escapeHtml(ms.title)}" aria-label="Task ${i + 1} name">
-        <label class="ms-offset-wrap"><input type="text" class="ms-input ms-offset mono" data-ms-field="offset" maxlength="4" inputmode="numeric" autocomplete="off" placeholder="--" value="${escapeHtml(formatMilestoneOffset(ms.offset))}" aria-label="Task ${i + 1} minutes from STD (minus = before)"><span class="ms-offset-unit" aria-hidden="true">m</span></label>
+        <select class="ms-input ms-offset mono" data-ms-field="offset" aria-label="Task ${i + 1} minutes before STD">${milestoneOffsetOptions(ms.offset)}</select>
         <span class="ms-time mono" data-ms-time></span>
         <span class="ms-count mono" data-ms-count aria-live="off"></span>
         <label class="ms-done" title="Done"><input type="checkbox" data-ms-field="done" ${ms.done ? 'checked' : ''} aria-label="Task ${i + 1} done"></label>
@@ -1916,7 +1926,7 @@
       let overdue = false;
       if (target !== null) {
         const ref = ms.done && Number.isFinite(ms.doneAtMs) ? ms.doneAtMs : nowMs;
-        countText = formatCountdownHMS(target - ref);
+        countText = formatCountdownMS(target - ref);
         overdue = !ms.done && nowMs > target;
       }
       if (countEl.textContent !== countText) countEl.textContent = countText;
@@ -1959,8 +1969,6 @@
         ms.doneAtMs = ms.done ? Date.now() : null;
         updateMilestoneTimers();
         saveActiveFlight();
-      } else if (field === 'offset' && !e.target.classList.contains('is-invalid')) {
-        e.target.value = formatMilestoneOffset(ms.offset);
       }
     });
     dom.msList.addEventListener('click', (e) => {
