@@ -5400,3 +5400,311 @@ input.ms-time.is-invalid {
     grid-column: 1 / -1;
   }
 }
+
+/* Duty rows: flight crew (+ cabin crew when shown), FTL context tiles */
+.duty-time-wrap {
+  margin: 0.2rem 0 0.8rem;
+}
+
+.duty-time-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem 0.8rem;
+  margin-bottom: 0.5rem;
+}
+
+.duty-cc-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.duty-cc-toggle input {
+  width: 22px;
+  height: 22px;
+  accent-color: var(--color-status-advisory);
+}
+
+.duty-time-row + .duty-time-row {
+  margin-top: 0.6rem;
+}
+
+.duty-time-crew {
+  margin-bottom: 0.3rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+}
+
+.duty-time-wrap .duty-time-banner {
+  margin: 0;
+}
+
+.duty-time-banner.has-ftl {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.duty-time-item.is-over strong {
+  color: var(--color-status-warning);
+}
+
+.duty-time-row.is-planned .duty-time-item.is-key:nth-child(2) {
+  border-style: dashed;
+}
+
+@media (max-width: 900px) {
+  .duty-time-banner.has-ftl {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .duty-time-banner.has-ftl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .duty-time-banner.has-ftl .duty-time-item:last-child {
+    grid-column: auto;
+  }
+
+  .duty-time-banner.has-ftl .duty-time-item:nth-child(3) {
+    grid-column: 1 / -1;
+  }
+}
+
+/* ==========================================================================
+   SETT 5A: FTL Calculator
+   ========================================================================== */
+.ftl-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin-bottom: 0.9rem;
+}
+
+.ftl-toolbar .btn {
+  min-height: 44px;
+  touch-action: manipulation;
+}
+
+.ftl-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.75rem 0.9rem;
+}
+
+.ftl-input {
+  font-size: 16px;
+  min-height: 44px;
+  touch-action: manipulation;
+}
+
+.ftl-input.is-invalid {
+  border-color: var(--color-status-warning);
+}
+
+.ftl-body.is-cabin .ftl-fc-only {
+  display: none;
+}
+
+.ftl-more {
+  margin-top: 0.9rem;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 10px;
+  padding: 0 0.85rem;
+}
+
+.ftl-more > summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  font-weight: 700;
+  font-size: 0.9rem;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.ftl-more[open] {
+  padding-bottom: 0.85rem;
+}
+
+.ftl-result {
+  margin-top: 1rem;
+}
+
+.ftl-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+.ftl-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface-elevated);
+}
+
+.ftl-tile strong {
+  font-size: 1.4rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ftl-tile.is-key {
+  border-color: var(--color-status-caution-border);
+  background: var(--color-status-caution-bg);
+}
+
+.ftl-tile.is-key strong {
+  color: var(--color-status-caution);
+}
+
+.ftl-rows {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.25rem 1.2rem;
+  margin: 0.9rem 0 0;
+}
+
+.ftl-rows > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.ftl-rows dt {
+  color: var(--color-text-secondary);
+  font-size: 0.85rem;
+}
+
+.ftl-rows dd {
+  margin: 0;
+  font-weight: 700;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.ftl-warnings,
+.ftl-flags,
+.ftl-notes {
+  margin: 0.8rem 0 0;
+  padding-left: 1.1rem;
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+.ftl-warnings {
+  color: var(--color-status-warning);
+  font-weight: 700;
+  margin-top: 0;
+  margin-bottom: 0.8rem;
+}
+
+.ftl-flags {
+  color: var(--color-status-caution);
+  font-weight: 600;
+}
+
+.ftl-notes {
+  color: var(--color-text-secondary);
+}
+
+.ftl-cum,
+.ftl-ref {
+  width: 100%;
+  margin-top: 0.8rem;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.ftl-cum th,
+.ftl-cum td,
+.ftl-ref th,
+.ftl-ref td {
+  padding: 0.35rem 0.5rem;
+  border-bottom: 1px solid var(--color-border-subtle);
+  text-align: left;
+}
+
+.ftl-cum .num,
+.ftl-ref .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.ftl-cum tr.is-over td {
+  color: var(--color-status-warning);
+  font-weight: 700;
+}
+
+.ftl-ref td.is-hit {
+  background: var(--color-status-caution-bg);
+  color: var(--color-status-caution);
+  font-weight: 700;
+}
+
+.ftl-disclaimer {
+  margin: 0.9rem 0 0;
+}
+
+@media (max-width: 900px) {
+  .ftl-grid,
+  .ftl-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .ftl-rows {
+    grid-template-columns: 1fr;
+  }
+
+  .ftl-tile strong {
+    font-size: 1.2rem;
+  }
+}
+
+.duty-time-wrap .duty-time-sub {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.ftl-tile .duty-time-sub {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 480px) {
+  .ftl-cum,
+  .ftl-ref {
+    font-size: 0.76rem;
+  }
+
+  .ftl-cum th,
+  .ftl-cum td,
+  .ftl-ref th,
+  .ftl-ref td {
+    padding: 0.3rem 0.25rem;
+  }
+
+  .ftl-tile {
+    padding: 0.5rem 0.55rem;
+  }
+}

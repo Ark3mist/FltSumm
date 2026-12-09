@@ -2291,6 +2291,247 @@
     saveActiveFlight();
   }
 
+  /* ========================================================================
+     SETT 5A: FTL Calculator (logic in ftl.js; OM-A Chapter 7)
+     ======================================================================== */
+  const FTL_KEY = 'fltsumm_ftl_v1';
+
+  /** "1325", "13:25", "925" -> minutes after midnight; '' -> null; bad -> undefined. */
+  function ftlParseClock(raw) {
+    const v = String(raw || '').trim().replace(/[zZ]$/, '');
+    if (!v) return null;
+    const m = v.match(/^(\d{1,2}):?(\d{2})$/);
+    if (!m) return undefined;
+    const hh = Number(m[1]);
+    const mm = Number(m[2]);
+    if (hh > 23 || mm > 59) return undefined;
+    return hh * 60 + mm;
+  }
+
+  /**
+   * Durations: "4:30" -> 270. Digits only: in hours mode (cumulative totals) "150" = 150 h;
+   * otherwise "430" = 4:30 and "4" = 4 h. '' -> null; bad -> undefined.
+   */
+  function ftlParseDuration(raw, hoursMode) {
+    const v = String(raw || '').trim();
+    if (!v) return null;
+    let m = v.match(/^(\d{1,4}):(\d{2})$/);
+    if (m) return Number(m[2]) < 60 ? Number(m[1]) * 60 + Number(m[2]) : undefined;
+    m = v.match(/^\d{1,4}(\.\d{1,2})?$/);
+    if (!m) return undefined;
+    if (hoursMode || v.includes('.')) return Math.round(Number(v) * 60);
+    if (v.length <= 2) return Number(v) * 60;
+    const mins = Number(v.slice(-2));
+    return mins < 60 ? Number(v.slice(0, -2)) * 60 + mins : undefined;
+  }
+
+  function ftlInputs() {
+    return dom.ftlForm ? Array.from(dom.ftlForm.querySelectorAll('[data-ftl]')) : [];
+  }
+
+  function ftlSave() {
+    const vals = {};
+    ftlInputs().forEach((el) => {
+      vals[el.getAttribute('data-ftl')] = el.value;
+    });
+    writeJsonKey(FTL_KEY, vals);
+  }
+
+  function ftlRestore() {
+    const vals = readJsonKey(FTL_KEY);
+    if (!vals || typeof vals !== 'object') return;
+    ftlInputs().forEach((el) => {
+      const k = el.getAttribute('data-ftl');
+      if (typeof vals[k] === 'string') el.value = vals[k];
+    });
+  }
+
+  function ftlReadForm() {
+    const get = (k) => {
+      const el = dom.ftlForm.querySelector(`[data-ftl="${k}"]`);
+      return el ? el.value : '';
+    };
+    const invalid = [];
+    const clockOf = (k) => {
+      const v = ftlParseClock(get(k));
+      if (v === undefined) invalid.push(k);
+      return v === undefined ? null : v;
+    };
+    const durOf = (k, hoursMode) => {
+      const v = ftlParseDuration(get(k), hoursMode);
+      if (v === undefined) invalid.push(k);
+      return v === undefined ? null : v;
+    };
+    const acclim = get('acclim');
+    const input = {
+      crew: get('crew') === 'CC' ? 'CC' : 'FC',
+      fleet: get('fleet') === 'WB' ? 'A330' : 'B737',
+      atBase: get('atBase') !== 'station',
+      sectors: Number(get('sectors')) || 1,
+      firstStdLocal: clockOf('firstStd'),
+      reportLocal: clockOf('report'),
+      lastOnChocksLocal: clockOf('onChocks'),
+      acclimatised: acclim === 'yes',
+      restBand: acclim === '18-30' ? '18-30' : 'other',
+      twoPilot: get('twoPilot') !== 'no',
+      longestSectorMins: durOf('longest'),
+      inflightRestMins: durOf('ifr'),
+      inflightRestIn: get('ifrIn') === 'seat' ? 'seat' : 'bunk',
+      splitRestMins: durOf('split'),
+      originalReportLocal: clockOf('origReport'),
+      standbyMins: durOf('standby'),
+      longHaul: get('longHaul') === 'yes',
+      cum: { d7: durOf('d7', true), d14: durOf('d14', true), d28: durOf('d28', true), fh28: durOf('fh28', true), fh12m: durOf('fh12', true) }
+    };
+    Object.keys(input).forEach((k) => {
+      if (input[k] === null) delete input[k];
+    });
+    Object.keys(input.cum).forEach((k) => {
+      if (input.cum[k] === null) delete input.cum[k];
+    });
+    return { input, invalid };
+  }
+
+  function renderFtl() {
+    if (!dom.ftlForm || !dom.ftlResult || !window.FTL) return;
+    const F = window.FTL;
+    const { input, invalid } = ftlReadForm();
+    ftlInputs().forEach((el) => el.classList.toggle('is-invalid', invalid.includes(el.getAttribute('data-ftl'))));
+    dom.ftlForm.classList.toggle('is-cabin', input.crew === 'CC');
+    const r = F.calculate(input);
+    const reportEl = dom.ftlForm.querySelector('[data-ftl="report"]');
+    if (reportEl) reportEl.placeholder = Number.isFinite(r.reportLocal) && !Number.isFinite(input.reportLocal) ? F.clock(r.reportLocal) : 'auto from STD';
+    const warn = r.warnings.map((w) => `<li>${escapeHtml(w)}</li>`).join('');
+    if (!r.ok) {
+      dom.ftlResult.innerHTML = `<ul class="ftl-warnings">${warn}</ul>`;
+      return;
+    }
+    const tile = (label, value, sub, cls = '') =>
+      `<div class="ftl-tile ${cls}"><span class="icc-meta-label">${label}</span><strong class="mono">${escapeHtml(value)}</strong>${sub ? `<span class="duty-time-sub">${escapeHtml(sub)}</span>` : ''}</div>`;
+    const actual = !r.usingLatest;
+    const tiles = [
+      tile('Max FDP', F.fmt(r.maxFdpMins), `Table ${r.table.table} • ${r.table.row} • ${r.table.col} sector${r.table.col > 1 ? 's' : ''}`),
+      tile('Allowable FDP', F.fmt(r.allowableFdpMins), r.extensionMins ? `incl. +${F.fmt(r.extensionMins)} extension` : 'no extension', 'is-key'),
+      tile('Latest on-chocks', `${F.clock(r.latestOnChocksLocal)} LT`, `FDP from ${F.clock(r.fdpStartLocal)} LT`, 'is-key'),
+      tile('With PIC discretion', `${F.clock(r.withDiscretionOnChocksLocal)} LT`, `+${F.fmt(r.discretionMins)} max${r.discretionEarlyMins < r.discretionMins ? ` (${F.fmt(r.discretionEarlyMins)} before non-final sectors)` : ''}`)
+    ];
+    const rows = [
+      ['Report', `${F.clock(r.reportLocal)} LT`],
+      [actual ? 'Last on-chocks' : 'On-chocks (at latest)', `${F.clock(r.lastOnChocksLocal)} LT`],
+      [actual ? 'FDP used / margin' : 'FDP', actual ? `${F.fmt(r.fdpUsedMins)} / ${F.fmt(r.fdpMarginMins)}` : F.fmt(r.allowableFdpMins)],
+      [`Duty end (+${r.postFlightMins} min)`, `${F.clock(r.dutyEndLocal)} LT`],
+      ['Duty', F.fmt(r.dutyMins)],
+      ['Min rest', F.fmt(r.minRestMins)],
+      ['Earliest next report', `${F.clock(r.earliestNextReportLocal)} LT`]
+    ];
+    const cum = r.cumulative.length
+      ? `<table class="ftl-cum"><thead><tr><th>Cumulative</th><th class="num">Total</th><th class="num">Limit</th><th class="num">Left</th></tr></thead><tbody>${r.cumulative
+          .map((c) => `<tr class="${c.over ? 'is-over' : ''}"><td>${escapeHtml(c.label)}</td><td class="mono num">${F.fmt(c.total)}</td><td class="mono num">${F.fmt(c.limit)}</td><td class="mono num">${F.fmt(c.remaining)}</td></tr>`)
+          .join('')}</tbody></table>`
+      : '';
+    const t = F.TABLES[r.table.table];
+    const tableHtml = `<details class="ftl-more ftl-table-ref"><summary>${escapeHtml(t.title)}</summary><div class="icc-table-wrap"><table class="ftl-ref"><thead><tr><th>${r.table.table === 'A' || r.table.table === 'C' ? 'Local start' : 'Preceding rest'}</th>${[1, 2, 3, 4, 5, 6, 7, '8+'].map((n) => `<th class="num">${n}</th>`).join('')}</tr></thead><tbody>${Object.keys(t.rows)
+      .map((k) => `<tr><td class="mono">${escapeHtml(k)}</td>${t.rows[k].map((v, i) => `<td class="mono num${k === r.table.row && i + 1 === r.table.col ? ' is-hit' : ''}">${F.fmt(Math.round(v * 60))}</td>`).join('')}</tr>`)
+      .join('')}</tbody></table></div></details>`;
+    dom.ftlResult.innerHTML = `
+      ${warn ? `<ul class="ftl-warnings">${warn}</ul>` : ''}
+      <div class="ftl-tiles">${tiles.join('')}</div>
+      <dl class="ftl-rows">${rows.map(([k, v]) => `<div><dt>${escapeHtml(k)}</dt><dd class="mono">${escapeHtml(v)}</dd></div>`).join('')}</dl>
+      ${r.flags.length ? `<ul class="ftl-flags">${r.flags.map((f) => `<li>${escapeHtml(f.text)}</li>`).join('')}</ul>` : ''}
+      ${cum}
+      <ul class="ftl-notes">${r.notes.map((n) => `<li>${escapeHtml(n)}</li>`).join('')}</ul>
+      ${tableHtml}`;
+  }
+
+  function ftlSetField(k, v) {
+    const el = dom.ftlForm.querySelector(`[data-ftl="${k}"]`);
+    if (el) el.value = v;
+  }
+
+  /** Fill the calculator from the loaded duty day (crew report times, sectors, last IN / STA). */
+  function ftlLoadFromDuty() {
+    const ctx = getSummaryDay();
+    const day = ctx.day;
+    if (!ctx.isDuty || !day || !day.sectors.length) {
+      if (dom.ftlLoadStatus) dom.ftlLoadStatus.textContent = 'No duty day loaded — load a Crew Trip Report first.';
+      return;
+    }
+    const crew = (dom.ftlForm.querySelector('[data-ftl="crew"]') || {}).value === 'CC' ? 'CC' : 'FC';
+    const first = day.sectors[0];
+    const last = day.sectors[day.sectors.length - 1];
+    const fleet = dutyFleet();
+    ftlSetField('fleet', window.FTL.fleetGroup(fleet) === 'WB' ? 'WB' : 'B737');
+    ftlSetField('atBase', dutyStartsAtBase(first) ? 'base' : 'station');
+    ftlSetField('sectors', String(Math.min(8, day.sectors.length)));
+    ftlSetField('firstStd', first.stdLocal || '');
+    ftlSetField('report', crew === 'FC' && isValidHHMM(day.reportLocal) ? day.reportLocal : '');
+    // Last on-chocks in report-station local time (IN if logged, else STA)
+    const duty = computeDutyTime(day, crew);
+    let onChocks = '';
+    if (duty && duty.ftl && duty.ftl.ok) onChocks = window.FTL.clock(duty.ftl.lastOnChocksLocal);
+    ftlSetField('onChocks', onChocks ? `${onChocks.slice(0, 2)}:${onChocks.slice(2)}` : '');
+    // Longest scheduled sector
+    let longest = 0;
+    day.sectors.forEach((sec) => {
+      const o = sectorTzOffsets(sec);
+      let mins = null;
+      if (isValidHHMM(sec.std) && isValidHHMM(sec.sta)) mins = hhmmToMinutes(sec.sta) - hhmmToMinutes(sec.std);
+      else if (isValidHHMM(sec.stdLocal) && isValidHHMM(sec.staLocal) && o.depOff !== null && o.arrOff !== null) {
+        mins = hhmmToMinutes(sec.staLocal) - o.arrOff - (hhmmToMinutes(sec.stdLocal) - o.depOff);
+      }
+      if (mins !== null) longest = Math.max(longest, (((mins % 1440) + 1440) % 1440));
+    });
+    ftlSetField('longest', longest ? window.FTL.fmt(longest) : '');
+    if (dom.ftlLoadStatus) {
+      dom.ftlLoadStatus.textContent = `Loaded ${fmtDate(day.date)} • ${day.sectors.length} sector${day.sectors.length > 1 ? 's' : ''} • ${duty && duty.isPlanned ? 'on-chocks from STA' : 'actual IN'}`;
+    }
+    ftlSave();
+    renderFtl();
+  }
+
+  function bindFtl() {
+    dom.ftlForm = document.getElementById('ftl-form');
+    dom.ftlResult = document.getElementById('ftl-result');
+    dom.ftlLoadStatus = document.getElementById('ftl-load-status');
+    if (!dom.ftlForm) return;
+    ftlRestore();
+    dom.ftlForm.addEventListener('input', (e) => {
+      if (!e.target.matches('[data-ftl]')) return;
+      ftlSave();
+      renderFtl();
+    });
+    dom.ftlForm.addEventListener('change', (e) => {
+      if (!e.target.matches('[data-ftl]')) return;
+      ftlSave();
+      renderFtl();
+    });
+    const load = document.getElementById('btn-ftl-load');
+    if (load) load.addEventListener('click', ftlLoadFromDuty);
+    const reset = document.getElementById('btn-ftl-reset');
+    if (reset) {
+      reset.addEventListener('click', () => {
+        ftlInputs().forEach((el) => {
+          if (el.tagName === 'SELECT') el.selectedIndex = el.id === 'ftl-sectors' ? 2 : 0;
+          else el.value = '';
+        });
+        if (dom.ftlLoadStatus) dom.ftlLoadStatus.textContent = '';
+        ftlSave();
+        renderFtl();
+      });
+    }
+    // Summary: "Show cabin crew duty" toggle (re-rendered with the summary, so delegate)
+    document.addEventListener('change', (e) => {
+      if (!e.target.matches('[data-duty-cc-toggle]')) return;
+      try {
+        localStorage.setItem(SHOW_CC_DUTY_KEY, e.target.checked ? '1' : '0');
+      } catch (err) {
+        /* optional */
+      }
+      renderDaySummary();
+    });
+    renderFtl();
+  }
+
   function bindMilestones() {
     if (!dom.msList) return;
     const findMs = (el) => {
@@ -6404,6 +6645,7 @@
      flagged as planned.
      ======================================================================== */
   const DUTY_POST_FLIGHT_MINS = 30;
+  const SHOW_CC_DUTY_KEY = 'fltsumm_show_cc_duty_v1';
 
   function sectorTzOffsets(sec) {
     const CR = window.CrewReportParser;
@@ -6419,34 +6661,71 @@
     };
   }
 
-  function computeDutyTime(day) {
+  function dutyFleet() {
+    return (dutyDay && dutyDay.fleet) || 'B737';
+  }
+
+  function dutyStartsAtBase(first) {
+    const base = String((dutyDay && dutyDay.base) || '').toUpperCase();
+    if (!base) return true;
+    return [first.depIata, first.depIcao].some((c) => String(c || '').toUpperCase() === base);
+  }
+
+  function isShowCabinDuty() {
+    try {
+      return localStorage.getItem(SHOW_CC_DUTY_KEY) === '1';
+    } catch (err) {
+      return false;
+    }
+  }
+
+  /**
+   * Duty for one crew type (OM-A 7.5.8): report -> last on-chocks + post-flight.
+   * Flight crew report = crew trip report time. Cabin crew report = first STD - Table 7.5.8(1).
+   * Before the last IN is logged, the end is projected from the last STA and flagged as planned.
+   */
+  function computeDutyTime(day, crew = 'FC') {
     if (!day || !Array.isArray(day.sectors) || !day.sectors.length) return null;
-    const reportLocal = isValidHHMM(day.reportLocal) ? day.reportLocal : '';
+    const FTLm = window.FTL;
+    const fleet = dutyFleet();
     const first = day.sectors[0];
     const last = day.sectors[day.sectors.length - 1];
     const firstOff = sectorTzOffsets(first).depOff;
     const lastOff = sectorTzOffsets(last).arrOff;
+    const post = FTLm ? FTLm.postFlightMins(crew, fleet) : DUTY_POST_FLIGHT_MINS;
     const base = {
-      reportLocal,
+      crew,
+      reportLocal: '',
       reportUtc: '',
+      reportNote: '',
       endLocal: '',
       endUtc: '',
       duration: '',
       durationMins: null,
+      postMins: post,
       isPlanned: false,
       lastFlight: last.flightNumber || '',
       depStation: first.depIata || first.depIcao || '',
-      arrStation: last.arrIata || last.arrIcao || ''
+      arrStation: last.arrIata || last.arrIcao || '',
+      ftl: null
     };
+    let reportLocal = isValidHHMM(day.reportLocal) ? day.reportLocal : '';
+    if (crew === 'CC') {
+      const off = FTLm ? FTLm.reportOffsetMins('CC', fleet, dutyStartsAtBase(first)) : null;
+      if (off !== null && isValidHHMM(first.stdLocal)) {
+        reportLocal = minutesToHHMMWrap(hhmmToMinutes(first.stdLocal) - off);
+        base.reportNote = `STD − ${FTLm.fmt(off)}`;
+      } else if (reportLocal) {
+        base.reportNote = 'as flight crew';
+      }
+    }
+    base.reportLocal = reportLocal;
     if (!reportLocal) return base;
     const dateIso = /^\d{4}-\d{2}-\d{2}$/.test(day.date || '') ? day.date : first.date;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso || '') || firstOff === null) return base;
     const [y, mo, d] = dateIso.split('-').map(Number);
     const reportMs = Date.UTC(y, mo - 1, d) + (hhmmToMinutes(reportLocal) - firstOff) * 60000;
-    const fmtZ = (ms) => {
-      const mins = Math.floor((((ms / 60000) % 1440) + 1440) % 1440);
-      return formatMinutesHHMM(mins);
-    };
+    const fmtZ = (ms) => formatMinutesHHMM(Math.floor((((ms / 60000) % 1440) + 1440) % 1440));
     base.reportUtc = fmtZ(reportMs);
 
     // Last on-chocks (UTC). Fallback: planned STA (UTC, or local converted with the arrival offset).
@@ -6461,12 +6740,27 @@
     const dayStart = Math.floor(reportMs / 86400000) * 86400000;
     let inMs = dayStart + hhmmToMinutes(endHHMM) * 60000;
     while (inMs <= reportMs) inMs += 86400000;
-    const endMs = inMs + DUTY_POST_FLIGHT_MINS * 60000;
+    const endMs = inMs + post * 60000;
     const durMins = Math.round((endMs - reportMs) / 60000);
     base.endUtc = fmtZ(endMs);
     base.endLocal = lastOff !== null ? fmtZ(endMs + lastOff * 60000) : '';
     base.durationMins = durMins;
     base.duration = formatMinutesHHMM(durMins);
+
+    // FTL context (assumes acclimatized; on-chocks expressed in report-station local time)
+    if (FTLm) {
+      const repMins = hhmmToMinutes(reportLocal);
+      const onChocksRepLocal = repMins + Math.round((inMs - reportMs) / 60000);
+      base.ftl = FTLm.calculate({
+        crew,
+        fleet,
+        atBase: dutyStartsAtBase(first),
+        acclimatised: true,
+        reportLocal: repMins,
+        sectors: day.sectors.length,
+        lastOnChocksLocal: onChocksRepLocal
+      });
+    }
     return base;
   }
 
@@ -6474,31 +6768,64 @@
     return formatMinutesHHMM((((mins % 1440) + 1440) % 1440));
   }
 
-  function dutyTimeBannerHtml(duty, { mode }) {
-    if (!duty) return '';
-    if (!duty.reportLocal) {
-      return `<div class="duty-time-banner is-missing"><span class="icc-meta-label">Duty Time</span><span class="field-hint">Reporting time comes from the Crew Trip Report — load one on the OFP tab.</span></div>`;
-    }
+  function computeDutyTimes(day) {
+    const list = [computeDutyTime(day, 'FC')];
+    if (isShowCabinDuty()) list.push(computeDutyTime(day, 'CC'));
+    return list.filter(Boolean);
+  }
+
+  function dutyRowHtml(duty, mode, showCrewLabel) {
     const z = (t) => (t ? `${t}Z` : '--:--Z');
     const lt = (t) => (t ? `${t} LT` : '--:-- LT');
     const repMain = mode === 'utc' ? z(duty.reportUtc) : lt(duty.reportLocal);
     const repSub = mode === 'utc' ? lt(duty.reportLocal) : z(duty.reportUtc);
     const endMain = mode === 'utc' ? z(duty.endUtc) : lt(duty.endLocal);
     const endSub = mode === 'utc' ? lt(duty.endLocal) : z(duty.endUtc);
-    return `<div class="duty-time-banner${duty.isPlanned ? ' is-planned' : ''}">
-        <div class="duty-time-item is-key"><span class="icc-meta-label">Reporting${duty.depStation ? ` • ${escapeHtml(duty.depStation)}` : ''}</span><strong class="mono">${escapeHtml(repMain)}</strong><span class="duty-time-sub mono">${escapeHtml(repSub)}</span></div>
-        <div class="duty-time-item is-key"><span class="icc-meta-label">End Duty${duty.isPlanned ? ' (planned)' : ''}${duty.arrStation ? ` • ${escapeHtml(duty.arrStation)}` : ''}</span><strong class="mono">${escapeHtml(endMain)}</strong><span class="duty-time-sub mono">${escapeHtml(endSub)}</span></div>
-        <div class="duty-time-item"><span class="icc-meta-label">Duty Time</span><strong class="mono">${escapeHtml(duty.duration || '--:--')}</strong><span class="duty-time-sub">${duty.isPlanned ? 'Projected from last STA' : `Last IN ${escapeHtml(duty.lastFlight)} + ${DUTY_POST_FLIGHT_MINS} min`}</span></div>
+    const f = duty.ftl && duty.ftl.ok ? duty.ftl : null;
+    const F = window.FTL;
+    const crewName = duty.crew === 'CC' ? 'Cabin Crew' : 'Flight Crew';
+    const fdpItem = f
+      ? `<div class="duty-time-item${f.fdpMarginMins < 0 ? ' is-over' : ''}"><span class="icc-meta-label">Max FDP • Table ${escapeHtml(f.table.table)}</span><strong class="mono">${escapeHtml(F.fmt(f.allowableFdpMins))}</strong><span class="duty-time-sub">${escapeHtml(`${f.table.col} sector${f.table.col > 1 ? 's' : ''} • margin ${F.fmt(f.fdpMarginMins)}`)}</span></div>
+         <div class="duty-time-item"><span class="icc-meta-label">Min Rest</span><strong class="mono">${escapeHtml(F.fmt(f.minRestMins))}</strong><span class="duty-time-sub">${duty.crew === 'CC' ? 'duty − 1 h or 12 h' : 'duty or 12 h'}</span></div>`
+      : '';
+    return `<div class="duty-time-row${duty.isPlanned ? ' is-planned' : ''}">
+        ${showCrewLabel ? `<div class="duty-time-crew">${crewName}</div>` : ''}
+        <div class="duty-time-banner${f ? ' has-ftl' : ''}">
+          <div class="duty-time-item is-key"><span class="icc-meta-label">Reporting${duty.depStation ? ` • ${escapeHtml(duty.depStation)}` : ''}</span><strong class="mono">${escapeHtml(repMain)}</strong><span class="duty-time-sub mono">${escapeHtml(repSub)}${duty.reportNote ? ` • ${escapeHtml(duty.reportNote)}` : ''}</span></div>
+          <div class="duty-time-item is-key"><span class="icc-meta-label">End Duty${duty.isPlanned ? ' (planned)' : ''}${duty.arrStation ? ` • ${escapeHtml(duty.arrStation)}` : ''}</span><strong class="mono">${escapeHtml(endMain)}</strong><span class="duty-time-sub mono">${escapeHtml(endSub)}</span></div>
+          <div class="duty-time-item"><span class="icc-meta-label">Duty Time</span><strong class="mono">${escapeHtml(duty.duration || '--:--')}</strong><span class="duty-time-sub">${duty.isPlanned ? 'Projected from last STA' : `Last IN ${escapeHtml(duty.lastFlight)} + ${duty.postMins} min`}</span></div>
+          ${fdpItem}
+        </div>
       </div>`;
   }
 
-  function dutyTimePlainLines(duty) {
-    if (!duty || !duty.reportLocal) return [];
-    return [
-      `REPORTING: ${duty.reportLocal} LT (${duty.reportUtc || '--:--'}Z)${duty.depStation ? ` ${duty.depStation}` : ''}`,
-      `END DUTY${duty.isPlanned ? ' (PLANNED)' : ''}: ${duty.endLocal || '--:--'} LT (${duty.endUtc || '--:--'}Z)${duty.arrStation ? ` ${duty.arrStation}` : ''}`,
-      `DUTY TIME: ${duty.duration || '--:--'} (report to last on-chocks + ${DUTY_POST_FLIGHT_MINS} min)`
-    ];
+  function dutyTimeBannerHtml(duties, { mode, toggle }) {
+    if (!duties || !duties.length) return '';
+    const fc = duties[0];
+    const toggleHtml = toggle
+      ? `<label class="duty-cc-toggle"><input type="checkbox" data-duty-cc-toggle ${isShowCabinDuty() ? 'checked' : ''}> Show cabin crew duty</label>`
+      : '';
+    if (!fc.reportLocal) {
+      return `<div class="duty-time-wrap"><div class="duty-time-banner is-missing"><span class="icc-meta-label">Duty Time</span><span class="field-hint">Reporting time comes from the Crew Trip Report — load one on the OFP tab.</span></div></div>`;
+    }
+    const multi = duties.length > 1;
+    return `<div class="duty-time-wrap">
+        ${toggleHtml ? `<div class="duty-time-head">${toggleHtml}<span class="field-hint">Max FDP assumes acclimatized • full check in SETT › 5A</span></div>` : ''}
+        ${duties.map((d) => dutyRowHtml(d, mode, multi)).join('')}
+      </div>`;
+  }
+
+  function dutyTimePlainLines(duties) {
+    if (!duties || !duties.length || !duties[0].reportLocal) return [];
+    const lines = [];
+    const multi = duties.length > 1;
+    duties.forEach((duty) => {
+      const p = multi ? `${duty.crew === 'CC' ? 'CABIN CREW' : 'FLIGHT CREW'} ` : '';
+      lines.push(`${p}REPORTING: ${duty.reportLocal} LT (${duty.reportUtc || '--:--'}Z)${duty.depStation ? ` ${duty.depStation}` : ''}`);
+      lines.push(`${p}END DUTY${duty.isPlanned ? ' (PLANNED)' : ''}: ${duty.endLocal || '--:--'} LT (${duty.endUtc || '--:--'}Z)${duty.arrStation ? ` ${duty.arrStation}` : ''}`);
+      lines.push(`${p}DUTY TIME: ${duty.duration || '--:--'} (report to last on-chocks + ${duty.postMins} min)`);
+    });
+    return lines;
   }
 
   function buildIccDayReportData() {
@@ -6627,7 +6954,7 @@
       rows,
       cabinPositionsSummary,
       doorChanges,
-      duty: ctx.isDuty ? computeDutyTime(day) : null
+      duty: ctx.isDuty ? computeDutyTimes(day) : null
     };
   }
 
@@ -6789,7 +7116,7 @@
     const ctxDay = getSummaryDay();
     return {
       rows,
-      duty: ctxDay.isDuty ? computeDutyTime(day) : null,
+      duty: ctxDay.isDuty ? computeDutyTimes(day) : null,
       totals: {
         block: tot.nBlock ? formatMinutesHHMM(tot.block) : '--:--',
         flight: tot.nFlight ? formatMinutesHHMM(tot.flight) : '--:--',
@@ -6830,7 +7157,7 @@
       )
       .join('');
     return `
-      ${dutyTimeBannerHtml(data.duty, { mode: 'utc' })}
+      ${dutyTimeBannerHtml(data.duty, { mode: 'utc', toggle: true })}
       <div class="icc-table-wrap">
         <table class="icc-table">
           <thead>
@@ -7079,27 +7406,34 @@
       y
     );
 
-    // Duty Time: Reporting & End Duty highlighted
-    if (data.duty && data.duty.reportLocal) {
-      const du = data.duty;
-      y += 4;
-      const boxH = 9;
-      const boxW = pageW - margin * 2;
-      doc.setFillColor(254, 243, 199);
-      doc.setDrawColor(217, 119, 6);
-      doc.rect(margin, y, boxW, boxH, 'FD');
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(10);
-      doc.setTextColor(120, 53, 15);
-      const seg = boxW / 3;
-      doc.text(`REPORTING: ${du.reportLocal} LT (${du.reportUtc || '--:--'}Z)`, margin + 3, y + 6);
-      doc.text(`END DUTY${du.isPlanned ? ' (PLANNED)' : ''}: ${du.endLocal || '--:--'} LT (${du.endUtc || '--:--'}Z)`, margin + seg + 3, y + 6);
-      doc.setTextColor(15, 23, 42);
-      doc.text(`DUTY TIME: ${du.duration || '--:--'}`, margin + seg * 2 + 3, y + 6);
+    // Duty Time: Reporting & End Duty highlighted (flight crew, plus cabin crew when shown)
+    if (data.duty && data.duty.length && data.duty[0].reportLocal) {
+      const multiDuty = data.duty.length > 1;
+      data.duty.forEach((du) => {
+        y += 4;
+        const boxH = 9;
+        const boxW = pageW - margin * 2;
+        doc.setFillColor(254, 243, 199);
+        doc.setDrawColor(217, 119, 6);
+        doc.rect(margin, y, boxW, boxH, 'FD');
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(9.6);
+        doc.setTextColor(120, 53, 15);
+        const lead = multiDuty ? (du.crew === 'CC' ? 'CC ' : 'FC ') : '';
+        const seg = boxW / 4;
+        doc.text(`${lead}REPORTING: ${du.reportLocal} LT (${du.reportUtc || '--:--'}Z)`, margin + 3, y + 6);
+        doc.text(`END DUTY${du.isPlanned ? ' (PLANNED)' : ''}: ${du.endLocal || '--:--'} LT (${du.endUtc || '--:--'}Z)`, margin + seg + 3, y + 6);
+        doc.setTextColor(15, 23, 42);
+        doc.text(`DUTY TIME: ${du.duration || '--:--'}`, margin + seg * 2 + 3, y + 6);
+        if (du.ftl && du.ftl.ok && window.FTL) {
+          doc.setFont('helvetica', 'normal');
+          doc.text(`MAX FDP ${window.FTL.fmt(du.ftl.allowableFdpMins)} (Tbl ${du.ftl.table.table})  MIN REST ${window.FTL.fmt(du.ftl.minRestMins)}`, margin + seg * 3 + 3, y + 6);
+        }
+        y += boxH;
+      });
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(9.5);
       doc.setTextColor(71, 85, 105);
-      y += boxH;
     }
 
     // Reports raised across the duty (ASR / Commander's Discretion)
@@ -8179,6 +8513,7 @@
     bindMilestones();
     bindSopSettings();
     renderSopSettings();
+    bindFtl();
     // Write any pending (debounced) changes before the app is hidden, closed or reloaded
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') flushPersist();

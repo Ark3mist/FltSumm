@@ -23,6 +23,7 @@
   <script defer src="./parser.js"></script>
   <script defer src="./crew_report.js"></script>
   <script defer src="./announcements.js"></script>
+  <script defer src="./ftl.js"></script>
   <script defer src="./app.js"></script>
 </head>
 <body>
@@ -1242,11 +1243,156 @@
     </form>
 
     <div class="tab-pane" id="tab-settings" role="tabpanel" aria-labelledby="tabbtn-settings" data-tab-label="Settings" hidden>
-      <!-- 5A. Standard Taxi Time -->
-      <section class="panel" id="panel-settings-taxi" aria-labelledby="heading-settings-taxi">
+      <!-- 5A. FTL Calculator (OM-A Chapter 7) -->
+      <section class="panel ftl-panel" id="panel-settings-ftl" aria-labelledby="heading-settings-ftl">
         <div class="panel-header">
           <div class="panel-heading-group">
             <span class="section-tag mono">5A</span>
+            <h2 class="panel-title" id="heading-settings-ftl">FTL Calculator</h2>
+          </div>
+          <span class="field-hint">OM-A Ch 7 &bull; local time at reporting station</span>
+        </div>
+        <div class="panel-body ftl-body" id="ftl-form">
+          <div class="ftl-toolbar">
+            <button type="button" class="btn btn-sm" id="btn-ftl-load">&#8595; Load current duty</button>
+            <button type="button" class="btn btn-sm" id="btn-ftl-reset">Clear</button>
+            <span class="field-hint" id="ftl-load-status" aria-live="polite"></span>
+          </div>
+
+          <div class="ftl-grid">
+            <div class="field-group">
+              <label class="field-label" for="ftl-crew">Crew</label>
+              <select id="ftl-crew" class="input-control ftl-input" data-ftl="crew">
+                <option value="FC">Flight crew</option>
+                <option value="CC">Cabin crew</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="ftl-fleet">Aircraft</label>
+              <select id="ftl-fleet" class="input-control ftl-input" data-ftl="fleet">
+                <option value="B737">B737</option>
+                <option value="WB">A330 / A350</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="ftl-base">Report at</label>
+              <select id="ftl-base" class="input-control ftl-input" data-ftl="atBase">
+                <option value="base">Base</option>
+                <option value="station">Station</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="ftl-sectors">Sectors</label>
+              <select id="ftl-sectors" class="input-control ftl-input mono" data-ftl="sectors">
+                <option value="1">1</option><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option>
+                <option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8 or more</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="ftl-std">First STD (LT)</label>
+              <input type="text" id="ftl-std" class="input-control ftl-input mono" data-ftl="firstStd" inputmode="numeric" maxlength="5" placeholder="HHMM" autocomplete="off">
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="ftl-report">Report (LT)</label>
+              <input type="text" id="ftl-report" class="input-control ftl-input mono" data-ftl="report" inputmode="numeric" maxlength="5" placeholder="auto from STD" autocomplete="off">
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="ftl-onchocks">Last on-chocks (LT)</label>
+              <input type="text" id="ftl-onchocks" class="input-control ftl-input mono" data-ftl="onChocks" inputmode="numeric" maxlength="5" placeholder="planned / actual" autocomplete="off">
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="ftl-acclim">Acclimatized</label>
+              <select id="ftl-acclim" class="input-control ftl-input" data-ftl="acclim">
+                <option value="yes">Yes (Table A / C)</option>
+                <option value="other">No &mdash; rest &le;18 h or &gt;30 h</option>
+                <option value="18-30">No &mdash; rest 18&ndash;30 h</option>
+              </select>
+            </div>
+          </div>
+
+          <details class="ftl-more">
+            <summary>Extensions, long sectors &amp; delays</summary>
+            <div class="ftl-grid">
+              <div class="field-group ftl-fc-only">
+                <label class="field-label" for="ftl-twopilot">Flight crew complement</label>
+                <select id="ftl-twopilot" class="input-control ftl-input" data-ftl="twoPilot">
+                  <option value="yes">2 pilots</option>
+                  <option value="no">+ additional type-rated pilot</option>
+                </select>
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="ftl-longest">Longest sector (H:MM)</label>
+                <input type="text" id="ftl-longest" class="input-control ftl-input mono" data-ftl="longest" inputmode="numeric" maxlength="5" placeholder="7.5.9 if &gt; 7:00" autocomplete="off">
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="ftl-ifr">In-flight rest (H:MM)</label>
+                <input type="text" id="ftl-ifr" class="input-control ftl-input mono" data-ftl="ifr" inputmode="numeric" maxlength="5" placeholder="&ge; 3:00" autocomplete="off">
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="ftl-ifr-in">Rest taken in</label>
+                <select id="ftl-ifr-in" class="input-control ftl-input" data-ftl="ifrIn">
+                  <option value="bunk">Bunk</option>
+                  <option value="seat">Seat</option>
+                </select>
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="ftl-split">Split duty rest (H:MM)</label>
+                <input type="text" id="ftl-split" class="input-control ftl-input mono" data-ftl="split" inputmode="numeric" maxlength="5" placeholder="3:00&ndash;10:00" autocomplete="off">
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="ftl-orig">Original report (LT)</label>
+                <input type="text" id="ftl-orig" class="input-control ftl-input mono" data-ftl="origReport" inputmode="numeric" maxlength="5" placeholder="if delayed" autocomplete="off">
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="ftl-standby">Standby before (H:MM)</label>
+                <input type="text" id="ftl-standby" class="input-control ftl-input mono" data-ftl="standby" inputmode="numeric" maxlength="5" placeholder="if called out" autocomplete="off">
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="ftl-longhaul">Long-haul variation</label>
+                <select id="ftl-longhaul" class="input-control ftl-input" data-ftl="longHaul">
+                  <option value="no">No</option>
+                  <option value="yes">Yes (7.5.18)</option>
+                </select>
+              </div>
+            </div>
+          </details>
+
+          <details class="ftl-more">
+            <summary>Cumulative hours (before this duty)</summary>
+            <div class="ftl-grid">
+              <div class="field-group">
+                <label class="field-label" for="ftl-d7">Duty last 7 days</label>
+                <input type="text" id="ftl-d7" class="input-control ftl-input mono" data-ftl="d7" inputmode="numeric" maxlength="6" placeholder="hours or H:MM" autocomplete="off">
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="ftl-d14">Duty last 14 days</label>
+                <input type="text" id="ftl-d14" class="input-control ftl-input mono" data-ftl="d14" inputmode="numeric" maxlength="6" placeholder="hours or H:MM" autocomplete="off">
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="ftl-d28">Duty last 28 days</label>
+                <input type="text" id="ftl-d28" class="input-control ftl-input mono" data-ftl="d28" inputmode="numeric" maxlength="6" placeholder="hours or H:MM" autocomplete="off">
+              </div>
+              <div class="field-group ftl-fc-only">
+                <label class="field-label" for="ftl-fh28">Flying last 28 days</label>
+                <input type="text" id="ftl-fh28" class="input-control ftl-input mono" data-ftl="fh28" inputmode="numeric" maxlength="6" placeholder="hours or H:MM" autocomplete="off">
+              </div>
+              <div class="field-group ftl-fc-only">
+                <label class="field-label" for="ftl-fh12">Flying 12 months</label>
+                <input type="text" id="ftl-fh12" class="input-control ftl-input mono" data-ftl="fh12" inputmode="numeric" maxlength="7" placeholder="hours or H:MM" autocomplete="off">
+              </div>
+            </div>
+          </details>
+
+          <div class="ftl-result" id="ftl-result" aria-live="polite"></div>
+          <p class="ftl-disclaimer field-hint">Advisory only. FDP Tables A&ndash;D are images in the OM-A source; values follow CAD 1901 and must be verified against OM-A Fig 7.5.8. Rostering and NCMS remain the authority.</p>
+        </div>
+      </section>
+
+      <!-- 5B. Standard Taxi Time -->
+      <section class="panel" id="panel-settings-taxi" aria-labelledby="heading-settings-taxi">
+        <div class="panel-header">
+          <div class="panel-heading-group">
+            <span class="section-tag mono">5B</span>
             <h2 class="panel-title" id="heading-settings-taxi">Standard Taxi Time</h2>
           </div>
           <span class="field-hint">Saved on this device &bull; applies to every sector</span>
@@ -1295,11 +1441,11 @@
         </div>
       </section>
 
-      <!-- 5B. Pre-Departure Task -->
+      <!-- 5C. Pre-Departure Task -->
       <section class="panel" id="panel-settings-sop" aria-labelledby="heading-settings-sop">
         <div class="panel-header">
           <div class="panel-heading-group">
-            <span class="section-tag mono">5B</span>
+            <span class="section-tag mono">5C</span>
             <h2 class="panel-title" id="heading-settings-sop">Pre-Departure Task</h2>
           </div>
           <span class="field-hint">Default T-minus offsets &amp; sector checklist</span>
@@ -1333,11 +1479,11 @@
         </div>
       </section>
 
-      <!-- 5C. Storage & App Cache -->
+      <!-- 5D. Storage & App Cache -->
       <section class="panel" id="panel-settings-cache" aria-labelledby="heading-settings-cache">
         <div class="panel-header">
           <div class="panel-heading-group">
-            <span class="section-tag mono">5C</span>
+            <span class="section-tag mono">5D</span>
             <h2 class="panel-title" id="heading-settings-cache">Storage &amp; App Cache</h2>
           </div>
           <span class="field-hint mono">20 MB budget</span>
