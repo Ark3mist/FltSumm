@@ -1960,7 +1960,7 @@
     const timeDisplay = fMins !== null ? formatMinutesHHMM(fMins) : '--:--';
     renderSplitFlap(dom.paFlightTime, timeDisplay);
     dom.paFlightWords.textContent =
-      fMins !== null ? durationWords(fMins) : 'Parse an OFP or enter Flight Time (OFP) on the OFP tab';
+      fMins !== null ? durationWords(fMins) : 'Flight time';
 
     const distNm = parseFuelValue(state.plannedDistanceNm);
     let isGcDist = false;
@@ -2202,7 +2202,7 @@
       <div class="ms-row" role="listitem" data-ms-id="${escapeHtml(ms.id)}">
         <input type="text" class="ms-input ms-title" data-ms-field="title" maxlength="40" autocomplete="off" placeholder="Custom task\u2026" value="${escapeHtml(ms.title)}" aria-label="Task ${i + 1} name">
         <span class="ms-offset-wrap"><select class="ms-input ms-offset mono" data-ms-field="offset" aria-label="Task ${i + 1} minutes before STD">${milestoneOffsetOptions(ms.offset)}</select></span>
-        <span class="ms-time mono" data-ms-time></span>
+        <span class="ms-time-wrap"><input type="text" class="ms-input ms-time mono" data-ms-time data-ms-field="time" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="--:--" aria-label="Task ${i + 1} target time UTC (or minutes before STD)" title="Type a UTC time (e.g. 0615) or minutes (e.g. 40) — the T-minus is worked out from STD"><span class="ms-time-z" aria-hidden="true">Z</span></span>
         <span class="ms-count mono" data-ms-count aria-live="off"></span>
         <label class="ms-done" title="Done"><input type="checkbox" data-ms-field="done" ${ms.done ? 'checked' : ''} aria-label="Task ${i + 1} done"></label>
         <button type="button" class="ms-del" data-ms-del aria-label="Delete task ${i + 1}" title="Delete task">&times;</button>
@@ -2228,8 +2228,11 @@
       const target = milestoneTargetMs(ms, stdMs);
       const timeEl = row.querySelector('[data-ms-time]');
       const countEl = row.querySelector('[data-ms-count]');
-      const timeText = target === null ? '--:--Z' : `${formatMinutesHHMM(Math.floor((((target / 60000) % 1440) + 1440) % 1440))}Z`;
-      if (timeEl.textContent !== timeText) timeEl.textContent = timeText;
+      const timeText = target === null ? '' : formatMinutesHHMM(Math.floor((((target / 60000) % 1440) + 1440) % 1440));
+      if (document.activeElement !== timeEl && timeEl.value !== timeText) {
+        timeEl.value = timeText;
+        timeEl.classList.remove('is-invalid');
+      }
       timeEl.classList.toggle('is-empty', target === null);
       let countText = '--:--';
       let overdue = false;
@@ -2243,6 +2246,49 @@
       row.classList.toggle('is-done', Boolean(ms.done));
       row.classList.toggle('is-overdue', overdue);
     });
+  }
+
+  /**
+   * Custom timing: the pilot types a UTC clock time ("0615", "06:15") or minutes ("40", "-40", "+5").
+   * A clock time is worked backwards from STD into the task's T-minus offset, so the task keeps its
+   * place relative to STD if STD is later amended. Range follows SETT: -180..+60 min.
+   */
+  function parseMilestoneTimeInput(raw, stdHHMM) {
+    const v = String(raw || '').trim().toUpperCase().replace(/Z$/, '').trim();
+    if (!v) return { offset: null };
+    if (/^[+-]\d{1,3}$/.test(v) || /^\d{1,3}\s*M(IN)?$/.test(v) || /^\d{1,2}$/.test(v)) {
+      const off = parseMilestoneOffset(v.replace(/\s*M(IN)?$/, ''));
+      return off === undefined ? { error: 'Enter minutes, e.g. 40 or -40' } : { offset: off };
+    }
+    const m = v.match(/^(\d{1,2}):?(\d{2})$/);
+    if (!m) return { error: 'Enter a UTC time (0615) or minutes (40)' };
+    const hh = parseInt(m[1], 10);
+    const mm = parseInt(m[2], 10);
+    if (hh > 23 || mm > 59) return { error: 'Invalid time' };
+    if (!isValidHHMM(stdHHMM)) return { error: 'Enter STD first \u2014 the T-minus is worked out from STD' };
+    const [sh, sm] = stdHHMM.split(':').map(Number);
+    let diff = hh * 60 + mm - (sh * 60 + sm);
+    if (diff > 720) diff -= 1440;
+    if (diff <= -720) diff += 1440;
+    return { offset: diff };
+  }
+
+  function applyMilestoneCustomTime(ms, input) {
+    const res = parseMilestoneTimeInput(input.value, state.std);
+    const bad = res.error || (res.offset !== null && (res.offset < MS_OFFSET_MIN || res.offset > MS_OFFSET_MAX));
+    if (bad) {
+      input.classList.add('is-invalid');
+      showToast(res.error || `Task time must be within ${-MS_OFFSET_MIN} min before to ${MS_OFFSET_MAX} min after STD`);
+      return;
+    }
+    input.classList.remove('is-invalid');
+    ms.offset = res.offset;
+    const row = input.closest('.ms-row');
+    const sel = row && row.querySelector('select[data-ms-field="offset"]');
+    if (sel) sel.innerHTML = milestoneOffsetOptions(ms.offset);
+    input.blur();
+    updateMilestoneTimers();
+    saveActiveFlight();
   }
 
   function bindMilestones() {
@@ -2272,11 +2318,21 @@
       const ms = findMs(e.target);
       if (!ms) return;
       const field = e.target.getAttribute('data-ms-field');
+      if (field === 'time') {
+        applyMilestoneCustomTime(ms, e.target);
+        return;
+      }
       if (field === 'done') {
         ms.done = e.target.checked;
         ms.doneAtMs = ms.done ? Date.now() : null;
         updateMilestoneTimers();
         saveActiveFlight();
+      }
+    });
+    dom.msList.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && e.target.matches('[data-ms-field="time"]')) {
+        e.preventDefault();
+        e.target.blur();
       }
     });
     dom.msList.addEventListener('click', (e) => {

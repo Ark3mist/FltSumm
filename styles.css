@@ -4622,7 +4622,7 @@ body {
 
 .ms-title { grid-area: title; }
 .ms-offset-wrap { grid-area: offset; }
-.ms-time { grid-area: time; }
+.ms-time-wrap { grid-area: time; }
 .ms-count { grid-area: count; }
 .ms-done { grid-area: done; }
 .ms-del { grid-area: del; justify-self: end; } /* column 2px wider than the button: 10px gap + 2px = 12px clear of the tick box */
@@ -4723,6 +4723,42 @@ select.ms-offset {
 .ms-time.is-empty {
   color: var(--color-text-muted);
   font-weight: 500;
+}
+
+/* Editable target time: type a UTC time (or minutes); the T-minus is worked out from STD */
+.ms-time-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+input.ms-time {
+  width: 4.1em;
+  padding: 8px 4px;
+  text-align: center;
+  border: 1px dashed var(--color-border);
+  background-color: transparent;
+  font-size: 16px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  touch-action: manipulation;
+}
+
+input.ms-time.is-invalid {
+  border-color: var(--color-status-warning);
+  border-style: solid;
+}
+
+.ms-time-z {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--color-text-muted);
+}
+
+.ms-row.is-done input.ms-time {
+  pointer-events: none;
+  border-color: transparent;
 }
 
 /* Tick box: 44x44 hit area around a 26px box */
@@ -4848,7 +4884,7 @@ select.ms-offset {
 /* Single row on wide cards (iPad full screen, landscape & portrait) */
 @container ms (min-width: 688px) {
   .ms-row {
-    grid-template-columns: minmax(180px, 1fr) 92px 76px 84px 44px 46px;
+    grid-template-columns: minmax(180px, 1fr) 92px 86px 84px 44px 46px;
     grid-template-areas: "title offset time count done del";
     padding: 4px 6px 4px 6px;
   }
@@ -4878,6 +4914,8 @@ select.ms-offset {
 
   select.ms-offset { padding-right: 24px; }
   .ms-offset-wrap::after { right: 8px; }
+  input.ms-time { width: 3.7em; padding: 8px 2px; }
+  .ms-time-z { display: none; }
 }
 
 /* Header at Slide Over width (~320 pt) */
