@@ -4108,6 +4108,13 @@
       state.dutyGroupId = activeDay.dutyGroupId;
       state.dutyLabel = activeDay.dutyLabel;
       state.dutySource = 'crew_report';
+      // Duty context so History can rebuild Duty Time / Max FDP / Latest On-Chock
+      state.dutyReportLocal = isValidHHMM(activeDay.reportLocal) ? activeDay.reportLocal : '';
+      state.dutyDebriefLocal = activeDay.debriefLocal || '';
+      state.dutyHours = activeDay.dutyHours || '';
+      state.dutyFleet = dutyDay.fleet || '';
+      state.dutyBase = dutyDay.base || '';
+      state.dutyPairing = dutyDay.pairing || '';
     }
 
     // Save snapshot into Flight History (update existing recordId if edited, else unshift)
@@ -4389,13 +4396,15 @@
 
     const sectors = members.map((r) => Object.assign(createBlankFlightState(), JSON.parse(JSON.stringify(r))));
     const first = sectors[0];
+    const ctxOf = (k) => (members.find((r) => r[k]) || {})[k] || '';
+    const savedReport = ctxOf('dutyReportLocal');
     dutyDay = {
-      pairing: '',
+      pairing: ctxOf('dutyPairing'),
       pilotName: first.picName || '',
       pilotStaffNo: first.picStaffNo || '',
       pilotRank: 'CAPT',
-      fleet: '',
-      base: '',
+      fleet: ctxOf('dutyFleet'),
+      base: ctxOf('dutyBase'),
       activeDayIndex: 0,
       activeSectorIndex: 0,
       days: [
@@ -4403,9 +4412,11 @@
           date: first.date || getTodayUTC(),
           dutyGroupId: gid,
           dutyLabel: first.dutyLabel || '',
-          reportLocal: '',
-          debriefLocal: '',
-          dutyHours: '',
+          reportLocal: savedReport,
+          // Records closed before v69 carry no report time: estimate it from first STD
+          reportEstimated: !savedReport,
+          debriefLocal: ctxOf('dutyDebriefLocal'),
+          dutyHours: ctxOf('dutyHours'),
           hotel: '',
           sectors
         }
@@ -6283,6 +6294,22 @@
     showToast('Exited Duty Day mode.');
   }
 
+  function dutyStripSubHtml(day) {
+    const duty = computeDutyTime(day, 'FC');
+    if (!duty || !duty.reportLocal) return '';
+    const est = day.reportEstimated && !isValidHHMM(day.reportLocal) ? ' (est.)' : '';
+    let html = `<span class="duty-strip-chip">Report ${escapeHtml(duty.reportLocal)} LT${est}</span>`;
+    const f = duty.ftl && duty.ftl.ok ? duty.ftl : null;
+    if (f && window.FTL) {
+      const over = f.fdpMarginMins < 0 ? ' is-over' : '';
+      const latest = duty.latestOnLocal ? `${duty.latestOnLocal} LT` : `${duty.latestOnUtc || '--:--'}Z`;
+      const latestZ = duty.latestOnLocal && duty.latestOnUtc ? ` / ${duty.latestOnUtc}Z` : '';
+      html += `<span class="duty-strip-chip is-fdp${over}">Max FDP ${escapeHtml(window.FTL.fmt(f.allowableFdpMins))}</span>`;
+      html += `<span class="duty-strip-chip is-fdp${over}">Latest On-Chock ${escapeHtml(latest + latestZ)}</span>`;
+    }
+    return html;
+  }
+
   function renderDutyDayStrip() {
     if (!dom.dutyDayStrip) return;
     if (!dutyDay || !Array.isArray(dutyDay.days) || !dutyDay.days[dutyDay.activeDayIndex]) {
@@ -6296,7 +6323,7 @@
     if (dom.btnNewFlight) dom.btnNewFlight.hidden = true;
     if (dom.dutyStripPairing) dom.dutyStripPairing.hidden = true;
     dom.dutyStripTitle.textContent = `Day ${dutyDay.activeDayIndex + 1} \u2022 ${fmtDate(day.date) || 'Active Duty'}`;
-    dom.dutyStripSub.textContent = day.reportLocal ? `Report ${day.reportLocal} LT` : '';
+    dom.dutyStripSub.innerHTML = dutyStripSubHtml(day);
 
     // Multi-day switcher (e.g. Day 1 | Day 2)
     if (dutyDay.days.length > 1) {
@@ -6710,10 +6737,22 @@
       ftl: null
     };
     let reportLocal = isValidHHMM(day.reportLocal) ? day.reportLocal : '';
+    const firstStdLocal = isValidHHMM(first.stdLocal)
+      ? first.stdLocal
+      : isValidHHMM(first.std) && firstOff !== null
+        ? minutesToHHMMWrap(hhmmToMinutes(first.std) + firstOff)
+        : '';
+    if (crew === 'FC' && !reportLocal && day.reportEstimated && FTLm && firstStdLocal) {
+      const off = FTLm.reportOffsetMins('FC', fleet, dutyStartsAtBase(first));
+      if (off !== null) {
+        reportLocal = minutesToHHMMWrap(hhmmToMinutes(firstStdLocal) - off);
+        base.reportNote = `est. STD − ${FTLm.fmt(off)}`;
+      }
+    }
     if (crew === 'CC') {
       const off = FTLm ? FTLm.reportOffsetMins('CC', fleet, dutyStartsAtBase(first)) : null;
-      if (off !== null && isValidHHMM(first.stdLocal)) {
-        reportLocal = minutesToHHMMWrap(hhmmToMinutes(first.stdLocal) - off);
+      if (off !== null && firstStdLocal) {
+        reportLocal = minutesToHHMMWrap(hhmmToMinutes(firstStdLocal) - off);
         base.reportNote = `STD − ${FTLm.fmt(off)}`;
       } else if (reportLocal) {
         base.reportNote = 'as flight crew';

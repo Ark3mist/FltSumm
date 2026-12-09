@@ -5765,3 +5765,34 @@ input.ms-time.is-invalid {
     grid-column: 1 / -1;
   }
 }
+
+/* FLT duty strip: Report / Max FDP / Latest On-Chock chips */
+.duty-strip-sub {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+}
+
+.duty-strip-sub:empty {
+  display: none;
+}
+
+.duty-strip-chip {
+  display: inline-block;
+  padding: 0.15rem 0.45rem;
+  border-radius: 6px;
+  border: 1px solid var(--color-border);
+  white-space: nowrap;
+}
+
+.duty-strip-chip.is-fdp {
+  color: var(--color-status-fdp);
+  background: var(--color-status-fdp-bg);
+  border-color: var(--color-status-fdp-border);
+  font-weight: 600;
+}
+
+.duty-strip-chip.is-fdp.is-over {
+  color: var(--color-status-warning);
+}
