@@ -53,6 +53,11 @@
   --color-status-caution-border: rgba(245, 158, 11, 0.5);
   --color-text-on-caution: #1A1002;
 
+  /* FTL limits (Max FDP / Latest On-Chock) */
+  --color-status-fdp: #F472B6;
+  --color-status-fdp-bg: rgba(244, 114, 182, 0.13);
+  --color-status-fdp-border: rgba(244, 114, 182, 0.5);
+
   --color-status-warning: #F87171;
   --color-status-warning-bg: rgba(248, 113, 113, 0.13);
   --color-status-warning-border: rgba(248, 113, 113, 0.55);
@@ -98,6 +103,10 @@
   --color-status-caution-bg: rgba(180, 83, 9, 0.1);
   --color-status-caution-border: rgba(180, 83, 9, 0.5);
   --color-text-on-caution: #FFFBEB;
+
+  --color-status-fdp: #9D174D;
+  --color-status-fdp-bg: rgba(190, 24, 93, 0.08);
+  --color-status-fdp-border: rgba(190, 24, 93, 0.45);
 
   --color-status-warning: #991B1B;
   --color-status-warning-bg: rgba(185, 28, 28, 0.08);
@@ -5706,5 +5715,53 @@ input.ms-time.is-invalid {
 
   .ftl-tile {
     padding: 0.5rem 0.55rem;
+  }
+}
+
+/* Max FDP & Latest On-Chock: pink limit boxes */
+.duty-time-item.is-fdp {
+  border-color: var(--color-status-fdp-border);
+  background: var(--color-status-fdp-bg);
+}
+
+.duty-time-item.is-fdp strong {
+  color: var(--color-status-fdp);
+}
+
+.duty-time-item.is-fdp.is-over strong {
+  color: var(--color-status-warning);
+}
+
+.duty-time-banner.has-ftl.has-rest {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+@media (max-width: 1100px) {
+  .duty-time-banner.has-ftl.has-rest {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .duty-time-banner.has-ftl:not(.has-rest) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .duty-time-banner.has-ftl:not(.has-rest) .duty-time-item:nth-child(3) {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 560px) {
+  .duty-time-banner.has-ftl.has-rest {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .duty-time-banner.has-ftl.has-rest .duty-time-item:nth-child(3) {
+    grid-column: 1 / -1;
+  }
+
+  .duty-time-banner.has-ftl.has-rest .duty-time-item:last-child {
+    grid-column: 1 / -1;
   }
 }

@@ -6760,6 +6760,12 @@
         sectors: day.sectors.length,
         lastOnChocksLocal: onChocksRepLocal
       });
+      // Latest on-chocks = report + allowable FDP (shown in UTC and final-arrival local time)
+      if (base.ftl && base.ftl.ok) {
+        const latestMs = reportMs + base.ftl.allowableFdpMins * 60000;
+        base.latestOnUtc = fmtZ(latestMs);
+        base.latestOnLocal = lastOff !== null ? fmtZ(latestMs + lastOff * 60000) : '';
+      }
     }
     return base;
   }
@@ -6784,13 +6790,17 @@
     const f = duty.ftl && duty.ftl.ok ? duty.ftl : null;
     const F = window.FTL;
     const crewName = duty.crew === 'CC' ? 'Cabin Crew' : 'Flight Crew';
+    const showRest = mode === 'utc';
+    const latestMain = mode === 'utc' ? z(duty.latestOnUtc) : lt(duty.latestOnLocal);
+    const latestSub = mode === 'utc' ? lt(duty.latestOnLocal) : z(duty.latestOnUtc);
     const fdpItem = f
-      ? `<div class="duty-time-item${f.fdpMarginMins < 0 ? ' is-over' : ''}"><span class="icc-meta-label">Max FDP • Table ${escapeHtml(f.table.table)}</span><strong class="mono">${escapeHtml(F.fmt(f.allowableFdpMins))}</strong><span class="duty-time-sub">${escapeHtml(`${f.table.col} sector${f.table.col > 1 ? 's' : ''} • margin ${F.fmt(f.fdpMarginMins)}`)}</span></div>
-         <div class="duty-time-item"><span class="icc-meta-label">Min Rest</span><strong class="mono">${escapeHtml(F.fmt(f.minRestMins))}</strong><span class="duty-time-sub">${duty.crew === 'CC' ? 'duty − 1 h or 12 h' : 'duty or 12 h'}</span></div>`
+      ? `<div class="duty-time-item is-fdp${f.fdpMarginMins < 0 ? ' is-over' : ''}"><span class="icc-meta-label">Max FDP • Table ${escapeHtml(f.table.table)}</span><strong class="mono">${escapeHtml(F.fmt(f.allowableFdpMins))}</strong><span class="duty-time-sub">${escapeHtml(`${f.table.col} sector${f.table.col > 1 ? 's' : ''} • margin ${F.fmt(f.fdpMarginMins)}`)}</span></div>
+         <div class="duty-time-item is-fdp${f.fdpMarginMins < 0 ? ' is-over' : ''}"><span class="icc-meta-label">Latest On-Chock${duty.arrStation ? ` • ${escapeHtml(duty.arrStation)}` : ''}</span><strong class="mono">${escapeHtml(latestMain)}</strong><span class="duty-time-sub mono">${escapeHtml(latestSub)}</span></div>
+         ${showRest ? `<div class="duty-time-item"><span class="icc-meta-label">Min Rest</span><strong class="mono">${escapeHtml(F.fmt(f.minRestMins))}</strong><span class="duty-time-sub">${duty.crew === 'CC' ? 'duty − 1 h or 12 h' : 'duty or 12 h'}</span></div>` : ''}`
       : '';
     return `<div class="duty-time-row${duty.isPlanned ? ' is-planned' : ''}">
         ${showCrewLabel ? `<div class="duty-time-crew">${crewName}</div>` : ''}
-        <div class="duty-time-banner${f ? ' has-ftl' : ''}">
+        <div class="duty-time-banner${f ? ' has-ftl' : ''}${f && showRest ? ' has-rest' : ''}">
           <div class="duty-time-item is-key"><span class="icc-meta-label">Reporting${duty.depStation ? ` • ${escapeHtml(duty.depStation)}` : ''}</span><strong class="mono">${escapeHtml(repMain)}</strong><span class="duty-time-sub mono">${escapeHtml(repSub)}${duty.reportNote ? ` • ${escapeHtml(duty.reportNote)}` : ''}</span></div>
           <div class="duty-time-item is-key"><span class="icc-meta-label">End Duty${duty.isPlanned ? ' (planned)' : ''}${duty.arrStation ? ` • ${escapeHtml(duty.arrStation)}` : ''}</span><strong class="mono">${escapeHtml(endMain)}</strong><span class="duty-time-sub mono">${escapeHtml(endSub)}</span></div>
           <div class="duty-time-item"><span class="icc-meta-label">Duty Time</span><strong class="mono">${escapeHtml(duty.duration || '--:--')}</strong><span class="duty-time-sub">${duty.isPlanned ? 'Projected from last STA' : `Last IN ${escapeHtml(duty.lastFlight)} + ${duty.postMins} min`}</span></div>
@@ -7427,7 +7437,9 @@
         doc.text(`DUTY TIME: ${du.duration || '--:--'}`, margin + seg * 2 + 3, y + 6);
         if (du.ftl && du.ftl.ok && window.FTL) {
           doc.setFont('helvetica', 'normal');
-          doc.text(`MAX FDP ${window.FTL.fmt(du.ftl.allowableFdpMins)} (Tbl ${du.ftl.table.table})  MIN REST ${window.FTL.fmt(du.ftl.minRestMins)}`, margin + seg * 3 + 3, y + 6);
+          doc.setTextColor(157, 23, 77);
+          doc.setFontSize(8.6);
+          doc.text(`MAX FDP ${window.FTL.fmt(du.ftl.allowableFdpMins)}  LATEST ON-CHOCK ${du.latestOnLocal || '--:--'} LT`, margin + seg * 3 + 3, y + 6);
         }
         y += boxH;
       });
