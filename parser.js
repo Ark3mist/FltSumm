@@ -332,11 +332,11 @@
       };
     }
 
-    // 1. Flight Number (standardize Malaysia Airlines IATA MH -> ICAO MAS)
+    // 1. Flight Number (standardize Malaysia Airlines ICAO MAS -> IATA MH, same as the crew trip report)
     for (const pattern of OFP_PATTERNS.flightNumber) {
       const m = text.match(pattern);
       if (m && m[1]) {
-        extracted.flightNumber = m[1].replace(/\s+/g, '').toUpperCase().replace(/^MH(?=\d)/, 'MAS');
+        extracted.flightNumber = m[1].replace(/\s+/g, '').toUpperCase().replace(/^MAS(?=\d)/, 'MH');
         break;
       }
     }
@@ -391,6 +391,7 @@
         if (
           /[A-Z]/.test(reg) &&
           reg !== extracted.flightNumber &&
+          reg !== String(extracted.flightNumber || '').replace(/^MH(?=\d)/, 'MAS') &&
           reg !== extracted.depIcao &&
           reg !== extracted.arrIcao &&
           reg !== `${extracted.depIcao}-${extracted.arrIcao}`

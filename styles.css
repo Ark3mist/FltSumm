@@ -5333,3 +5333,70 @@ input.ms-time.is-invalid {
 .panel.is-collapsed > .panel-header > .field-hint {
   display: none;
 }
+
+/* ==========================================================================
+   Duty Time banner (SUMM: Duty Summary — All Sectors, and Duty Summary Report)
+   Reporting & End Duty highlighted; Duty Time = report -> last IN + 30 min
+   ========================================================================== */
+.duty-time-banner {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.6rem;
+  margin: 0.2rem 0 0.8rem;
+}
+
+.duty-time-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface-elevated);
+}
+
+.duty-time-item strong {
+  font-size: 1.35rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.duty-time-item.is-key {
+  border-color: var(--color-status-caution-border);
+  background: var(--color-status-caution-bg);
+}
+
+.duty-time-item.is-key strong {
+  color: var(--color-status-caution);
+}
+
+.duty-time-sub {
+  font-size: 0.78rem;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.duty-time-banner.is-planned .duty-time-item.is-key:nth-child(2) {
+  border-style: dashed;
+}
+
+.duty-time-banner.is-missing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.8rem;
+  padding: 0.55rem 0.75rem;
+  border: 1px dashed var(--color-border);
+  border-radius: 10px;
+}
+
+@media (max-width: 560px) {
+  .duty-time-banner {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .duty-time-item:last-child {
+    grid-column: 1 / -1;
+  }
+}

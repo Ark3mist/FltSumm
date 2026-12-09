@@ -4539,7 +4539,7 @@
     if (dutyDay && ext.flightNumber) {
       const day = dutyDay.days[dutyDay.activeDayIndex];
       if (day && Array.isArray(day.sectors)) {
-        const canonFlt = (f) => String(f || '').replace(/\s+/g, '').toUpperCase().replace(/^MH(?=\d)/, 'MAS');
+        const canonFlt = (f) => String(f || '').replace(/\s+/g, '').toUpperCase().replace(/^MAS(?=\d)/, 'MH');
         const targetFlt = ext.flightNumber.replace(/\s+/g, '').toUpperCase();
         const targetCanon = canonFlt(targetFlt);
         const matchIdx = day.sectors.findIndex((s) => canonFlt(s.flightNumber) === targetCanon);
@@ -6397,6 +6397,110 @@
     return parts.join('');
   }
 
+  /* ========================================================================
+     Duty Time = Reporting time (crew trip report, local at first departure)
+                 -> last sector on-chocks (IN) + 30 min.
+     Before the last IN is logged, the end is projected from the last STA and
+     flagged as planned.
+     ======================================================================== */
+  const DUTY_POST_FLIGHT_MINS = 30;
+
+  function sectorTzOffsets(sec) {
+    const CR = window.CrewReportParser;
+    let depOff = Number.isFinite(sec.depTzOffsetMins) ? sec.depTzOffsetMins : null;
+    let arrOff = Number.isFinite(sec.arrTzOffsetMins) ? sec.arrTzOffsetMins : null;
+    if (CR) {
+      if (depOff === null && sec.stdLocal && sec.std) depOff = CR.deriveOffsetMinutes(sec.stdLocal, sec.std);
+      if (arrOff === null && sec.staLocal && sec.sta) arrOff = CR.deriveOffsetMinutes(sec.staLocal, sec.sta);
+    }
+    return {
+      depOff: resolveAirportUtcOffsetMins(sec.depIcao, depOff, sec.date),
+      arrOff: resolveAirportUtcOffsetMins(sec.arrIcao, arrOff, sec.date)
+    };
+  }
+
+  function computeDutyTime(day) {
+    if (!day || !Array.isArray(day.sectors) || !day.sectors.length) return null;
+    const reportLocal = isValidHHMM(day.reportLocal) ? day.reportLocal : '';
+    const first = day.sectors[0];
+    const last = day.sectors[day.sectors.length - 1];
+    const firstOff = sectorTzOffsets(first).depOff;
+    const lastOff = sectorTzOffsets(last).arrOff;
+    const base = {
+      reportLocal,
+      reportUtc: '',
+      endLocal: '',
+      endUtc: '',
+      duration: '',
+      durationMins: null,
+      isPlanned: false,
+      lastFlight: last.flightNumber || '',
+      depStation: first.depIata || first.depIcao || '',
+      arrStation: last.arrIata || last.arrIcao || ''
+    };
+    if (!reportLocal) return base;
+    const dateIso = /^\d{4}-\d{2}-\d{2}$/.test(day.date || '') ? day.date : first.date;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso || '') || firstOff === null) return base;
+    const [y, mo, d] = dateIso.split('-').map(Number);
+    const reportMs = Date.UTC(y, mo - 1, d) + (hhmmToMinutes(reportLocal) - firstOff) * 60000;
+    const fmtZ = (ms) => {
+      const mins = Math.floor((((ms / 60000) % 1440) + 1440) % 1440);
+      return formatMinutesHHMM(mins);
+    };
+    base.reportUtc = fmtZ(reportMs);
+
+    // Last on-chocks (UTC). Fallback: planned STA (UTC, or local converted with the arrival offset).
+    let endHHMM = isValidHHMM(last.in) ? last.in : '';
+    if (!endHHMM) {
+      base.isPlanned = true;
+      if (isValidHHMM(last.sta)) endHHMM = last.sta;
+      else if (isValidHHMM(last.staLocal) && lastOff !== null) endHHMM = minutesToHHMMWrap(hhmmToMinutes(last.staLocal) - lastOff);
+    }
+    if (!endHHMM) return base;
+    // First occurrence of that UTC clock time after reporting (duty is always < 24 h)
+    const dayStart = Math.floor(reportMs / 86400000) * 86400000;
+    let inMs = dayStart + hhmmToMinutes(endHHMM) * 60000;
+    while (inMs <= reportMs) inMs += 86400000;
+    const endMs = inMs + DUTY_POST_FLIGHT_MINS * 60000;
+    const durMins = Math.round((endMs - reportMs) / 60000);
+    base.endUtc = fmtZ(endMs);
+    base.endLocal = lastOff !== null ? fmtZ(endMs + lastOff * 60000) : '';
+    base.durationMins = durMins;
+    base.duration = formatMinutesHHMM(durMins);
+    return base;
+  }
+
+  function minutesToHHMMWrap(mins) {
+    return formatMinutesHHMM((((mins % 1440) + 1440) % 1440));
+  }
+
+  function dutyTimeBannerHtml(duty, { mode }) {
+    if (!duty) return '';
+    if (!duty.reportLocal) {
+      return `<div class="duty-time-banner is-missing"><span class="icc-meta-label">Duty Time</span><span class="field-hint">Reporting time comes from the Crew Trip Report — load one on the OFP tab.</span></div>`;
+    }
+    const z = (t) => (t ? `${t}Z` : '--:--Z');
+    const lt = (t) => (t ? `${t} LT` : '--:-- LT');
+    const repMain = mode === 'utc' ? z(duty.reportUtc) : lt(duty.reportLocal);
+    const repSub = mode === 'utc' ? lt(duty.reportLocal) : z(duty.reportUtc);
+    const endMain = mode === 'utc' ? z(duty.endUtc) : lt(duty.endLocal);
+    const endSub = mode === 'utc' ? lt(duty.endLocal) : z(duty.endUtc);
+    return `<div class="duty-time-banner${duty.isPlanned ? ' is-planned' : ''}">
+        <div class="duty-time-item is-key"><span class="icc-meta-label">Reporting${duty.depStation ? ` • ${escapeHtml(duty.depStation)}` : ''}</span><strong class="mono">${escapeHtml(repMain)}</strong><span class="duty-time-sub mono">${escapeHtml(repSub)}</span></div>
+        <div class="duty-time-item is-key"><span class="icc-meta-label">End Duty${duty.isPlanned ? ' (planned)' : ''}${duty.arrStation ? ` • ${escapeHtml(duty.arrStation)}` : ''}</span><strong class="mono">${escapeHtml(endMain)}</strong><span class="duty-time-sub mono">${escapeHtml(endSub)}</span></div>
+        <div class="duty-time-item"><span class="icc-meta-label">Duty Time</span><strong class="mono">${escapeHtml(duty.duration || '--:--')}</strong><span class="duty-time-sub">${duty.isPlanned ? 'Projected from last STA' : `Last IN ${escapeHtml(duty.lastFlight)} + ${DUTY_POST_FLIGHT_MINS} min`}</span></div>
+      </div>`;
+  }
+
+  function dutyTimePlainLines(duty) {
+    if (!duty || !duty.reportLocal) return [];
+    return [
+      `REPORTING: ${duty.reportLocal} LT (${duty.reportUtc || '--:--'}Z)${duty.depStation ? ` ${duty.depStation}` : ''}`,
+      `END DUTY${duty.isPlanned ? ' (PLANNED)' : ''}: ${duty.endLocal || '--:--'} LT (${duty.endUtc || '--:--'}Z)${duty.arrStation ? ` ${duty.arrStation}` : ''}`,
+      `DUTY TIME: ${duty.duration || '--:--'} (report to last on-chocks + ${DUTY_POST_FLIGHT_MINS} min)`
+    ];
+  }
+
   function buildIccDayReportData() {
     const ctx = getSummaryDay();
     const day = ctx.day;
@@ -6522,7 +6626,8 @@
       delayedCount,
       rows,
       cabinPositionsSummary,
-      doorChanges
+      doorChanges,
+      duty: ctx.isDuty ? computeDutyTime(day) : null
     };
   }
 
@@ -6572,6 +6677,7 @@
 
     return `
       <div class="icc-meta-grid">${metaItems.join('')}</div>
+      ${dutyTimeBannerHtml(data.duty, { mode: 'local' })}
       ${cabinHtml}
       <div class="icc-table-wrap">
         <table class="icc-table">
@@ -6680,8 +6786,10 @@
     const fromKg = (kg) => (totUnit === 'lbs' ? kg / KG_PER_LB : kg);
     const fuelTot = (kg, n) => (n > 0 ? `${formatNumber(Math.round(fromKg(kg)))} ${totUnit.toUpperCase()}` : '--');
 
+    const ctxDay = getSummaryDay();
     return {
       rows,
+      duty: ctxDay.isDuty ? computeDutyTime(day) : null,
       totals: {
         block: tot.nBlock ? formatMinutesHHMM(tot.block) : '--:--',
         flight: tot.nFlight ? formatMinutesHHMM(tot.flight) : '--:--',
@@ -6722,6 +6830,7 @@
       )
       .join('');
     return `
+      ${dutyTimeBannerHtml(data.duty, { mode: 'utc' })}
       <div class="icc-table-wrap">
         <table class="icc-table">
           <thead>
@@ -6871,8 +6980,13 @@
 
   function buildIccPlainText(data) {
     const lines = [];
-    lines.push(`DUTY END REPORT SUMMARY — ${fmtDate(data.date)}`);
+    lines.push(`DUTY SUMMARY REPORT — ${fmtDate(data.date)}`);
     lines.push(`PIC: ${data.picName || '--'}${data.picStaffNo ? ` (${data.picStaffNo})` : ''} | FO: ${data.foName || '--'}${data.thirdCrew ? ` | Other: ${data.thirdCrew}` : ''}`);
+    const dutyLines = dutyTimePlainLines(data.duty);
+    if (dutyLines.length) {
+      lines.push('');
+      dutyLines.forEach((l) => lines.push(l));
+    }
     if (data.cabinPositionsSummary.length) {
       lines.push('');
       lines.push('CABIN CREW:');
@@ -6950,7 +7064,7 @@
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(14);
     doc.setTextColor(15, 23, 42);
-    doc.text('DUTY END REPORT SUMMARY', margin, y);
+    doc.text('DUTY SUMMARY REPORT', margin, y);
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9.5);
@@ -6964,6 +7078,29 @@
       margin,
       y
     );
+
+    // Duty Time: Reporting & End Duty highlighted
+    if (data.duty && data.duty.reportLocal) {
+      const du = data.duty;
+      y += 4;
+      const boxH = 9;
+      const boxW = pageW - margin * 2;
+      doc.setFillColor(254, 243, 199);
+      doc.setDrawColor(217, 119, 6);
+      doc.rect(margin, y, boxW, boxH, 'FD');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10);
+      doc.setTextColor(120, 53, 15);
+      const seg = boxW / 3;
+      doc.text(`REPORTING: ${du.reportLocal} LT (${du.reportUtc || '--:--'}Z)`, margin + 3, y + 6);
+      doc.text(`END DUTY${du.isPlanned ? ' (PLANNED)' : ''}: ${du.endLocal || '--:--'} LT (${du.endUtc || '--:--'}Z)`, margin + seg + 3, y + 6);
+      doc.setTextColor(15, 23, 42);
+      doc.text(`DUTY TIME: ${du.duration || '--:--'}`, margin + seg * 2 + 3, y + 6);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9.5);
+      doc.setTextColor(71, 85, 105);
+      y += boxH;
+    }
 
     // Reports raised across the duty (ASR / Commander's Discretion)
     {
@@ -7102,7 +7239,7 @@
       y
     );
 
-    const filename = `${(data.date || getTodayUTC()).replace(/[^0-9-]/g, '')}_Duty_End_Report.pdf`;
+    const filename = `${(data.date || getTodayUTC()).replace(/[^0-9-]/g, '')}_Duty_Summary_Report.pdf`;
     doc.save(filename);
     showToast(`Exported ${filename}`);
   }
