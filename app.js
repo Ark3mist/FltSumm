@@ -3304,6 +3304,7 @@
             state = Object.assign(createBlankFlightState(), parsed);
             if (!state.date) state.date = getTodayUTC();
             convertRecordToKg(state);
+            canonFlightNumber(state);
             changed = true;
           }
         }
@@ -3314,7 +3315,7 @@
           const parsed = JSON.parse(idbDutyRaw);
           if (parsed && Array.isArray(parsed.days) && parsed.days.length > 0) {
             dutyDay = parsed;
-            dutyDay.days.forEach((d) => (d.sectors || []).forEach(convertRecordToKg));
+            dutyDay.days.forEach((d) => (d.sectors || []).forEach((sec) => { convertRecordToKg(sec); canonFlightNumber(sec); }));
             changed = true;
           }
         }
@@ -3343,6 +3344,13 @@
     }
   }
 
+  /** Open sectors saved before v66 may hold the ICAO form (MAS180): show MH like the crew report. */
+  function canonFlightNumber(rec) {
+    if (rec && !rec.isClosed && typeof rec.flightNumber === 'string') {
+      rec.flightNumber = rec.flightNumber.replace(/^MAS\s?(?=\d)/i, 'MH');
+    }
+  }
+
   function loadDutyDay() {
     try {
       const raw = localStorage.getItem(STORAGE_KEYS.DUTY_DAY);
@@ -3353,7 +3361,7 @@
       const parsed = JSON.parse(raw);
       if (parsed && Array.isArray(parsed.days) && parsed.days.length > 0) {
         dutyDay = parsed;
-        dutyDay.days.forEach((d) => (d.sectors || []).forEach(convertRecordToKg));
+        dutyDay.days.forEach((d) => (d.sectors || []).forEach((sec) => { convertRecordToKg(sec); canonFlightNumber(sec); }));
       } else {
         dutyDay = null;
       }
@@ -3446,6 +3454,7 @@
         state = Object.assign(createBlankFlightState(), parsed);
         if (!state.date) state.date = getTodayUTC();
         convertRecordToKg(state);
+        canonFlightNumber(state);
       }
     } catch (err) {
       console.warn('Failed to restore active flight:', err);
@@ -6306,14 +6315,12 @@
     const duty = computeDutyTime(day, 'FC');
     if (!duty || !duty.reportLocal) return '';
     const est = day.reportEstimated && !isValidHHMM(day.reportLocal) ? ' (est.)' : '';
-    let html = `<span class="duty-strip-chip">Report ${escapeHtml(duty.reportLocal)} LT${est}</span>`;
+    let html = `<span class="duty-strip-chip" title="Reporting time (local)">RPT ${escapeHtml(duty.reportLocal)} LT${est}</span>`;
     const f = duty.ftl && duty.ftl.ok ? duty.ftl : null;
     if (f && window.FTL) {
       const over = f.fdpMarginMins < 0 ? ' is-over' : '';
-      const latest = duty.latestOnLocal ? `${duty.latestOnLocal} LT` : `${duty.latestOnUtc || '--:--'}Z`;
-      const latestZ = duty.latestOnLocal && duty.latestOnUtc ? ` / ${duty.latestOnUtc}Z` : '';
-      html += `<span class="duty-strip-chip is-fdp${over}">Max FDP ${escapeHtml(window.FTL.fmt(f.allowableFdpMins))}</span>`;
-      html += `<span class="duty-strip-chip is-fdp${over}">Latest On-Chock ${escapeHtml(latest + latestZ)}</span>`;
+      html += `<span class="duty-strip-chip is-fdp${over}" title="Max FDP (OM-A Table ${escapeHtml(f.table.table)})">FDP ${escapeHtml(window.FTL.fmt(f.allowableFdpMins))}</span>`;
+      html += `<span class="duty-strip-chip is-fdp${over}" title="Latest on-chocks (IN) = report + max FDP${duty.latestOnLocal ? ` \u2022 ${duty.latestOnLocal} LT` : ''}">Latest IN ${escapeHtml(duty.latestOnUtc || '--:--')}Z</span>`;
     }
     return html;
   }
