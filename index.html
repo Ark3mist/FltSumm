@@ -833,8 +833,8 @@
 
               <div class="field-group" id="group-dep-delay-reason">
                 <div class="field-label-row">
-                  <span class="field-label">Departure Delay Timeline (UTC)<span class="req-star">*</span></span>
-                  <span class="field-hint">Reason + time (e.g. Late Pax Boarding. Door closed • 0030Z)</span>
+                  <span class="field-label">Departure Delay Reasons<span class="req-star">*</span></span>
+                  <span class="field-hint">Main Reason + Sub Reason @UTC</span>
                 </div>
                 <div class="delay-entries-list" id="dep-delay-list"></div>
                 <button type="button" class="btn btn-sm delay-add-entry-btn" id="btn-add-dep-delay">+ Add Delay Reason</button>
@@ -846,9 +846,9 @@
                 </label>
                 <textarea
                   id="dep-delay-addl"
-                  class="input-control delay-addl-input"
+                  class="input-control delay-addl-input uppercase-input"
                   rows="2"
-                  placeholder="Any further detail for ICC / ops (optional)"
+                  placeholder="ANY FURTHER DETAIL FOR ICC / OPS (OPTIONAL)"
                   maxlength="300"
                 ></textarea>
               </div>
@@ -863,8 +863,8 @@
 
               <div class="field-group" id="group-arr-delay-reason">
                 <div class="field-label-row">
-                  <span class="field-label">Arrival Delay Timeline (UTC)<span class="req-star">*</span></span>
-                  <span class="field-hint">Reason + time (e.g. Holding / Gate occupied • 0115Z)</span>
+                  <span class="field-label">Arrival Delay Reasons<span class="req-star">*</span></span>
+                  <span class="field-hint">Main Reason + Sub Reason @UTC</span>
                 </div>
                 <div class="delay-entries-list" id="arr-delay-list"></div>
                 <button type="button" class="btn btn-sm delay-add-entry-btn" id="btn-add-arr-delay">+ Add Delay Reason</button>
@@ -876,9 +876,9 @@
                 </label>
                 <textarea
                   id="arr-delay-addl"
-                  class="input-control delay-addl-input"
+                  class="input-control delay-addl-input uppercase-input"
                   rows="2"
-                  placeholder="Any further detail for ICC / ops (optional)"
+                  placeholder="ANY FURTHER DETAIL FOR ICC / OPS (OPTIONAL)"
                   maxlength="300"
                 ></textarea>
               </div>
@@ -1242,16 +1242,16 @@
     </form>
 
     <div class="tab-pane" id="tab-settings" role="tabpanel" aria-labelledby="tabbtn-settings" data-tab-label="Settings" hidden>
-      <section class="panel" aria-labelledby="heading-settings">
+      <!-- 5A. Standard Taxi Time -->
+      <section class="panel" id="panel-settings-taxi" aria-labelledby="heading-settings-taxi">
         <div class="panel-header">
           <div class="panel-heading-group">
-            <span class="section-tag mono">5</span>
-            <h2 class="panel-title" id="heading-settings">Settings</h2>
+            <span class="section-tag mono">5A</span>
+            <h2 class="panel-title" id="heading-settings-taxi">Standard Taxi Time</h2>
           </div>
           <span class="field-hint">Saved on this device &bull; applies to every sector</span>
         </div>
         <div class="panel-body">
-          <h3 class="settings-subtitle">Standard Taxi Time</h3>
           <div class="settings-grid">
             <div class="field-group">
               <label class="field-label" for="set-taxi-out">Taxi-Out (minutes)</label>
@@ -1288,13 +1288,23 @@
             </div>
           </div>
 
-
           <div class="settings-actions">
             <span class="field-hint" id="settings-status">Changes save automatically</span>
             <button type="button" class="btn btn-sm" id="btn-reset-settings">Reset to Defaults</button>
           </div>
+        </div>
+      </section>
 
-          <h3 class="settings-subtitle">Pre-Departure Tasks</h3>
+      <!-- 5B. Pre-Departure Task -->
+      <section class="panel" id="panel-settings-sop" aria-labelledby="heading-settings-sop">
+        <div class="panel-header">
+          <div class="panel-heading-group">
+            <span class="section-tag mono">5B</span>
+            <h2 class="panel-title" id="heading-settings-sop">Pre-Departure Task</h2>
+          </div>
+          <span class="field-hint">Default T-minus offsets &amp; sector checklist</span>
+        </div>
+        <div class="panel-body">
           <div class="sop-box" id="sop-box">
             <div class="sop-sub-head">
               <span class="field-label">T-Minus Offset Options</span>
@@ -1320,8 +1330,19 @@
             </div>
             <div class="field-hint">Loaded into 2B Pre-Departure on every new sector and on Start Fresh. Editing here does not change the current flight unless you tap Apply.</div>
           </div>
+        </div>
+      </section>
 
-          <h3 class="settings-subtitle">Storage &amp; App Cache (20 MB)</h3>
+      <!-- 5C. Storage & App Cache -->
+      <section class="panel" id="panel-settings-cache" aria-labelledby="heading-settings-cache">
+        <div class="panel-header">
+          <div class="panel-heading-group">
+            <span class="section-tag mono">5C</span>
+            <h2 class="panel-title" id="heading-settings-cache">Storage &amp; App Cache</h2>
+          </div>
+          <span class="field-hint mono">20 MB budget</span>
+        </div>
+        <div class="panel-body">
           <div class="storage-box" id="storage-box" aria-live="polite">
             <div class="storage-row"><span>App files (offline copy)</span><span class="mono" id="storage-app">&hellip;</span></div>
             <div class="storage-row" id="storage-ocr-row" hidden><span>OCR language data</span><span class="mono" id="storage-ocr">&hellip;</span></div>

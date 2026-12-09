@@ -1123,20 +1123,31 @@
     const eKey = delayEntriesKey(kind);
     const rKey = delayRemarksKey(kind);
     if (!Array.isArray(state[eKey]) || state[eKey].length === 0) {
-      const legacy = String(state[rKey] || '').trim();
-      state[eKey] = [{ reason: legacy, time: '' }];
+      const legacy = String(state[rKey] || '').trim().toUpperCase();
+      state[eKey] = [{ mainReason: legacy, subReason: '', time: '' }];
+    } else {
+      // Migrate earlier { reason, time } entries cleanly
+      state[eKey] = state[eKey].map((e) => ({
+        mainReason: String(e.mainReason !== undefined ? e.mainReason : e.reason || '').toUpperCase(),
+        subReason: String(e.subReason || '').toUpperCase(),
+        time: String(e.time || '')
+      }));
     }
     return state[eKey];
   }
 
   function formatDelayEntriesSummary(entries) {
-    const filled = (entries || []).filter((e) => e && (String(e.reason || '').trim() || String(e.time || '').trim()));
+    const filled = (entries || []).filter(
+      (e) => e && (String(e.mainReason || e.reason || '').trim() || String(e.subReason || '').trim() || String(e.time || '').trim())
+    );
     if (!filled.length) return '';
     return filled
       .map((e, idx) => {
-        const reason = String(e.reason || '').trim();
+        const main = String(e.mainReason !== undefined ? e.mainReason : e.reason || '').trim().toUpperCase();
+        const sub = String(e.subReason || '').trim().toUpperCase();
         const tTag = formatDelayTimeCompactZ(e.time);
-        const body = [reason, tTag].filter(Boolean).join(' ');
+        const subWithTime = [sub, tTag ? `@${tTag}` : ''].filter(Boolean).join(' ');
+        const body = main && subWithTime ? `${main} \u2014 ${subWithTime}` : main || subWithTime;
         return `${idx + 1}. ${body}`;
       })
       .join(' | ');
@@ -1154,47 +1165,72 @@
     if (!listEl) return;
     const entries = ensureDelayEntries(kind);
     const locked = Boolean(state.isClosed);
-    const placeholder =
+    const mainPh =
       kind === 'arr'
-        ? 'e.g., Holding 20m / Gate occupied'
-        : 'e.g., Late Pax Boarding. Door closed';
+        ? 'E.G., HOLDING / GATE OCCUPIED'
+        : 'E.G., LATE COMPLETION PAX BOARDING';
+    const subPh =
+      kind === 'arr'
+        ? 'E.G., BAY ASSIGNED'
+        : 'E.G., DOOR CLOSED / TOW TRUCK ARRIVE';
 
     listEl.innerHTML = entries
       .map(
         (entry, idx) => `
-      <div class="delay-entry-row" data-delay-kind="${kind}" data-delay-idx="${idx}">
-        <span class="delay-entry-num mono">${idx + 1}.</span>
-        <input
-          type="text"
-          class="input-control delay-entry-reason"
-          data-delay-field="reason"
-          value="${escapeHtml(entry.reason || '')}"
-          placeholder="${escapeHtml(placeholder)}"
-          maxlength="160"
-          autocomplete="off"
-          ${locked ? 'disabled' : ''}
-        >
-        <div class="delay-entry-time-wrap">
+      <div class="delay-entry-card" data-delay-kind="${kind}" data-delay-idx="${idx}">
+        <div class="delay-entry-head">
+          <span class="delay-entry-num mono">DELAY ${idx + 1}</span>
+          ${
+            entries.length > 1
+              ? `<button type="button" class="btn btn-sm delay-entry-remove" data-delay-remove="${idx}" aria-label="Remove delay ${idx + 1}" title="Remove" ${locked ? 'disabled' : ''}>&times;</button>`
+              : ''
+          }
+        </div>
+        <div class="delay-entry-field">
+          <span class="delay-entry-lbl">Main Reason</span>
           <input
             type="text"
-            class="input-control mono delay-entry-time"
-            data-delay-field="time"
-            value="${escapeHtml(entry.time || '')}"
-            placeholder="0030"
-            inputmode="numeric"
-            maxlength="5"
+            class="input-control uppercase-input delay-entry-reason"
+            data-delay-field="mainReason"
+            value="${escapeHtml(entry.mainReason || '')}"
+            placeholder="${escapeHtml(mainPh)}"
+            maxlength="140"
             autocomplete="off"
-            aria-label="Delay ${idx + 1} UTC time"
             ${locked ? 'disabled' : ''}
           >
-          <span class="delay-entry-z mono">Z</span>
-          <button type="button" class="btn btn-sm delay-entry-now mono" data-delay-now="${idx}" title="Stamp current UTC time" ${locked ? 'disabled' : ''}>NOW</button>
         </div>
-        ${
-          entries.length > 1
-            ? `<button type="button" class="btn btn-sm delay-entry-remove" data-delay-remove="${idx}" aria-label="Remove delay reason ${idx + 1}" title="Remove" ${locked ? 'disabled' : ''}>&times;</button>`
-            : '<span></span>'
-        }
+        <div class="delay-entry-field">
+          <span class="delay-entry-lbl">Sub Reason &amp; Time (UTC)</span>
+          <div class="delay-entry-sub-row">
+            <input
+              type="text"
+              class="input-control uppercase-input delay-entry-sub"
+              data-delay-field="subReason"
+              value="${escapeHtml(entry.subReason || '')}"
+              placeholder="${escapeHtml(subPh)}"
+              maxlength="140"
+              autocomplete="off"
+              ${locked ? 'disabled' : ''}
+            >
+            <div class="delay-entry-time-wrap">
+              <span class="delay-entry-at mono">@</span>
+              <input
+                type="text"
+                class="input-control mono delay-entry-time"
+                data-delay-field="time"
+                value="${escapeHtml(entry.time || '')}"
+                placeholder="0030"
+                inputmode="numeric"
+                maxlength="5"
+                autocomplete="off"
+                aria-label="Delay ${idx + 1} UTC time"
+                ${locked ? 'disabled' : ''}
+              >
+              <span class="delay-entry-z mono">Z</span>
+              <button type="button" class="btn btn-sm delay-entry-now mono" data-delay-now="${idx}" title="Stamp current UTC time" ${locked ? 'disabled' : ''}>NOW</button>
+            </div>
+          </div>
+        </div>
       </div>`
       )
       .join('');
@@ -1211,13 +1247,25 @@
       if (state.isClosed) return;
       const input = e.target.closest('[data-delay-field]');
       if (!input) return;
-      const row = input.closest('.delay-entry-row');
-      if (!row) return;
-      const idx = Number(row.getAttribute('data-delay-idx'));
+      const card = input.closest('.delay-entry-card');
+      if (!card) return;
+      const idx = Number(card.getAttribute('data-delay-idx'));
       const field = input.getAttribute('data-delay-field');
       const entries = ensureDelayEntries(kind);
       if (!entries[idx]) return;
-      entries[idx][field] = input.value;
+      if (field === 'mainReason' || field === 'subReason') {
+        const pos = input.selectionStart;
+        const upper = input.value.toUpperCase();
+        if (input.value !== upper) {
+          input.value = upper;
+          if (pos !== null) {
+            try { input.setSelectionRange(pos, pos); } catch (_) { /* ignore */ }
+          }
+        }
+        entries[idx][field] = upper;
+      } else {
+        entries[idx][field] = input.value;
+      }
       input.classList.remove('is-invalid');
       syncDelayRemarksFromEntries(kind);
       recalculateAndRender();
@@ -1227,9 +1275,9 @@
     listEl.addEventListener('focusout', (e) => {
       const input = e.target.closest('[data-delay-field="time"]');
       if (!input) return;
-      const row = input.closest('.delay-entry-row');
-      if (!row) return;
-      const idx = Number(row.getAttribute('data-delay-idx'));
+      const card = input.closest('.delay-entry-card');
+      if (!card) return;
+      const idx = Number(card.getAttribute('data-delay-idx'));
       const entries = ensureDelayEntries(kind);
       if (!entries[idx]) return;
       const norm = normalizeDelayTime(input.value);
@@ -1273,7 +1321,7 @@
       addBtn.addEventListener('click', () => {
         if (state.isClosed) return;
         const entries = ensureDelayEntries(kind);
-        entries.push({ reason: '', time: '' });
+        entries.push({ mainReason: '', subReason: '', time: '' });
         renderDelayEntriesList(kind);
         const inputs = listEl.querySelectorAll('.delay-entry-reason');
         if (inputs.length) inputs[inputs.length - 1].focus();
@@ -7424,7 +7472,15 @@
     const bindDelayText = (el, key) => {
       if (!el) return;
       el.addEventListener('input', () => {
-        state[key] = el.value;
+        const pos = el.selectionStart;
+        const upper = el.value.toUpperCase();
+        if (el.value !== upper) {
+          el.value = upper;
+          if (pos !== null) {
+            try { el.setSelectionRange(pos, pos); } catch (_) { /* ignore */ }
+          }
+        }
+        state[key] = upper;
         el.classList.remove('is-invalid');
         recalculateAndRender();
         saveActiveFlight();
