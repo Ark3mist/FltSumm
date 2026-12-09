@@ -7936,6 +7936,7 @@
       btn.setAttribute('title', 'Minimise / expand section');
       btn.innerHTML = '<span class="pa-collapse-sign mono" aria-hidden="true">&minus;</span>';
       header.appendChild(btn);
+      header.classList.add('has-collapse');
 
       const signEl = btn.querySelector('.pa-collapse-sign');
       const titleEl = header.querySelector('.panel-title');

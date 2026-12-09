@@ -5217,6 +5217,73 @@ select.ms-offset {
   justify-content: center;
 }
 
+/* Minimise button always sits on the title row, right-aligned and vertically centred on it.
+   Wide: one row (title | extras | button); extras shrink and wrap inside their own box.
+   Narrow: title + button share row 1; hints/actions drop to row 2. */
+.panel > .panel-header.has-collapse {
+  flex-wrap: nowrap;
+}
+
+.panel-header.has-collapse > .panel-heading-group {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.panel-header.has-collapse > :not(.panel-heading-group):not(.panel-collapse-btn) {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.panel-header.has-collapse > .panel-collapse-btn {
+  order: 99;
+  margin-left: 0;
+}
+
+.panel-header.has-collapse .panel-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .panel > .panel-header.has-collapse {
+    flex-wrap: wrap;
+    row-gap: 0.5rem;
+  }
+
+  .panel-header.has-collapse > .panel-heading-group {
+    order: 0;
+    flex: 1 1 calc(100% - 34px - 0.75rem);
+  }
+
+  .panel-header.has-collapse > .panel-collapse-btn {
+    order: 1;
+  }
+
+  .panel-header.has-collapse > :not(.panel-heading-group):not(.panel-collapse-btn) {
+    order: 2;
+  }
+}
+
+/* 2B: short title + one button fit a single row on phones 375px and wider */
+@media (min-width: 375px) and (max-width: 640px) {
+  .ms-panel > .panel-header.has-collapse {
+    flex-wrap: nowrap;
+  }
+
+  .ms-panel > .panel-header.has-collapse > .panel-heading-group {
+    flex: 1 1 auto;
+  }
+
+  .ms-panel > .panel-header.has-collapse > #btn-ms-add {
+    order: 1;
+    flex-shrink: 0;
+  }
+
+  .ms-panel > .panel-header.has-collapse > .panel-collapse-btn {
+    order: 2;
+  }
+}
+
 .panel.is-collapsed > .panel-body {
   display: none !important;
 }
