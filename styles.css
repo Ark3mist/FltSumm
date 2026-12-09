@@ -5796,3 +5796,13 @@ input.ms-time.is-invalid {
 .duty-strip-chip.is-fdp.is-over {
   color: var(--color-status-warning);
 }
+
+/* Duty Time: green box */
+.duty-time-item.is-duty {
+  border-color: var(--color-status-nominal-border);
+  background: var(--color-status-nominal-bg);
+}
+
+.duty-time-item.is-duty strong {
+  color: var(--color-status-nominal);
+}

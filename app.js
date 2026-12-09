@@ -798,6 +798,8 @@
     // Delays are only declared on actual (non-plan) OUT / IN times
     const isDepDelayed = depVariance !== null && depVariance > 0 && !isPlan('out', s);
     const isArrDelayed = arrVariance !== null && arrVariance > 0 && !isPlan('in', s);
+    // Arrival delay no larger than the departure delay = consequential: no own reason needed
+    const isArrConsequential = isArrDelayed && isDepDelayed && arrVariance <= depVariance;
 
     // Fuel calculations & validation
     const fOffChocks = parseFuelValue(s.fuelOffChocks);
@@ -872,6 +874,7 @@
       arrVariance,
       isDepDelayed,
       isArrDelayed,
+      isArrConsequential,
       fuelErrors,
       taxiFuel,
       taxiInFuel,
@@ -1764,6 +1767,9 @@
     const why = String(reason || '').trim();
     if (why) {
       chip.innerHTML = `+${variance}m${extraTag} \u2022 ${escapeHtml(why)}`;
+      chip.classList.add('is-set');
+    } else if (consequential) {
+      chip.innerHTML = `+${variance}m${extraTag} \u2022 Consequential \u2014 no reason required`;
       chip.classList.add('is-set');
     } else {
       chip.innerHTML = `+${variance}m${extraTag} DELAY \u2022 Tap to enter reason`;
@@ -3872,6 +3878,8 @@
           : escapeHtml(formatDelayDuration(m.arrVariance));
     }
     renderDelayChip(dom.arrDelayChip, dom.groupIn, m.isArrDelayed, m.arrVariance, state.arrDelayRemarks, extraArrDelay, consArrDelay);
+    const arrStar = document.getElementById('arr-delay-req-star');
+    if (arrStar) arrStar.hidden = !!m.isArrConsequential;
     const arrOnTime = m.arrVariance !== null && m.arrVariance <= 0 && !isPlan('in');
     dom.groupIn.classList.toggle('is-ontime', arrOnTime);
     dom.tileArrVariance.classList.toggle('is-ontime', arrOnTime);
@@ -4009,7 +4017,7 @@
         `Departure Delay Reason is required because Off-Chocks exceeds STD by +${m.depVariance} mins.`
       );
     }
-    if (m.isArrDelayed && !String(state.arrDelayRemarks || '').trim()) {
+    if (m.isArrDelayed && !m.isArrConsequential && !String(state.arrDelayRemarks || '').trim()) {
       const arrEl = (dom.arrDelayList && dom.arrDelayList.querySelector('.delay-entry-reason')) || dom.arrDelayList || dom.arrDelayRemarks;
       flagInvalid(
         arrEl,
@@ -4984,7 +4992,7 @@
       : '--';
 
     const arrDelayDesc = m.isArrDelayed
-      ? `+${m.arrVariance} mins — ${rec.arrDelayRemarks || 'Reason not entered'}${rec.arrDelayAddl ? ` (${rec.arrDelayAddl})` : ''}`
+      ? `+${m.arrVariance} mins — ${rec.arrDelayRemarks || (m.isArrConsequential ? CONS_DELAY_TEXT : 'Reason not entered')}${rec.arrDelayAddl ? ` (${rec.arrDelayAddl})` : ''}`
       : m.arrVariance !== null
       ? `On Time / Early (${m.arrVariance <= 0 ? `${m.arrVariance} mins` : '0 mins'})`
       : '--';
@@ -5295,7 +5303,7 @@
       ? `DELAYED +${m.depVariance} mins | Reason: ${rec.depDelayRemarks || '--'}${rec.depDelayAddl ? ` | Remarks: ${rec.depDelayAddl}` : ''}`
       : `ON TIME / EARLY (${m.depVariance !== null ? `${m.depVariance} mins vs STD` : '--'})`;
     const arrText = m.isArrDelayed
-      ? `DELAYED +${m.arrVariance} mins | Reason: ${rec.arrDelayRemarks || '--'}${rec.arrDelayAddl ? ` | Remarks: ${rec.arrDelayAddl}` : ''}`
+      ? `DELAYED +${m.arrVariance} mins | Reason: ${rec.arrDelayRemarks || (m.isArrConsequential ? CONS_DELAY_TEXT : '--')}${rec.arrDelayAddl ? ` | Remarks: ${rec.arrDelayAddl}` : ''}`
       : `ON TIME / EARLY (${m.arrVariance !== null ? `${m.arrVariance} mins vs STA` : '--'})`;
 
     drawFullRow('Departure vs STD', depText, m.isDepDelayed);
@@ -6637,7 +6645,9 @@
     return { day: { date, sectors }, sectors, dayNumber: null, isDuty: false };
   }
 
-  function formatDelayCell(variance, isDelayed, code, remarks) {
+  const CONS_DELAY_TEXT = 'Consequential (dep delay)';
+
+  function formatDelayCell(variance, isDelayed, code, remarks, fallback) {
     const rem = String(remarks || '').trim();
     if (variance === null || variance === undefined) {
       return { short: rem ? `-- \u2014 Remarks: ${rem}` : '--', head: '--', reason: '', remarks: rem, isDelayed: false };
@@ -6648,7 +6658,7 @@
     }
     const head = `+${variance}m`;
     // 'code' carries the free-text delay reason; 'remarks' the optional additional remarks
-    const reason = String(code || '').trim() || 'Reason not entered';
+    const reason = String(code || '').trim() || fallback || 'Reason not entered';
     return {
       short: `${head} \u2014 ${reason}${rem ? ` \u2014 Remarks: ${rem}` : ''}`,
       head,
@@ -6826,7 +6836,8 @@
     const repSub = mode === 'utc' ? lt(duty.reportLocal) : z(duty.reportUtc);
     const endMain = mode === 'utc' ? z(duty.endUtc) : lt(duty.endLocal);
     const endSub = mode === 'utc' ? lt(duty.endLocal) : z(duty.endUtc);
-    const f = duty.ftl && duty.ftl.ok ? duty.ftl : null;
+    // FDP boxes live in Duty Summary - All Sectors (utc) only; the Delay Reason panel stays ICC-only
+    const f = mode === 'utc' && duty.ftl && duty.ftl.ok ? duty.ftl : null;
     const F = window.FTL;
     const crewName = duty.crew === 'CC' ? 'Cabin Crew' : 'Flight Crew';
     const showRest = mode === 'utc';
@@ -6842,7 +6853,7 @@
         <div class="duty-time-banner${f ? ' has-ftl' : ''}${f && showRest ? ' has-rest' : ''}">
           <div class="duty-time-item is-key"><span class="icc-meta-label">Reporting${duty.depStation ? ` • ${escapeHtml(duty.depStation)}` : ''}</span><strong class="mono">${escapeHtml(repMain)}</strong><span class="duty-time-sub mono">${escapeHtml(repSub)}${duty.reportNote ? ` • ${escapeHtml(duty.reportNote)}` : ''}</span></div>
           <div class="duty-time-item is-key"><span class="icc-meta-label">End Duty${duty.isPlanned ? ' (planned)' : ''}${duty.arrStation ? ` • ${escapeHtml(duty.arrStation)}` : ''}</span><strong class="mono">${escapeHtml(endMain)}</strong><span class="duty-time-sub mono">${escapeHtml(endSub)}</span></div>
-          <div class="duty-time-item"><span class="icc-meta-label">Duty Time</span><strong class="mono">${escapeHtml(duty.duration || '--:--')}</strong><span class="duty-time-sub">${duty.isPlanned ? 'Projected from last STA' : `Last IN ${escapeHtml(duty.lastFlight)} + ${duty.postMins} min`}</span></div>
+          <div class="duty-time-item is-duty"><span class="icc-meta-label">Duty Time</span><strong class="mono">${escapeHtml(duty.duration || '--:--')}</strong><span class="duty-time-sub">${duty.isPlanned ? 'Projected from last STA' : `Last IN ${escapeHtml(duty.lastFlight)} + ${duty.postMins} min`}</span></div>
           ${fdpItem}
         </div>
       </div>`;
@@ -6921,7 +6932,7 @@
       const arrIata = sec.arrIata || (CR ? CR.resolveIataFromIcao(sec.arrIcao) : '') || sec.arrIcao || '---';
 
       const depDly = formatDelayCell(m.depVariance, m.isDepDelayed, sec.depDelayRemarks, sec.depDelayAddl);
-      const arrDly = formatDelayCell(m.arrVariance, m.isArrDelayed, sec.arrDelayRemarks, sec.arrDelayAddl);
+      const arrDly = formatDelayCell(m.arrVariance, m.isArrDelayed, sec.arrDelayRemarks, sec.arrDelayAddl, m.isArrConsequential ? CONS_DELAY_TEXT : '');
 
       return {
         index: idx + 1,

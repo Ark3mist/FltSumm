@@ -864,7 +864,7 @@
 
               <div class="field-group" id="group-arr-delay-reason">
                 <div class="field-label-row">
-                  <span class="field-label">Arrival Delay Reasons<span class="req-star">*</span></span>
+                  <span class="field-label">Arrival Delay Reasons<span class="req-star" id="arr-delay-req-star">*</span></span>
                   <span class="field-hint">Main Reason + Sub Reason @UTC</span>
                 </div>
                 <div class="delay-entries-list" id="arr-delay-list"></div>
@@ -1120,12 +1120,12 @@
 
       <div class="tab-pane" id="tab-summary" role="tabpanel" aria-labelledby="tabbtn-summary" data-tab-label="Summary" hidden>
 
-      <!-- Day Summary / ICC Delay Report Panel -->
+      <!-- 4A Delay Reason (ICC) Panel -->
       <section class="panel icc-day-panel" id="day-summary-view" aria-labelledby="heading-icc-summary">
         <div class="panel-header">
           <div class="panel-heading-group">
-            <span class="section-tag mono">4</span>
-            <h2 class="panel-title" id="heading-icc-summary">Duty Summary &mdash; ICC Delay Report</h2>
+            <span class="section-tag mono">4A</span>
+            <h2 class="panel-title" id="heading-icc-summary">Delay Reason</h2>
           </div>
           <div class="icc-day-actions">
             <button type="button" class="btn btn-sm btn-primary" id="btn-icc-show-screen">Show ICC</button>
@@ -1140,7 +1140,7 @@
       <section class="panel" id="day-flight-summary-view" aria-labelledby="heading-day-flight-summary">
         <div class="panel-header">
           <div class="panel-heading-group">
-            <span class="section-tag mono">DAY</span>
+            <span class="section-tag mono">4B</span>
             <h2 class="panel-title" id="heading-day-flight-summary">Duty Summary &mdash; All Sectors</h2>
           </div>
           <span class="field-hint">UTC &bull; totals across every sector of the day</span>
@@ -1152,7 +1152,7 @@
       <section class="panel" aria-labelledby="heading-summary">
         <div class="panel-header">
           <div class="panel-heading-group">
-            <span class="section-tag mono">4A</span>
+            <span class="section-tag mono">4C</span>
             <h2 class="panel-title" id="heading-summary">Close Out: <span id="closeout-flight-label">Current Sector</span></h2>
           </div>
           <span class="readiness-pill mono" id="summary-readiness-pill">--</span>
