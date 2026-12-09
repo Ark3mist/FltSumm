@@ -4229,10 +4229,10 @@
     if (dutyDay && ext.flightNumber) {
       const day = dutyDay.days[dutyDay.activeDayIndex];
       if (day && Array.isArray(day.sectors)) {
+        const canonFlt = (f) => String(f || '').replace(/\s+/g, '').toUpperCase().replace(/^MH(?=\d)/, 'MAS');
         const targetFlt = ext.flightNumber.replace(/\s+/g, '').toUpperCase();
-        const matchIdx = day.sectors.findIndex(
-          (s) => String(s.flightNumber || '').replace(/\s+/g, '').toUpperCase() === targetFlt
-        );
+        const targetCanon = canonFlt(targetFlt);
+        const matchIdx = day.sectors.findIndex((s) => canonFlt(s.flightNumber) === targetCanon);
         if (matchIdx >= 0 && matchIdx !== dutyDay.activeSectorIndex) {
           if (!day.sectors[matchIdx].isClosed) {
             switchDutySector(matchIdx, { silent: true });

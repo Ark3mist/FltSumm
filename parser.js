@@ -28,15 +28,16 @@
    * Customizable Regex Dictionary for Airline OFP Formats
    */
   const OFP_PATTERNS = {
-    // 1. Flight Number (e.g., BAW117, LH 400, FLT NO: UAL901, (FPL-AFR006-IS)
+    // 1. Flight Number (e.g., MAS1436, BAW117, LH 400, FLT NO: UAL901, (FPL-MAS180-IS))
     flightNumber: [
-      // Page header "<FLT>/<DDMMMYY>/<STD>/<DEP>-<ARR>" (e.g., MH 180/27Nov26/1340/KUL-MAA)
-      /\b((?:[A-Z]{2,3}|[A-Z]\d|\d[A-Z])\s?\d{1,4}[A-Z]?)\s*\/\s*\d{1,2}[A-Z]{3}\d{2,4}\s*\/\s*\d{4}\s*\/\s*[A-Z]{3,4}-[A-Z]{3,4}\b/i,
       /\(FPL-([A-Z0-9]{2,3}\d{1,4}[A-Z]?)-[ISVG]/i,
+      /\b(MAS\s?\d{1,4}[A-Z]?)\b/i,
+      /\b([A-Z]{2,3}\s?\d{1,4}[A-Z]?)\s+OFP\s+\d+\b/i,
+      /\bOFP\s+\d+\s+([A-Z]{2,3}\s?\d{1,4}[A-Z]?)\b/i,
       /(?:FLT\s*(?:NO|NBR|#)?|FLIGHT(?:\s*NO)?|CALLSIGN|CS)\s*[:./-]?\s*([A-Z]{2,3}\s?\d{1,4}[A-Z]?)\b/i,
       /\b([A-Z]{3}\d{1,4}[A-Z]?)\s*\/\s*\d{2}[A-Z]{3}\d{2,4}\b/i,
-      /\b([A-Z]{2,3}\s?\d{1,4}[A-Z]?)\s+OFP\s+\d+\b/i,
-      /\bOFP\s+\d+\s+([A-Z]{2,3}\s?\d{1,4}[A-Z]?)\b/i
+      // Page header "<FLT>/<DDMMMYY>/<STD>/<DEP>-<ARR>" (e.g., MH 180/27Nov26/1340/KUL-MAA)
+      /\b((?:[A-Z]{2,3}|[A-Z]\d|\d[A-Z])\s?\d{1,4}[A-Z]?)\s*\/\s*\d{1,2}[A-Z]{3}\d{2,4}\s*\/\s*\d{4}\s*\/\s*[A-Z]{3,4}-[A-Z]{3,4}\b/i
     ],
 
     // 2. UTC Date (e.g., 2026-11-30, 30NOV26, 30 NOV 2026, DOF/261130)
@@ -87,8 +88,8 @@
     ],
 
     // DEP/DEST block with ICAO/IATA + scheduled UTC time
-    // (e.g., "WMKK/KUL 1340 UTC   VOMM/MAA 1735 UTC") -> DEP, STD, ARR, STA
-    stationTimePair: /\b([A-Z]{4})\/[A-Z]{3}\s+([01]\d|2[0-3])([0-5]\d)\s*(?:UTC|Z)\b[\s\S]{0,120}?\b([A-Z]{4})\/[A-Z]{3}\s+([01]\d|2[0-3])([0-5]\d)\s*(?:UTC|Z)\b/,
+    // (e.g., "WMKK/KUL 0845 UTC   WMKC/KBR 0950 UTC") -> DEP, STD, ARR, STA
+    stationTimePair: /\b([A-Z]{4})\s*\/\s*[A-Z]{3}\s+([01]\d|2[0-3]):?([0-5]\d)\s*(?:UTC|Z)\b[\s\S]{0,160}?\b([A-Z]{4})\s*\/\s*[A-Z]{3}\s+([01]\d|2[0-3]):?([0-5]\d)\s*(?:UTC|Z)\b/i,
 
     // ICAO ATS Flight Plan strip: -(DEP)(EOBT) ... -(ARR)(EET)
     fplStrip: /\(FPL-[A-Z0-9]+-[A-Z]+[\s\S]{0,160}?-\s*([A-Z]{4})(\d{4})\b[\s\S]{0,600}?-\s*([A-Z]{4})(\d{4})\b/i,
@@ -331,11 +332,11 @@
       };
     }
 
-    // 1. Flight Number
+    // 1. Flight Number (standardize Malaysia Airlines IATA MH -> ICAO MAS)
     for (const pattern of OFP_PATTERNS.flightNumber) {
       const m = text.match(pattern);
       if (m && m[1]) {
-        extracted.flightNumber = m[1].replace(/\s+/g, '').toUpperCase();
+        extracted.flightNumber = m[1].replace(/\s+/g, '').toUpperCase().replace(/^MH(?=\d)/, 'MAS');
         break;
       }
     }
@@ -356,8 +357,8 @@
     const fplMatch = text.match(OFP_PATTERNS.fplStrip);
     const stnMatch = text.match(OFP_PATTERNS.stationTimePair);
     if (stnMatch && isLikelyIcao(stnMatch[1]) && isLikelyIcao(stnMatch[4]) && stnMatch[1] !== stnMatch[4]) {
-      extracted.depIcao = stnMatch[1];
-      extracted.arrIcao = stnMatch[4];
+      extracted.depIcao = stnMatch[1].toUpperCase();
+      extracted.arrIcao = stnMatch[4].toUpperCase();
     }
     for (const pattern of OFP_PATTERNS.routePair) {
       if (extracted.depIcao && extracted.arrIcao) break;
@@ -410,7 +411,7 @@
         break;
       }
     }
-    if (!extracted.std && stnMatch && stnMatch[1] === extracted.depIcao) {
+    if (!extracted.std && stnMatch && stnMatch[1].toUpperCase() === extracted.depIcao) {
       extracted.std = `${stnMatch[2]}:${stnMatch[3]}`;
     }
     if (!extracted.std && fplMatch && fplMatch[2]) {
@@ -431,7 +432,7 @@
         break;
       }
     }
-    if (!extracted.sta && stnMatch && stnMatch[4] === extracted.arrIcao) {
+    if (!extracted.sta && stnMatch && stnMatch[4].toUpperCase() === extracted.arrIcao) {
       extracted.sta = `${stnMatch[5]}:${stnMatch[6]}`;
     }
     // Fallback: if FPL strip gives EOBT + EET and STA wasn't explicitly printed, estimate STA = STD + EET + 15m taxi
@@ -451,12 +452,17 @@
         break;
       }
     }
-    // 6c. Planned Block Time (duration HH:MM)
-    for (const pattern of OFP_PATTERNS.plannedBlockTime) {
-      const m = text.match(pattern);
-      if (m && Number(m[1]) < 24 && Number(m[2]) < 60) {
-        extracted.plannedBlockTime = `${String(m[1]).padStart(2, '0')}:${m[2]}`;
-        break;
+
+    // 6c. Planned Block Time = Dest Time − Dep Time (with 00:00Z midnight rollover; ignore printed OFP BLK TIME)
+    if (extracted.std && extracted.sta) {
+      const [dh, dm] = extracted.std.split(':').map(Number);
+      const [ah, am] = extracted.sta.split(':').map(Number);
+      if ([dh, dm, ah, am].every(Number.isFinite)) {
+        let diffMins = (ah * 60 + am) - (dh * 60 + dm);
+        if (diffMins <= 0) diffMins += 1440;
+        if (diffMins > 0 && diffMins < 1440) {
+          extracted.plannedBlockTime = `${String(Math.floor(diffMins / 60)).padStart(2, '0')}:${String(diffMins % 60).padStart(2, '0')}`;
+        }
       }
     }
 
