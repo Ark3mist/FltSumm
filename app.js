@@ -336,9 +336,11 @@
       depDelayCode: '',
       depDelayRemarks: '',
       depDelayAddl: '',
+      depDelayEntries: [],
       arrDelayCode: '',
       arrDelayRemarks: '',
       arrDelayAddl: '',
+      arrDelayEntries: [],
       fuelUnit: 'kg',
       fuelOffChocks: '',
       fuelTakeoff: '',
@@ -557,11 +559,15 @@
     dom.depDelayPill = document.getElementById('dep-delay-pill');
     dom.depDelayAddl = document.getElementById('dep-delay-addl');
     dom.depDelayRemarks = document.getElementById('dep-delay-remarks');
+    dom.depDelayList = document.getElementById('dep-delay-list');
+    dom.btnAddDepDelay = document.getElementById('btn-add-dep-delay');
 
     dom.arrDelayCard = document.getElementById('arr-delay-card');
     dom.arrDelayPill = document.getElementById('arr-delay-pill');
     dom.arrDelayAddl = document.getElementById('arr-delay-addl');
     dom.arrDelayRemarks = document.getElementById('arr-delay-remarks');
+    dom.arrDelayList = document.getElementById('arr-delay-list');
+    dom.btnAddArrDelay = document.getElementById('btn-add-arr-delay');
 
     // Fuel
     dom.btnUnitKg = document.getElementById('btn-unit-kg');
@@ -1086,14 +1092,205 @@
     if (state.planFilled && state.planFilled[key]) state.planFilled[key] = false;
   }
 
+  function delayEntriesKey(kind) {
+    return kind === 'arr' ? 'arrDelayEntries' : 'depDelayEntries';
+  }
+
+  function delayRemarksKey(kind) {
+    return kind === 'arr' ? 'arrDelayRemarks' : 'depDelayRemarks';
+  }
+
+  function normalizeDelayTime(raw) {
+    const digits = String(raw || '').replace(/\D/g, '').slice(0, 4);
+    if (digits.length === 4) {
+      const hh = Number(digits.slice(0, 2));
+      const mm = Number(digits.slice(2, 4));
+      if (hh < 24 && mm < 60) return `${digits.slice(0, 2)}:${digits.slice(2, 4)}`;
+    }
+    return String(raw || '').trim();
+  }
+
+  function formatDelayTimeCompactZ(raw) {
+    const norm = normalizeDelayTime(raw);
+    const m = norm.match(/^(\d{2}):(\d{2})$/);
+    if (m) return `${m[1]}${m[2]}Z`;
+    const digits = String(raw || '').replace(/\D/g, '');
+    if (digits.length === 4) return `${digits}Z`;
+    return norm ? `${norm.replace(/Z$/i, '')}Z` : '';
+  }
+
+  function ensureDelayEntries(kind) {
+    const eKey = delayEntriesKey(kind);
+    const rKey = delayRemarksKey(kind);
+    if (!Array.isArray(state[eKey]) || state[eKey].length === 0) {
+      const legacy = String(state[rKey] || '').trim();
+      state[eKey] = [{ reason: legacy, time: '' }];
+    }
+    return state[eKey];
+  }
+
+  function formatDelayEntriesSummary(entries) {
+    const filled = (entries || []).filter((e) => e && (String(e.reason || '').trim() || String(e.time || '').trim()));
+    if (!filled.length) return '';
+    return filled
+      .map((e, idx) => {
+        const reason = String(e.reason || '').trim();
+        const tTag = formatDelayTimeCompactZ(e.time);
+        const body = [reason, tTag].filter(Boolean).join(' ');
+        return `${idx + 1}. ${body}`;
+      })
+      .join(' | ');
+  }
+
+  function syncDelayRemarksFromEntries(kind) {
+    const eKey = delayEntriesKey(kind);
+    const rKey = delayRemarksKey(kind);
+    state[rKey] = formatDelayEntriesSummary(state[eKey]);
+  }
+
+  function renderDelayEntriesList(kind) {
+    const listEl = kind === 'arr' ? dom.arrDelayList : dom.depDelayList;
+    const addBtn = kind === 'arr' ? dom.btnAddArrDelay : dom.btnAddDepDelay;
+    if (!listEl) return;
+    const entries = ensureDelayEntries(kind);
+    const locked = Boolean(state.isClosed);
+    const placeholder =
+      kind === 'arr'
+        ? 'e.g., Holding 20m / Gate occupied'
+        : 'e.g., Late Pax Boarding. Door closed';
+
+    listEl.innerHTML = entries
+      .map(
+        (entry, idx) => `
+      <div class="delay-entry-row" data-delay-kind="${kind}" data-delay-idx="${idx}">
+        <span class="delay-entry-num mono">${idx + 1}.</span>
+        <input
+          type="text"
+          class="input-control delay-entry-reason"
+          data-delay-field="reason"
+          value="${escapeHtml(entry.reason || '')}"
+          placeholder="${escapeHtml(placeholder)}"
+          maxlength="160"
+          autocomplete="off"
+          ${locked ? 'disabled' : ''}
+        >
+        <div class="delay-entry-time-wrap">
+          <input
+            type="text"
+            class="input-control mono delay-entry-time"
+            data-delay-field="time"
+            value="${escapeHtml(entry.time || '')}"
+            placeholder="0030"
+            inputmode="numeric"
+            maxlength="5"
+            autocomplete="off"
+            aria-label="Delay ${idx + 1} UTC time"
+            ${locked ? 'disabled' : ''}
+          >
+          <span class="delay-entry-z mono">Z</span>
+          <button type="button" class="btn btn-sm delay-entry-now mono" data-delay-now="${idx}" title="Stamp current UTC time" ${locked ? 'disabled' : ''}>NOW</button>
+        </div>
+        ${
+          entries.length > 1
+            ? `<button type="button" class="btn btn-sm delay-entry-remove" data-delay-remove="${idx}" aria-label="Remove delay reason ${idx + 1}" title="Remove" ${locked ? 'disabled' : ''}>&times;</button>`
+            : '<span></span>'
+        }
+      </div>`
+      )
+      .join('');
+
+    if (addBtn) addBtn.disabled = locked;
+  }
+
+  function bindDelayEntriesList(kind) {
+    const listEl = kind === 'arr' ? dom.arrDelayList : dom.depDelayList;
+    const addBtn = kind === 'arr' ? dom.btnAddArrDelay : dom.btnAddDepDelay;
+    if (!listEl) return;
+
+    listEl.addEventListener('input', (e) => {
+      if (state.isClosed) return;
+      const input = e.target.closest('[data-delay-field]');
+      if (!input) return;
+      const row = input.closest('.delay-entry-row');
+      if (!row) return;
+      const idx = Number(row.getAttribute('data-delay-idx'));
+      const field = input.getAttribute('data-delay-field');
+      const entries = ensureDelayEntries(kind);
+      if (!entries[idx]) return;
+      entries[idx][field] = input.value;
+      input.classList.remove('is-invalid');
+      syncDelayRemarksFromEntries(kind);
+      recalculateAndRender();
+      saveActiveFlight();
+    });
+
+    listEl.addEventListener('focusout', (e) => {
+      const input = e.target.closest('[data-delay-field="time"]');
+      if (!input) return;
+      const row = input.closest('.delay-entry-row');
+      if (!row) return;
+      const idx = Number(row.getAttribute('data-delay-idx'));
+      const entries = ensureDelayEntries(kind);
+      if (!entries[idx]) return;
+      const norm = normalizeDelayTime(input.value);
+      if (norm !== input.value) {
+        input.value = norm;
+        entries[idx].time = norm;
+        syncDelayRemarksFromEntries(kind);
+        recalculateAndRender();
+        saveActiveFlight();
+      }
+    });
+
+    listEl.addEventListener('click', (e) => {
+      if (state.isClosed) return;
+      const nowBtn = e.target.closest('[data-delay-now]');
+      if (nowBtn) {
+        const idx = Number(nowBtn.getAttribute('data-delay-now'));
+        const entries = ensureDelayEntries(kind);
+        if (!entries[idx]) return;
+        entries[idx].time = getCurrentUTCHHMM();
+        syncDelayRemarksFromEntries(kind);
+        renderDelayEntriesList(kind);
+        recalculateAndRender();
+        saveActiveFlight();
+        return;
+      }
+      const remBtn = e.target.closest('[data-delay-remove]');
+      if (remBtn) {
+        const idx = Number(remBtn.getAttribute('data-delay-remove'));
+        const entries = ensureDelayEntries(kind);
+        if (entries.length <= 1) return;
+        entries.splice(idx, 1);
+        syncDelayRemarksFromEntries(kind);
+        renderDelayEntriesList(kind);
+        recalculateAndRender();
+        saveActiveFlight();
+      }
+    });
+
+    if (addBtn) {
+      addBtn.addEventListener('click', () => {
+        if (state.isClosed) return;
+        const entries = ensureDelayEntries(kind);
+        entries.push({ reason: '', time: '' });
+        renderDelayEntriesList(kind);
+        const inputs = listEl.querySelectorAll('.delay-entry-reason');
+        if (inputs.length) inputs[inputs.length - 1].focus();
+      });
+    }
+  }
+
   function openDelayModal(kind) {
     if (kind !== 'dep' && kind !== 'arr') return;
     dom.depDelayCard.hidden = kind !== 'dep';
     dom.arrDelayCard.hidden = kind !== 'arr';
+    renderDelayEntriesList(kind);
     dom.delayModal.hidden = false;
     dom.delayModal.setAttribute('data-kind', kind);
-    const sel = kind === 'dep' ? dom.depDelayRemarks : dom.arrDelayRemarks;
-    setTimeout(() => sel.focus(), 0);
+    const listEl = kind === 'dep' ? dom.depDelayList : dom.arrDelayList;
+    const firstInput = listEl && listEl.querySelector('.delay-entry-reason');
+    if (firstInput) setTimeout(() => firstInput.focus(), 0);
   }
 
   function closeDelayModal() {
@@ -1183,6 +1380,11 @@
     if (!el) return;
     const pane = el.closest('.tab-pane');
     if (pane) switchTab(pane.id.replace('tab-', ''), { scroll: false });
+    const collapsedPanel = el.closest('.panel.is-collapsed');
+    if (collapsedPanel) {
+      const btn = collapsedPanel.querySelector(':scope > .panel-header .panel-collapse-btn, :scope > .panel-header #btn-pa-collapse');
+      if (btn) btn.click();
+    }
     if (el.closest('#delay-modal')) {
       openDelayModal(el.closest('#arr-delay-card') ? 'arr' : 'dep');
       return;
@@ -3046,9 +3248,11 @@
     dom.oooiIn.value = state.in || '';
 
     if (dom.depDelayAddl) dom.depDelayAddl.value = state.depDelayAddl || '';
-    dom.depDelayRemarks.value = state.depDelayRemarks || '';
+    if (dom.depDelayRemarks) dom.depDelayRemarks.value = state.depDelayRemarks || '';
+    renderDelayEntriesList('dep');
     if (dom.arrDelayAddl) dom.arrDelayAddl.value = state.arrDelayAddl || '';
-    dom.arrDelayRemarks.value = state.arrDelayRemarks || '';
+    if (dom.arrDelayRemarks) dom.arrDelayRemarks.value = state.arrDelayRemarks || '';
+    renderDelayEntriesList('arr');
 
     dom.fuelOffChocks.value = state.fuelOffChocks || '';
     dom.fuelTakeoff.value = state.fuelTakeoff || '';
@@ -3452,16 +3656,18 @@
 
     // Dynamic Delay Reason Validation
     if (m.isDepDelayed && !String(state.depDelayRemarks || '').trim()) {
+      const depEl = (dom.depDelayList && dom.depDelayList.querySelector('.delay-entry-reason')) || dom.depDelayList || dom.depDelayRemarks;
       flagInvalid(
-        dom.depDelayRemarks,
+        depEl,
         'group-dep-delay-reason',
         errors,
         `Departure Delay Reason is required because Off-Chocks exceeds STD by +${m.depVariance} mins.`
       );
     }
     if (m.isArrDelayed && !String(state.arrDelayRemarks || '').trim()) {
+      const arrEl = (dom.arrDelayList && dom.arrDelayList.querySelector('.delay-entry-reason')) || dom.arrDelayList || dom.arrDelayRemarks;
       flagInvalid(
-        dom.arrDelayRemarks,
+        arrEl,
         'group-arr-delay-reason',
         errors,
         `Arrival Delay Reason is required because On-Chocks exceeds STA by +${m.arrVariance} mins.`
@@ -7228,6 +7434,8 @@
     bindDelayText(dom.depDelayAddl, 'depDelayAddl');
     bindDelayText(dom.arrDelayRemarks, 'arrDelayRemarks');
     bindDelayText(dom.arrDelayAddl, 'arrDelayAddl');
+    bindDelayEntriesList('dep');
+    bindDelayEntriesList('arr');
 
     // Fuel Unit Toggle (KG / LBS)
     [dom.btnUnitKg, dom.btnUnitLbs].forEach((btn) => {
@@ -7633,6 +7841,69 @@
   }
 
   /* ========================================================================
+     Universal Panel Minimise / Maximise (all tabs, matching 2C PA)
+     ======================================================================== */
+  const PANEL_COLLAPSE_KEY = 'fltsumm_panel_collapsed_v1';
+
+  function loadPanelCollapsedMap() {
+    try {
+      const raw = localStorage.getItem(PANEL_COLLAPSE_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function savePanelCollapsedMap(map) {
+    try {
+      localStorage.setItem(PANEL_COLLAPSE_KEY, JSON.stringify(map));
+    } catch (_) {
+      /* optional persistence */
+    }
+  }
+
+  function initCollapsiblePanels() {
+    const saved = loadPanelCollapsedMap();
+    document.querySelectorAll('section.panel').forEach((panel, idx) => {
+      const header = panel.querySelector(':scope > .panel-header');
+      const body = panel.querySelector(':scope > .panel-body');
+      if (!header || !body) return;
+      // 2C Flight Crew Announcements already has its own dedicated #btn-pa-collapse
+      if (header.querySelector('#btn-pa-collapse') || header.querySelector('.panel-collapse-btn')) return;
+
+      const key = panel.id || panel.getAttribute('aria-labelledby') || `panel-${idx}`;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn btn-sm panel-collapse-btn';
+      btn.setAttribute('aria-expanded', 'true');
+      btn.setAttribute('title', 'Minimise / expand section');
+      btn.innerHTML = '<span class="pa-collapse-sign mono" aria-hidden="true">&minus;</span>';
+      header.appendChild(btn);
+
+      const signEl = btn.querySelector('.pa-collapse-sign');
+      const titleEl = header.querySelector('.panel-title');
+      const sectionLabel = titleEl ? titleEl.textContent.trim() : 'section';
+
+      const applyState = (collapsed, { persist = true } = {}) => {
+        panel.classList.toggle('is-collapsed', collapsed);
+        btn.setAttribute('aria-expanded', String(!collapsed));
+        btn.setAttribute('aria-label', `${collapsed ? 'Expand' : 'Minimise'} ${sectionLabel}`);
+        if (signEl) signEl.textContent = collapsed ? '+' : '\u2212';
+        if (persist) {
+          saved[key] = Boolean(collapsed);
+          savePanelCollapsedMap(saved);
+        }
+      };
+
+      applyState(Boolean(saved[key]), { persist: false });
+      btn.addEventListener('click', () => {
+        applyState(!panel.classList.contains('is-collapsed'), { persist: true });
+      });
+    });
+  }
+
+  /* ========================================================================
      Bootstrap
      ======================================================================== */
   function init() {
@@ -7665,6 +7936,7 @@
     window.addEventListener('pagehide', flushPersist);
     window.addEventListener('beforeprint', () => renderPrintSheet());
     restorePaCollapsed();
+    initCollapsiblePanels();
     updateSummaryModeUI();
     updateClockAndNetwork();
     setInterval(updateClockAndNetwork, 1000);

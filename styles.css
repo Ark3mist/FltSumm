@@ -5077,3 +5077,122 @@ select.ms-offset {
   opacity: 0.4;
   cursor: not-allowed;
 }
+
+/* ==========================================================================
+   Time-Based Multi-Entry Delay Reasons
+   ========================================================================== */
+.delay-entries-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.delay-entry-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  gap: 0.45rem;
+  align-items: center;
+  padding: 0.45rem;
+  border-radius: 8px;
+  background-color: var(--color-surface-subtle);
+  border: 1px solid var(--color-border-subtle);
+}
+
+.delay-entry-num {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--highlight-delay);
+  min-width: 1.4rem;
+  text-align: center;
+}
+
+.delay-entry-reason {
+  min-height: 40px !important;
+  padding: 0.4rem 0.65rem !important;
+  font-size: 0.9rem !important;
+}
+
+.delay-entry-time-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.delay-entry-time {
+  width: 78px !important;
+  min-height: 40px !important;
+  padding: 0.4rem 0.45rem !important;
+  font-size: 0.88rem !important;
+  text-align: center;
+}
+
+.delay-entry-z {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--color-text-muted);
+}
+
+.delay-entry-now {
+  min-height: 40px;
+  padding: 0 0.5rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.delay-entry-remove {
+  min-width: 34px;
+  min-height: 36px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1rem;
+  color: var(--color-text-muted);
+}
+
+.delay-entry-remove:hover {
+  color: var(--highlight-delay);
+  border-color: var(--highlight-delay);
+}
+
+.delay-add-entry-btn {
+  align-self: flex-start;
+  margin-top: 0.35rem;
+}
+
+@media (max-width: 560px) {
+  .delay-entry-row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .delay-entry-time-wrap {
+    grid-column: 2 / 4;
+  }
+}
+
+/* ==========================================================================
+   Universal Panel Minimise / Maximise Controls (all tabs)
+   ========================================================================== */
+.panel-collapse-btn {
+  min-width: 34px;
+  width: 34px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0;
+  margin-left: auto;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.panel.is-collapsed > .panel-body {
+  display: none !important;
+}
+
+.panel.is-collapsed > .panel-header {
+  border-bottom: none;
+}
+
+.panel.is-collapsed > .panel-header > .field-hint {
+  display: none;
+}

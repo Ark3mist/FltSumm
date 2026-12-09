@@ -832,17 +832,12 @@
               </div>
 
               <div class="field-group" id="group-dep-delay-reason">
-                <label class="field-label" for="dep-delay-remarks">
-                  Departure Delay Reason<span class="req-star">*</span>
-                </label>
-                <input
-                  type="text"
-                  id="dep-delay-remarks"
-                  class="input-control"
-                  placeholder="e.g., Late inbound aircraft / ATC slot / cargo loading"
-                  maxlength="160"
-                  autocomplete="off"
-                >
+                <div class="field-label-row">
+                  <span class="field-label">Departure Delay Timeline (UTC)<span class="req-star">*</span></span>
+                  <span class="field-hint">Reason + time (e.g. Late Pax Boarding. Door closed • 0030Z)</span>
+                </div>
+                <div class="delay-entries-list" id="dep-delay-list"></div>
+                <button type="button" class="btn btn-sm delay-add-entry-btn" id="btn-add-dep-delay">+ Add Delay Reason</button>
               </div>
 
               <div class="field-group">
@@ -867,17 +862,12 @@
               </div>
 
               <div class="field-group" id="group-arr-delay-reason">
-                <label class="field-label" for="arr-delay-remarks">
-                  Arrival Delay Reason<span class="req-star">*</span>
-                </label>
-                <input
-                  type="text"
-                  id="arr-delay-remarks"
-                  class="input-control"
-                  placeholder="e.g., Holding 20m / gate occupied / late departure"
-                  maxlength="160"
-                  autocomplete="off"
-                >
+                <div class="field-label-row">
+                  <span class="field-label">Arrival Delay Timeline (UTC)<span class="req-star">*</span></span>
+                  <span class="field-hint">Reason + time (e.g. Holding / Gate occupied • 0115Z)</span>
+                </div>
+                <div class="delay-entries-list" id="arr-delay-list"></div>
+                <button type="button" class="btn btn-sm delay-add-entry-btn" id="btn-add-arr-delay">+ Add Delay Reason</button>
               </div>
 
               <div class="field-group">
