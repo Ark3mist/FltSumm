@@ -57,6 +57,9 @@
   --color-status-fdp: #F472B6;
   --color-status-fdp-bg: rgba(244, 114, 182, 0.13);
   --color-status-fdp-border: rgba(244, 114, 182, 0.5);
+  --color-status-purple: #C4B5FD;
+  --color-status-purple-bg: rgba(167, 139, 250, 0.14);
+  --color-status-purple-border: rgba(167, 139, 250, 0.55);
 
   --color-status-warning: #F87171;
   --color-status-warning-bg: rgba(248, 113, 113, 0.13);
@@ -107,6 +110,9 @@
   --color-status-fdp: #9D174D;
   --color-status-fdp-bg: rgba(190, 24, 93, 0.08);
   --color-status-fdp-border: rgba(190, 24, 93, 0.45);
+  --color-status-purple: #5B21B6;
+  --color-status-purple-bg: rgba(109, 40, 217, 0.08);
+  --color-status-purple-border: rgba(109, 40, 217, 0.45);
 
   --color-status-warning: #991B1B;
   --color-status-warning-bg: rgba(185, 28, 28, 0.08);
@@ -510,8 +516,8 @@ textarea:disabled {
 
 .utc-clock-date {
   font-size: 0.64rem;
-  font-weight: 600;
-  color: #cbd5e1;
+  font-weight: 700;
+  color: #f8fafc;
   letter-spacing: 0.09em;
   line-height: 1.1;
 }
@@ -929,6 +935,11 @@ body {
   font-size: clamp(1.15rem, 3vw, 1.55rem);
   font-weight: 700;
   color: var(--color-text-primary);
+}
+
+#pa-flight-words {
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
 }
 
 .pa-airports {
@@ -5823,4 +5834,30 @@ input.ms-time.is-invalid {
   .duty-strip-sub {
     flex-wrap: wrap;
   }
+}
+
+/* FLT duty strip: RPT green, FDP purple (Latest IN keeps pink) */
+.duty-strip-chip.is-rpt {
+  color: var(--color-status-nominal);
+  background: var(--color-status-nominal-bg);
+  border-color: var(--color-status-nominal-border);
+  font-weight: 600;
+}
+
+.duty-strip-chip.is-fdp.is-max {
+  color: var(--color-status-purple);
+  background: var(--color-status-purple-bg);
+  border-color: var(--color-status-purple-border);
+}
+
+.duty-strip-chip.is-fdp.is-max.is-over {
+  color: var(--color-status-warning);
+}
+
+/* 4B All Sectors: Block time inverted to catch the eye */
+.icc-table td.is-block-inv,
+.icc-table th.is-block-inv {
+  background: var(--color-text-primary);
+  color: var(--color-surface-base);
+  font-weight: 800;
 }

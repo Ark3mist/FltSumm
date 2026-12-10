@@ -6315,11 +6315,11 @@
     const duty = computeDutyTime(day, 'FC');
     if (!duty || !duty.reportLocal) return '';
     const est = day.reportEstimated && !isValidHHMM(day.reportLocal) ? ' (est.)' : '';
-    let html = `<span class="duty-strip-chip" title="Reporting time (local)">RPT ${escapeHtml(duty.reportLocal)} LT${est}</span>`;
+    let html = `<span class="duty-strip-chip is-rpt" title="Reporting time (local)">RPT ${escapeHtml(duty.reportLocal)} LT${est}</span>`;
     const f = duty.ftl && duty.ftl.ok ? duty.ftl : null;
     if (f && window.FTL) {
       const over = f.fdpMarginMins < 0 ? ' is-over' : '';
-      html += `<span class="duty-strip-chip is-fdp${over}" title="Max FDP (OM-A Table ${escapeHtml(f.table.table)})">FDP ${escapeHtml(window.FTL.fmt(f.allowableFdpMins))}</span>`;
+      html += `<span class="duty-strip-chip is-fdp is-max${over}" title="Max FDP (OM-A Table ${escapeHtml(f.table.table)})">FDP ${escapeHtml(window.FTL.fmt(f.allowableFdpMins))}</span>`;
       html += `<span class="duty-strip-chip is-fdp${over}" title="Latest on-chocks (IN) = report + max FDP${duty.latestOnLocal ? ` \u2022 ${duty.latestOnLocal} LT` : ''}">Latest IN ${escapeHtml(duty.latestOnUtc || '--:--')}Z</span>`;
     }
     return html;
@@ -7215,7 +7215,7 @@
           <td class="mono">${escapeHtml(r.on)} / ${escapeHtml(r.in)}</td>
           <td class="mono num">${escapeHtml(r.taxiOut)}</td>
           <td class="mono num">${escapeHtml(r.taxiIn)}</td>
-          <td class="mono num">${escapeHtml(r.block)}</td>
+          <td class="mono num is-block-inv">${escapeHtml(r.block)}</td>
           <td class="mono num">${escapeHtml(r.flight)}</td>
           <td class="mono num ${r.savedSign > 0 ? 'is-saved' : r.savedSign < 0 ? 'is-over' : ''}">${escapeHtml(r.saved)}</td>
           <td class="mono num">${escapeHtml(r.pax)}</td>
@@ -7230,7 +7230,7 @@
           <thead>
             <tr>
               <th>Flight</th><th>Sector</th><th>Reg</th><th>OUT / OFF (Z)</th><th>ON / IN (Z)</th>
-              <th class="num">Taxi Out</th><th class="num">Taxi In</th><th class="num">Block</th><th class="num">Flight</th><th class="num">Fuel Saved</th><th class="num">PAX</th><th>Status</th>
+              <th class="num">Taxi Out</th><th class="num">Taxi In</th><th class="num is-block-inv">Block</th><th class="num">Flight</th><th class="num">Fuel Saved</th><th class="num">PAX</th><th>Status</th>
             </tr>
           </thead>
           <tbody>${body}</tbody>
@@ -7239,7 +7239,7 @@
               <td colspan="5">Day total &bull; ${t.closed}/${t.count} closed &bull; ${t.delayed} delayed</td>
               <td class="mono num">${escapeHtml(t.taxiOut)}</td>
               <td class="mono num">${escapeHtml(t.taxiIn)}</td>
-              <td class="mono num">${escapeHtml(t.block)}</td>
+              <td class="mono num is-block-inv">${escapeHtml(t.block)}</td>
               <td class="mono num">${escapeHtml(t.flight)}</td>
               <td class="mono num ${t.savedSign > 0 ? 'is-saved' : t.savedSign < 0 ? 'is-over' : ''}">${escapeHtml(t.saved)}</td>
               <td class="mono num">${escapeHtml(t.pax)}</td>
@@ -7300,14 +7300,26 @@
       doc.setTextColor(...(opts.color || [15, 23, 42]));
       let x = margin;
       cols.forEach((c, i) => {
+        // Block column inverted (dark cell, white bold text) so it stands out
+        const inv = c.k === 'block' && !opts.header;
+        if (inv) {
+          doc.setFillColor(15, 23, 42);
+          doc.rect(x, y, c.w, rowH, 'F');
+          doc.setFont('helvetica', 'bold');
+          doc.setTextColor(255, 255, 255);
+        }
         if (vals[i] !== undefined && vals[i] !== null) doc.text(String(vals[i]), x + 2, y + 4.8);
+        if (inv) {
+          doc.setFont('helvetica', opts.bold ? 'bold' : 'normal');
+          doc.setTextColor(...(opts.color || [15, 23, 42]));
+        }
         x += c.w;
       });
       y += rowH;
     };
 
     doc.setFontSize(8.4);
-    drawRow(cols.map((c) => c.label), { fill: [15, 23, 42], bold: true, color: [255, 255, 255] });
+    drawRow(cols.map((c) => c.label), { fill: [15, 23, 42], bold: true, color: [255, 255, 255], header: true });
     data.rows.forEach((r, idx) => {
       const fill = idx % 2 === 1 ? [241, 245, 249] : null;
       if (y + rowH * 2 > pageH - 12) {
