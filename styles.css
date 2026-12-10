@@ -5861,3 +5861,146 @@ input.ms-time.is-invalid {
   color: var(--color-surface-base);
   font-weight: 800;
 }
+
+/* History: Duty Range Summary modal */
+#range-summary-modal .rs-panel {
+  width: min(980px, 100%);
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+}
+
+.rs-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.rs-range {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+.rs-date {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.rs-date .input-control {
+  font-size: 16px;
+  min-height: 44px;
+  width: 100%;
+}
+
+.rs-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.rs-presets .btn {
+  min-height: 44px;
+  touch-action: manipulation;
+}
+
+.rs-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0.5rem;
+  margin-bottom: 0.6rem;
+}
+
+.rs-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface-elevated);
+  min-width: 0;
+}
+
+.rs-tile strong {
+  font-size: 1.25rem;
+  color: var(--color-text-primary);
+}
+
+.rs-tile.is-duty {
+  border-color: var(--color-status-nominal-border);
+  background: var(--color-status-nominal-bg);
+}
+
+.rs-tile.is-duty strong {
+  color: var(--color-status-nominal);
+}
+
+.rs-tile.is-block {
+  background: var(--color-text-primary);
+  border-color: var(--color-text-primary);
+}
+
+.rs-tile.is-block strong,
+.rs-tile.is-block .icc-meta-label,
+.rs-tile.is-block .duty-time-sub {
+  color: var(--color-surface-base);
+}
+
+.rs-tile.is-over {
+  border-color: var(--color-status-warning-border);
+  background: var(--color-status-warning-bg);
+}
+
+.rs-tile.is-over strong {
+  color: var(--color-status-warning);
+}
+
+.rs-sub-head {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+  margin: 0.2rem 0 0.4rem;
+}
+
+.rs-table .rs-flt {
+  display: block;
+  white-space: nowrap;
+}
+
+.rs-table td.rs-duty {
+  color: var(--color-status-nominal);
+  font-weight: 700;
+}
+
+.rs-table tr.is-over td {
+  color: var(--color-status-warning);
+}
+
+.rs-est {
+  margin-left: 0.3rem;
+  font-size: 0.68rem;
+  padding: 0 0.25rem;
+  border-radius: 4px;
+  border: 1px solid var(--color-border-strong);
+  color: var(--color-text-secondary);
+}
+
+.rs-actions {
+  justify-content: flex-end;
+}
+
+@media (max-width: 560px) {
+  .rs-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.rs-tile .duty-time-sub {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

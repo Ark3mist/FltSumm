@@ -1533,6 +1533,7 @@
     <div class="drawer-backup-bar">
       <span class="field-hint">Closed flights stored on this device</span>
       <div style="display:flex; gap:0.45rem; flex-wrap:wrap;">
+        <button type="button" class="btn btn-sm btn-primary" id="btn-history-summary">Summarise</button>
         <button type="button" class="btn btn-sm" id="btn-history-edit-mode">Edit / Combine</button>
         <button type="button" class="btn btn-sm btn-clear-history" id="btn-clear-history">Clear History</button>
       </div>
@@ -1556,6 +1557,33 @@
 
     <div class="drawer-body" id="history-list"></div>
   </aside>
+
+  <!-- History: duty range summary -->
+  <div class="choice-modal" id="range-summary-modal" hidden>
+    <div class="choice-modal-backdrop" data-rs-close></div>
+    <div class="choice-modal-panel rs-panel" role="dialog" aria-modal="true" aria-labelledby="rs-title">
+      <div class="rs-head">
+        <h3 class="choice-modal-title" id="rs-title">Duty Range Summary</h3>
+        <button type="button" class="btn btn-sm" data-rs-close aria-label="Close duty range summary">Close &times;</button>
+      </div>
+      <div class="rs-range">
+        <label class="rs-date"><span class="field-label">From (UTC)</span><input type="date" id="rs-from" class="input-control mono"></label>
+        <label class="rs-date"><span class="field-label">To (UTC)</span><input type="date" id="rs-to" class="input-control mono"></label>
+      </div>
+      <div class="rs-presets">
+        <button type="button" class="btn btn-sm" data-rs-preset="7">Last 7 days</button>
+        <button type="button" class="btn btn-sm" data-rs-preset="28">Last 28 days</button>
+        <button type="button" class="btn btn-sm" data-rs-preset="month">This month</button>
+        <button type="button" class="btn btn-sm" data-rs-preset="lastmonth">Last month</button>
+        <button type="button" class="btn btn-sm" data-rs-preset="all">All History</button>
+      </div>
+      <div class="rs-result" id="rs-result"></div>
+      <div class="choice-modal-actions rs-actions">
+        <button type="button" class="btn btn-lg" id="btn-rs-copy">Copy Text</button>
+        <button type="button" class="btn btn-lg btn-primary" id="btn-rs-pdf">Export PDF</button>
+      </div>
+    </div>
+  </div>
 
   <!-- New Sector dialog: keep or clear crew names -->
   <div class="choice-modal" id="new-sector-modal" hidden>

@@ -6705,12 +6705,13 @@
     };
   }
 
-  function dutyFleet() {
-    return (dutyDay && dutyDay.fleet) || 'B737';
+  // A day object may carry its own fleet/base (History range summary); else the active Duty Day's
+  function dutyFleet(day) {
+    return (day && day.fleet) || (dutyDay && dutyDay.fleet) || 'B737';
   }
 
-  function dutyStartsAtBase(first) {
-    const base = String((dutyDay && dutyDay.base) || '').toUpperCase();
+  function dutyStartsAtBase(first, day) {
+    const base = String((day && day.base !== undefined ? day.base : dutyDay && dutyDay.base) || '').toUpperCase();
     if (!base) return true;
     return [first.depIata, first.depIcao].some((c) => String(c || '').toUpperCase() === base);
   }
@@ -6731,7 +6732,7 @@
   function computeDutyTime(day, crew = 'FC') {
     if (!day || !Array.isArray(day.sectors) || !day.sectors.length) return null;
     const FTLm = window.FTL;
-    const fleet = dutyFleet();
+    const fleet = dutyFleet(day);
     const first = day.sectors[0];
     const last = day.sectors[day.sectors.length - 1];
     const firstOff = sectorTzOffsets(first).depOff;
@@ -6760,14 +6761,14 @@
         ? minutesToHHMMWrap(hhmmToMinutes(first.std) + firstOff)
         : '';
     if (crew === 'FC' && !reportLocal && day.reportEstimated && FTLm && firstStdLocal) {
-      const off = FTLm.reportOffsetMins('FC', fleet, dutyStartsAtBase(first));
+      const off = FTLm.reportOffsetMins('FC', fleet, dutyStartsAtBase(first, day));
       if (off !== null) {
         reportLocal = minutesToHHMMWrap(hhmmToMinutes(firstStdLocal) - off);
         base.reportNote = `est. STD − ${FTLm.fmt(off)}`;
       }
     }
     if (crew === 'CC') {
-      const off = FTLm ? FTLm.reportOffsetMins('CC', fleet, dutyStartsAtBase(first)) : null;
+      const off = FTLm ? FTLm.reportOffsetMins('CC', fleet, dutyStartsAtBase(first, day)) : null;
       if (off !== null && firstStdLocal) {
         reportLocal = minutesToHHMMWrap(hhmmToMinutes(firstStdLocal) - off);
         base.reportNote = `STD − ${FTLm.fmt(off)}`;
@@ -6810,7 +6811,7 @@
       base.ftl = FTLm.calculate({
         crew,
         fleet,
-        atBase: dutyStartsAtBase(first),
+        atBase: dutyStartsAtBase(first, day),
         acclimatised: true,
         reportLocal: repMins,
         sectors: day.sectors.length,
@@ -7413,6 +7414,355 @@
       sectorNotes(getSummaryDay().sectors[r.index - 1] || {}).forEach((n) => lines.push(`   ${n.label}: ${n.text}`));
     });
     return lines.join('\n');
+  }
+
+  /* ========================================================================
+     History Range Summary: summarise closed duties between two UTC dates
+     (duty totals, block / flight, delays, duty time, rolling FTL duty hours).
+     ======================================================================== */
+  function historyDutyDays() {
+    const days = [];
+    buildHistoryEntries().forEach((entry) => {
+      const recs = entry.type === 'duty' ? entry.records : [entry.record];
+      if (!recs || !recs.length) return;
+      const sectors = recs.map((r) => Object.assign(createBlankFlightState(), JSON.parse(JSON.stringify(r))));
+      const ctxOf = (k) => (recs.find((r) => r[k]) || {})[k] || '';
+      const report = ctxOf('dutyReportLocal');
+      days.push({
+        date: sectors[0].date || '',
+        label: entry.type === 'duty' ? entry.dutyLabel || '' : '',
+        reportLocal: report,
+        reportEstimated: !report,
+        fleet: ctxOf('dutyFleet') || 'B737',
+        base: ctxOf('dutyBase'),
+        sectors
+      });
+    });
+    return days.filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d.date)).sort((a, b) => a.date.localeCompare(b.date));
+  }
+
+  function isoAddDays(iso, n) {
+    const [y, m, d] = iso.split('-').map(Number);
+    return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+  }
+
+  function summariseDutyDay(day) {
+    const duty = computeDutyTime(day, 'FC');
+    let block = 0;
+    let flight = 0;
+    let delayed = 0;
+    let timed = 0;
+    const flights = day.sectors.map((sec) => {
+      const m = computeDerivedMetrics(sec);
+      if (Number.isFinite(m.blockMins) && isValidHHMM(sec.out) && isValidHHMM(sec.in)) {
+        block += m.blockMins;
+        timed++;
+      }
+      if (Number.isFinite(m.flightMins) && isValidHHMM(sec.off) && isValidHHMM(sec.on)) flight += m.flightMins;
+      if (m.isDepDelayed || m.isArrDelayed) delayed++;
+      return `${sec.flightNumber || '----'} ${(sec.depIata || sec.depIcao || '---')}-${(sec.arrIata || sec.arrIcao || '---')}`;
+    });
+    const f = duty && duty.ftl && duty.ftl.ok ? duty.ftl : null;
+    return {
+      date: day.date,
+      label: day.label,
+      flights,
+      sectors: day.sectors.length,
+      timedSectors: timed,
+      blockMins: block,
+      flightMins: flight,
+      delayed,
+      reportLocal: duty ? duty.reportLocal : '',
+      reportEst: !!(duty && duty.reportNote && /^est/.test(duty.reportNote)),
+      endLocal: duty ? duty.endLocal : '',
+      dutyMins: duty && Number.isFinite(duty.durationMins) ? duty.durationMins : null,
+      maxFdpMins: f ? f.allowableFdpMins : null,
+      fdpMarginMins: f ? f.fdpMarginMins : null
+    };
+  }
+
+  function buildRangeSummary(fromIso, toIso) {
+    const all = historyDutyDays().map(summariseDutyDay);
+    const rows = all.filter((r) => r.date >= fromIso && r.date <= toIso);
+    const tot = { duties: rows.length, sectors: 0, block: 0, flight: 0, duty: 0, delayed: 0, est: 0, noDuty: 0, overFdp: 0 };
+    rows.forEach((r) => {
+      tot.sectors += r.sectors;
+      tot.block += r.blockMins;
+      tot.flight += r.flightMins;
+      tot.delayed += r.delayed;
+      if (r.dutyMins !== null) tot.duty += r.dutyMins;
+      else tot.noDuty++;
+      if (r.reportEst) tot.est++;
+      if (r.fdpMarginMins !== null && r.fdpMarginMins < 0) tot.overFdp++;
+    });
+    // Peak rolling duty hours for windows ending inside the range (uses all History, OM-A 7.5 cumulative limits)
+    const dutyByDate = new Map();
+    all.forEach((r) => {
+      if (r.dutyMins !== null) dutyByDate.set(r.date, (dutyByDate.get(r.date) || 0) + r.dutyMins);
+    });
+    const windowSum = (endIso, n) => {
+      let sum = 0;
+      for (let i = 0; i < n; i++) sum += dutyByDate.get(isoAddDays(endIso, -i)) || 0;
+      return sum;
+    };
+    const peaks = { d7: { mins: 0, end: '' }, d14: { mins: 0, end: '' }, d28: { mins: 0, end: '' } };
+    for (let d = fromIso, guard = 0; d <= toIso && guard < 800; d = isoAddDays(d, 1), guard++) {
+      [['d7', 7], ['d14', 14], ['d28', 28]].forEach(([k, n]) => {
+        const v = windowSum(d, n);
+        if (v > peaks[k].mins) peaks[k] = { mins: v, end: d };
+      });
+    }
+    const lim = window.FTL ? window.FTL.LIMITS.cumulative.FC : null;
+    return { fromIso, toIso, rows, tot, peaks, lim, otp: tot.sectors ? Math.round(((tot.sectors - tot.delayed) / tot.sectors) * 100) : null };
+  }
+
+  const fmtHM = (mins) => (Number.isFinite(mins) ? formatMinutesHHMM(Math.max(0, Math.round(mins))) : '--:--');
+
+  function rangeSummaryHtml(S) {
+    if (!S.rows.length) {
+      return `<p class="field-hint">No closed duties in History between ${escapeHtml(fmtDate(S.fromIso))} and ${escapeHtml(fmtDate(S.toIso))}.</p>`;
+    }
+    const t = S.tot;
+    const peak = (k, label, limit) => {
+      const p = S.peaks[k];
+      const over = limit && p.mins > limit;
+      return `<div class="rs-tile${over ? ' is-over' : ''}"><span class="icc-meta-label">${label}</span><strong class="mono">${fmtHM(p.mins)}</strong><span class="duty-time-sub">${limit ? `limit ${fmtHM(limit)}` : ''}${p.end ? ` • to ${escapeHtml(fmtDate(p.end))}` : ''}</span></div>`;
+    };
+    const rowsHtml = S.rows
+      .map(
+        (r) => `<tr${r.fdpMarginMins !== null && r.fdpMarginMins < 0 ? ' class="is-over"' : ''}>
+          <td class="mono">${escapeHtml(fmtDate(r.date))}</td>
+          <td>${r.flights.map((x) => `<span class="rs-flt mono">${escapeHtml(x)}</span>`).join('')}</td>
+          <td class="mono">${escapeHtml(r.reportLocal || '--:--')}${r.reportEst ? '<span class="rs-est">est</span>' : ''}</td>
+          <td class="mono">${escapeHtml(r.endLocal || '--:--')}</td>
+          <td class="mono num rs-duty">${fmtHM(r.dutyMins)}</td>
+          <td class="mono num">${r.maxFdpMins !== null ? fmtHM(r.maxFdpMins) : '--:--'}</td>
+          <td class="mono num is-block-inv">${fmtHM(r.blockMins)}</td>
+          <td class="mono num">${fmtHM(r.flightMins)}</td>
+          <td class="mono num">${r.delayed}/${r.sectors}</td>
+        </tr>`
+      )
+      .join('');
+    return `
+      <div class="rs-tiles">
+        <div class="rs-tile"><span class="icc-meta-label">Duties</span><strong class="mono">${t.duties}</strong><span class="duty-time-sub">${t.sectors} sector${t.sectors === 1 ? '' : 's'}</span></div>
+        <div class="rs-tile is-duty"><span class="icc-meta-label">Duty Time</span><strong class="mono">${fmtHM(t.duty)}</strong><span class="duty-time-sub">${t.est ? `${t.est} est. report` : 'report → IN + post-flight'}</span></div>
+        <div class="rs-tile is-block"><span class="icc-meta-label">Block</span><strong class="mono">${fmtHM(t.block)}</strong><span class="duty-time-sub">Flight ${fmtHM(t.flight)}</span></div>
+        <div class="rs-tile"><span class="icc-meta-label">On-Time</span><strong class="mono">${S.otp === null ? '--' : `${S.otp}%`}</strong><span class="duty-time-sub">${t.delayed} delayed sector${t.delayed === 1 ? '' : 's'}</span></div>
+      </div>
+      <div class="rs-sub-head">Peak rolling duty (flight crew limits, OM-A 7.5)</div>
+      <div class="rs-tiles">
+        ${peak('d7', 'Any 7 days', S.lim && S.lim.d7)}
+        ${peak('d14', 'Any 14 days', S.lim && S.lim.d14)}
+        ${peak('d28', 'Any 28 days', S.lim && S.lim.d28)}
+      </div>
+      <div class="icc-table-wrap">
+        <table class="icc-table rs-table">
+          <thead><tr><th>Date (UTC)</th><th>Flights</th><th>Report LT</th><th>End LT</th><th class="num">Duty</th><th class="num">Max FDP</th><th class="num is-block-inv">Block</th><th class="num">Flight</th><th class="num">Delay</th></tr></thead>
+          <tbody>${rowsHtml}</tbody>
+          <tfoot><tr><td colspan="4">Total • ${t.duties} dut${t.duties === 1 ? 'y' : 'ies'}</td><td class="mono num">${fmtHM(t.duty)}</td><td></td><td class="mono num is-block-inv">${fmtHM(t.block)}</td><td class="mono num">${fmtHM(t.flight)}</td><td class="mono num">${t.delayed}/${t.sectors}</td></tr></tfoot>
+        </table>
+      </div>
+      <div class="icc-footnote">Counts only flights closed in FltSumm History — standby, positioning, training or duties not logged here are excluded, so rolling totals can be understated.${t.est ? ' "est" = report time estimated from first STD (flight closed before v69).' : ''}${t.overFdp ? ` ${t.overFdp} dut${t.overFdp === 1 ? 'y' : 'ies'} exceeded Max FDP (red).` : ''}</div>`;
+  }
+
+  function rangeSummaryText(S) {
+    const t = S.tot;
+    const L = [`DUTY RANGE SUMMARY — ${fmtDate(S.fromIso)} to ${fmtDate(S.toIso)}`];
+    if (!S.rows.length) {
+      L.push('No closed duties in this range.');
+      return L.join('\n');
+    }
+    L.push(`DUTIES: ${t.duties} | SECTORS: ${t.sectors} | DUTY: ${fmtHM(t.duty)} | BLOCK: ${fmtHM(t.block)} | FLIGHT: ${fmtHM(t.flight)}`);
+    L.push(`ON-TIME: ${S.otp === null ? '--' : `${S.otp}%`} (${t.delayed} delayed)`);
+    L.push(`PEAK DUTY 7D ${fmtHM(S.peaks.d7.mins)} | 14D ${fmtHM(S.peaks.d14.mins)} | 28D ${fmtHM(S.peaks.d28.mins)}`);
+    L.push('');
+    S.rows.forEach((r) => {
+      L.push(`${fmtDate(r.date)}  ${r.flights.join(' / ')}`);
+      L.push(`  RPT ${r.reportLocal || '--:--'}${r.reportEst ? ' (est)' : ''} LT  END ${r.endLocal || '--:--'} LT  DUTY ${fmtHM(r.dutyMins)}  BLOCK ${fmtHM(r.blockMins)}  FLT ${fmtHM(r.flightMins)}  DLY ${r.delayed}/${r.sectors}`);
+    });
+    L.push('');
+    L.push('History-only: excludes duties not logged in FltSumm.');
+    return L.join('\n');
+  }
+
+  let rangeSummaryCurrent = null;
+
+  function rangePreset(kind) {
+    const today = getTodayUTC();
+    const [y, m] = today.split('-').map(Number);
+    if (kind === '7') return [isoAddDays(today, -6), today];
+    if (kind === '28') return [isoAddDays(today, -27), today];
+    if (kind === 'month') return [`${today.slice(0, 7)}-01`, today];
+    if (kind === 'lastmonth') {
+      const first = new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 10);
+      const last = new Date(Date.UTC(y, m - 1, 0)).toISOString().slice(0, 10);
+      return [first, last];
+    }
+    const dates = historyDutyDays().map((d) => d.date);
+    return [dates[0] || today, dates[dates.length - 1] || today];
+  }
+
+  function renderRangeSummary() {
+    const from = document.getElementById('rs-from');
+    const to = document.getElementById('rs-to');
+    const out = document.getElementById('rs-result');
+    if (!from || !to || !out) return;
+    let a = from.value;
+    let b = to.value;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(a) || !/^\d{4}-\d{2}-\d{2}$/.test(b)) {
+      out.innerHTML = '<p class="field-hint">Pick a From and To date.</p>';
+      rangeSummaryCurrent = null;
+      return;
+    }
+    if (a > b) [a, b] = [b, a];
+    rangeSummaryCurrent = buildRangeSummary(a, b);
+    out.innerHTML = rangeSummaryHtml(rangeSummaryCurrent);
+  }
+
+  function openRangeSummary() {
+    const modal = document.getElementById('range-summary-modal');
+    if (!modal) return;
+    const from = document.getElementById('rs-from');
+    const to = document.getElementById('rs-to');
+    if (!from.value || !to.value) {
+      const [a, b] = rangePreset('28');
+      from.value = a;
+      to.value = b;
+    }
+    modal.hidden = false;
+    renderRangeSummary();
+  }
+
+  async function copyRangeSummary() {
+    if (!rangeSummaryCurrent) return;
+    const text = rangeSummaryText(rangeSummaryCurrent);
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast('Duty range summary copied.');
+    } catch (err) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      showToast('Duty range summary copied.');
+    }
+  }
+
+  function exportRangeSummaryPDF(_loaded) {
+    if (!rangeSummaryCurrent) return;
+    if (_loaded !== true && !(window.jspdf && window.jspdf.jsPDF) && window.OFPParser && window.OFPParser.loadLib) {
+      window.OFPParser.loadLib('jspdf').then(() => exportRangeSummaryPDF(true));
+      return;
+    }
+    if (!window.jspdf || !window.jspdf.jsPDF) {
+      showToast('jsPDF unavailable offline — use Copy Text.');
+      return;
+    }
+    const S = rangeSummaryCurrent;
+    const t = S.tot;
+    const doc = new window.jspdf.jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+    const pageW = doc.internal.pageSize.getWidth();
+    const pageH = doc.internal.pageSize.getHeight();
+    const margin = 12;
+    let y = 14;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(15);
+    doc.setTextColor(15, 23, 42);
+    doc.text('DUTY RANGE SUMMARY', margin, y);
+    y += 6;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9.5);
+    doc.setTextColor(71, 85, 105);
+    doc.text(`${fmtDate(S.fromIso)} to ${fmtDate(S.toIso)} (UTC dates)`, margin, y);
+    y += 7;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.setTextColor(15, 23, 42);
+    doc.text(`DUTIES ${t.duties}   SECTORS ${t.sectors}   DUTY ${fmtHM(t.duty)}   BLOCK ${fmtHM(t.block)}   FLIGHT ${fmtHM(t.flight)}   ON-TIME ${S.otp === null ? '--' : `${S.otp}%`}`, margin, y);
+    y += 5.5;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    const lim = S.lim || {};
+    doc.text(`Peak rolling duty: 7D ${fmtHM(S.peaks.d7.mins)}${lim.d7 ? ` / ${fmtHM(lim.d7)}` : ''}   14D ${fmtHM(S.peaks.d14.mins)}${lim.d14 ? ` / ${fmtHM(lim.d14)}` : ''}   28D ${fmtHM(S.peaks.d28.mins)}${lim.d28 ? ` / ${fmtHM(lim.d28)}` : ''}`, margin, y);
+    y += 6;
+    const cols = [
+      { l: 'Date', w: 22 }, { l: 'Flights', w: 100 }, { l: 'Report LT', w: 22 }, { l: 'End LT', w: 20 },
+      { l: 'Duty', w: 20 }, { l: 'Max FDP', w: 22 }, { l: 'Block', w: 22, inv: true }, { l: 'Flight', w: 22 }, { l: 'Delay', w: 23 }
+    ];
+    const rowH = 7;
+    const draw = (vals, opt = {}) => {
+      if (y + rowH > pageH - 12) {
+        doc.addPage();
+        y = 14;
+      }
+      if (opt.fill) {
+        doc.setFillColor(...opt.fill);
+        doc.rect(margin, y, pageW - margin * 2, rowH, 'F');
+      }
+      doc.setDrawColor(203, 213, 225);
+      doc.rect(margin, y, pageW - margin * 2, rowH);
+      let x = margin;
+      cols.forEach((c, i) => {
+        const inv = c.inv && !opt.header;
+        if (inv) {
+          doc.setFillColor(15, 23, 42);
+          doc.rect(x, y, c.w, rowH, 'F');
+        }
+        doc.setFont('helvetica', opt.bold || inv ? 'bold' : 'normal');
+        doc.setTextColor(...(inv ? [255, 255, 255] : opt.color || [15, 23, 42]));
+        const v = String(vals[i] === undefined || vals[i] === null ? '' : vals[i]);
+        doc.text(doc.splitTextToSize(v, c.w - 3)[0] || '', x + 2, y + 4.8);
+        x += c.w;
+      });
+      y += rowH;
+    };
+    doc.setFontSize(8.2);
+    draw(cols.map((c) => c.l), { fill: [15, 23, 42], color: [255, 255, 255], bold: true, header: true });
+    S.rows.forEach((r, i) => {
+      const over = r.fdpMarginMins !== null && r.fdpMarginMins < 0;
+      draw(
+        [fmtDate(r.date), r.flights.join(' / '), `${r.reportLocal || '--:--'}${r.reportEst ? ' est' : ''}`, r.endLocal || '--:--', fmtHM(r.dutyMins), r.maxFdpMins !== null ? fmtHM(r.maxFdpMins) : '--:--', fmtHM(r.blockMins), fmtHM(r.flightMins), `${r.delayed}/${r.sectors}`],
+        { fill: i % 2 ? [241, 245, 249] : null, color: over ? [185, 28, 28] : null }
+      );
+    });
+    draw(['TOTAL', `${t.duties} duties`, '', '', fmtHM(t.duty), '', fmtHM(t.block), fmtHM(t.flight), `${t.delayed}/${t.sectors}`], { fill: [226, 232, 240], bold: true });
+    y += 5;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(100, 116, 139);
+    doc.text('History-only: excludes standby, positioning, training and any duty not logged in FltSumm. Max FDP assumes acclimatised.', margin, y);
+    doc.save(`${S.fromIso.replace(/-/g, '')}-${S.toIso.replace(/-/g, '')}_Duty_Range_Summary.pdf`);
+  }
+
+  function bindRangeSummary() {
+    const modal = document.getElementById('range-summary-modal');
+    if (!modal) return;
+    const btn = document.getElementById('btn-history-summary');
+    if (btn) btn.addEventListener('click', openRangeSummary);
+    modal.addEventListener('click', (e) => {
+      if (e.target.closest('[data-rs-close]')) {
+        modal.hidden = true;
+        return;
+      }
+      const pre = e.target.closest('[data-rs-preset]');
+      if (pre) {
+        const [a, b] = rangePreset(pre.getAttribute('data-rs-preset'));
+        document.getElementById('rs-from').value = a;
+        document.getElementById('rs-to').value = b;
+        renderRangeSummary();
+      }
+    });
+    ['rs-from', 'rs-to'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('change', renderRangeSummary);
+    });
+    document.getElementById('btn-rs-copy').addEventListener('click', copyRangeSummary);
+    document.getElementById('btn-rs-pdf').addEventListener('click', () => exportRangeSummaryPDF());
   }
 
   async function copyIccDayReportText() {
@@ -8595,6 +8945,7 @@
     bindSopSettings();
     renderSopSettings();
     bindFtl();
+    bindRangeSummary();
     // Write any pending (debounced) changes before the app is hidden, closed or reloaded
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') flushPersist();
