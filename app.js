@@ -15,7 +15,7 @@
     DUTY_DAY: 'fltsumm_duty_day_v1'
   };
 
-  const TAB_ORDER = ['ofp', 'flight', 'oooi', 'summary', 'settings'];
+  const TAB_ORDER = ['roster', 'ofp', 'flight', 'oooi', 'summary', 'settings'];
   /** Crew identity fields offered for carry-over when a new sector starts. */
   const CREW_KEEP_KEYS = ['picName', 'picStaffNo', 'picLicence', 'foName', 'foStaffNo', 'foRole', 'iccName', 'iccStaffNo', 'thirdCrewName', 'thirdCrewStaffNo', 'thirdCrewRank', 'thirdCrewShown'];
   const KG_PER_LB = 0.45359237;
@@ -1401,6 +1401,7 @@
     activeTab = name;
     if (name === 'summary' && typeof renderDaySummary === 'function') renderDaySummary();
     if (name === 'settings' && typeof renderStorageUsage === 'function') renderStorageUsage();
+    if (name === 'roster' && window.RosterApp) window.RosterApp.refresh();
     if (persist) {
       try {
         localStorage.setItem(STORAGE_KEYS.TAB, name);
@@ -2493,6 +2494,11 @@
     }
     ftlSave();
     renderFtl();
+    // With a roster loaded, fill the cumulative hours too (Roster + History, before this duty)
+    if (window.RosterEngine && Object.keys(window.RosterEngine.loadStore().rosters || {}).length) {
+      const before = dom.ftlLoadStatus ? dom.ftlLoadStatus.textContent : '';
+      if (ftlLoadRosterCumulative({ quiet: true }) && dom.ftlLoadStatus) dom.ftlLoadStatus.textContent = `${before} • ${dom.ftlLoadStatus.textContent}`;
+    }
   }
 
   function bindFtl() {
@@ -2513,6 +2519,8 @@
     });
     const load = document.getElementById('btn-ftl-load');
     if (load) load.addEventListener('click', ftlLoadFromDuty);
+    const rosterCum = document.getElementById('btn-ftl-roster-cum');
+    if (rosterCum) rosterCum.addEventListener('click', () => ftlLoadRosterCumulative());
     const reset = document.getElementById('btn-ftl-reset');
     if (reset) {
       reset.addEventListener('click', () => {
@@ -3509,6 +3517,7 @@
     }
     renderHistoryDrawer();
     if (activeTab === 'settings') renderCacheInfo();
+    if (window.RosterApp) window.RosterApp.refresh();
     return true;
   }
 
@@ -4791,6 +4800,21 @@
       return;
     }
 
+    // 0. Monthly roster PDF / text -> ROST tab (allowed even if the current sector is closed)
+    if (window.RosterEngine && window.RosterEngine.isRosterText(raw) && !(window.CrewReportParser && window.CrewReportParser.isCrewTripReport(raw))) {
+      const parsedRoster = window.RosterApp.importText(raw);
+      dom.ofpFeedback.hidden = false;
+      dom.ofpFeedback.className = `ofp-parse-feedback ${parsedRoster ? 'is-ok' : 'is-partial'}`;
+      dom.ofpFeedback.textContent = parsedRoster
+        ? `Monthly roster detected (${parsedRoster.period.from} to ${parsedRoster.period.to}, ${parsedRoster.duties.length} duties) and loaded into ROST 0A.`
+        : 'Detected a monthly roster, but no duties could be read.';
+      if (parsedRoster) {
+        dom.ofpRawText.value = '';
+        switchTab('roster');
+      }
+      return;
+    }
+
     // 1. Auto-detect iFlightNEO Crew Trip Report (allowed even if previous sector is closed)
     if (window.CrewReportParser && window.CrewReportParser.isCrewTripReport(raw)) {
       handleCrewTripReportParsed(raw);
@@ -5873,6 +5897,14 @@
       dom.ofpFeedback.textContent = 'Detected a Crew Trip Report, but no flight sectors could be parsed. Check the text format.';
       return;
     }
+    // Crew names onto the roster duties (ROST 0B / 0D); only parsed names / ranks / staff numbers are kept
+    if (window.RosterEngine) {
+      try {
+        if (window.RosterEngine.attachCrewReport(parsed) && window.RosterApp) window.RosterApp.refresh();
+      } catch (err) {
+        console.warn('Roster crew attach failed:', err);
+      }
+    }
 
     if (parsed.days.length > 1) {
       pendingCrewReport = parsed;
@@ -6784,6 +6816,7 @@
     const reportMs = Date.UTC(y, mo - 1, d) + (hhmmToMinutes(reportLocal) - firstOff) * 60000;
     const fmtZ = (ms) => formatMinutesHHMM(Math.floor((((ms / 60000) % 1440) + 1440) % 1440));
     base.reportUtc = fmtZ(reportMs);
+    base.reportMs = reportMs;
 
     // Last on-chocks (UTC). Fallback: planned STA (UTC, or local converted with the arrival offset).
     let endHHMM = isValidHHMM(last.in) ? last.in : '';
@@ -6800,6 +6833,7 @@
     const endMs = inMs + post * 60000;
     const durMins = Math.round((endMs - reportMs) / 60000);
     base.endUtc = fmtZ(endMs);
+    base.endMs = endMs;
     base.endLocal = lastOff !== null ? fmtZ(endMs + lastOff * 60000) : '';
     base.durationMins = durMins;
     base.duration = formatMinutesHHMM(durMins);
@@ -7500,6 +7534,9 @@
     all.forEach((r) => {
       if (r.dutyMins !== null) dutyByDate.set(r.date, (dutyByDate.get(r.date) || 0) + r.dutyMins);
     });
+    // Ground duties (training, standby, office) from loaded rosters: not in History, but count as duty
+    const rosterGround = rosterGroundByDate();
+    rosterGround.forEach((mins, date) => dutyByDate.set(date, (dutyByDate.get(date) || 0) + mins));
     const windowSum = (endIso, n) => {
       let sum = 0;
       for (let i = 0; i < n; i++) sum += dutyByDate.get(isoAddDays(endIso, -i)) || 0;
@@ -7513,7 +7550,8 @@
       });
     }
     const lim = window.FTL ? window.FTL.LIMITS.cumulative.FC : null;
-    return { fromIso, toIso, rows, tot, peaks, lim, otp: tot.sectors ? Math.round(((tot.sectors - tot.delayed) / tot.sectors) * 100) : null };
+    const rosterCovers = !!(window.RosterEngine && window.RosterEngine.coversDates(isoAddDays(fromIso, -27), toIso));
+    return { fromIso, toIso, rows, tot, peaks, lim, rosterCovers, rosterGroundMins: [...rosterGround.values()].reduce((n, v) => n + v, 0), otp: tot.sectors ? Math.round(((tot.sectors - tot.delayed) / tot.sectors) * 100) : null };
   }
 
   const fmtHM = (mins) => (Number.isFinite(mins) ? formatMinutesHHMM(Math.max(0, Math.round(mins))) : '--:--');
@@ -7563,7 +7601,7 @@
           <tfoot><tr><td colspan="4">Total • ${t.duties} dut${t.duties === 1 ? 'y' : 'ies'}</td><td class="mono num">${fmtHM(t.duty)}</td><td></td><td class="mono num is-block-inv">${fmtHM(t.block)}</td><td class="mono num">${fmtHM(t.flight)}</td><td class="mono num">${t.delayed}/${t.sectors}</td></tr></tfoot>
         </table>
       </div>
-      <div class="icc-footnote">Counts only flights closed in FltSumm History — standby, positioning, training or duties not logged here are excluded, so rolling totals can be understated.${t.est ? ' "est" = report time estimated from first STD (flight closed before v69).' : ''}${t.overFdp ? ` ${t.overFdp} dut${t.overFdp === 1 ? 'y' : 'ies'} exceeded Max FDP (red).` : ''}</div>`;
+      <div class="icc-footnote">${S.rosterCovers ? 'Rolling duty includes ground duties from the loaded roster (ROST). Flights not closed in History are not in the duty rows above.' : 'Counts only flights closed in FltSumm History — standby, positioning, training or duties not logged here are excluded, so rolling totals can be understated. Load the monthly roster (ROST) to include ground duties.'}${t.est ? ' "est" = report time estimated from first STD (flight closed before v69).' : ''}${t.overFdp ? ` ${t.overFdp} dut${t.overFdp === 1 ? 'y' : 'ies'} exceeded Max FDP (red).` : ''}</div>`;
   }
 
   function rangeSummaryText(S) {
@@ -7750,6 +7788,7 @@
    */
   function rangeFtlTotals(toIso) {
     const all = historyDutyDays().map(summariseDutyDay);
+    rosterGroundByDate().forEach((mins, date) => all.push({ date, dutyMins: mins, blockMins: 0 }));
     const sumBetween = (fromIso, endIso, key) =>
       all.filter((r) => r.date >= fromIso && r.date <= endIso).reduce((n, r) => n + (Number.isFinite(r[key]) ? r[key] : 0), 0);
     const [y, m] = toIso.split('-').map(Number);
@@ -7798,6 +7837,151 @@
   /* ---- Share History to another device (iOS share sheet: AirDrop, Messages, Mail, Files) ---- */
   const HISTORY_SHARE_TYPE = 'fltsumm-history';
 
+  /* ---- Roster (roster.js) bridge helpers ---- */
+  function rosterGroundByDate() {
+    try {
+      return window.RosterEngine ? window.RosterEngine.groundDutyByUtcDate() : new Map();
+    } catch (err) {
+      return new Map();
+    }
+  }
+
+  function rosterShareCrewNames() {
+    try {
+      return !!(window.RosterEngine && window.RosterEngine.rules().shareCrewNames);
+    } catch (err) {
+      return false;
+    }
+  }
+
+  /** Colleagues' names / staff numbers out of a History record (PIC kept: usually the device owner). */
+  function stripCrewNames(rec) {
+    const out = Object.assign({}, rec);
+    ['foName', 'foStaffNo', 'iccName', 'iccStaffNo', 'thirdCrewName', 'thirdCrewStaffNo'].forEach((k) => {
+      if (k in out) out[k] = '';
+    });
+    out.cabinCrew = [];
+    if (out.cabinPositions && typeof out.cabinPositions === 'object') out.cabinPositions = Object.fromEntries(Object.keys(out.cabinPositions).map((k) => [k, '']));
+    out.cabinPositionsReassign = [];
+    return out;
+  }
+
+  function utcMsNear(dateIso, hhmm, refMs) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso || '') || !isValidHHMM(hhmm)) return null;
+    const [y, m, d] = dateIso.split('-').map(Number);
+    let ms = Date.UTC(y, m - 1, d) + hhmmToMinutes(hhmm) * 60000;
+    if (Number.isFinite(refMs)) {
+      while (ms < refMs - 12 * 3600000) ms += 86400000;
+      while (ms > refMs + 24 * 3600000) ms -= 86400000;
+    }
+    return ms;
+  }
+
+  function sectorCrewList(sec) {
+    const list = [];
+    const add = (id, name, rank, role, icc) => {
+      const sid = String(id || '').trim();
+      if (!sid && !String(name || '').trim()) return;
+      if (sid && list.some((p) => p.id === sid)) return;
+      list.push({ id: sid, name: String(name || '').trim(), rank: rank || '', role, icc: !!icc });
+    };
+    add(sec.picStaffNo, sec.picName, 'CAPT', 'deck');
+    add(sec.foStaffNo, sec.foName, sec.foRole || 'FO', 'deck');
+    if (sec.thirdCrewShown || sec.thirdCrewStaffNo) add(sec.thirdCrewStaffNo, sec.thirdCrewName, sec.thirdCrewRank || '', 'deck');
+    add(sec.iccStaffNo, sec.iccName, 'ICC', 'cabin', true);
+    (Array.isArray(sec.cabinCrew) ? sec.cabinCrew : []).forEach((c) => add(c.id, c.name, c.rank, 'cabin', c.isIcc));
+    return list.filter((p) => p.id);
+  }
+
+  /** History in the shape roster.js matches against: UTC instants for STD / OUT / IN, duty report / end. */
+  function rosterHistoryDuties() {
+    return historyDutyDays().map((day) => {
+      const duty = computeDutyTime(day, 'FC');
+      const sectors = day.sectors.map((sec) => {
+        const dateIso = sec.date || day.date;
+        const stdMs = utcMsNear(dateIso, sec.std, null);
+        const outMs = utcMsNear(dateIso, sec.out, stdMs);
+        let inMs = utcMsNear(dateIso, sec.in, Number.isFinite(outMs) ? outMs : stdMs);
+        if (Number.isFinite(inMs) && Number.isFinite(outMs)) while (inMs <= outMs) inMs += 86400000;
+        const m = computeDerivedMetrics(sec);
+        return {
+          flt: sec.flightNumber,
+          dep: sec.depIata || sec.depIcao,
+          arr: sec.arrIata || sec.arrIcao,
+          stdMs,
+          outMs,
+          inMs,
+          blockMins: Number.isFinite(outMs) && Number.isFinite(inMs) ? Math.round((inMs - outMs) / 60000) : Number.isFinite(m.blockMins) ? m.blockMins : null,
+          crew: sectorCrewList(sec)
+        };
+      });
+      return {
+        date: day.date,
+        reportMs: duty && Number.isFinite(duty.reportMs) ? duty.reportMs : null,
+        reportEst: !!(duty && duty.reportNote && /^est/.test(duty.reportNote)),
+        endMs: duty && Number.isFinite(duty.endMs) && !duty.isPlanned ? duty.endMs : null,
+        sectors
+      };
+    });
+  }
+
+  /** Staff numbers that belong to the device owner (most frequent PIC in History, Duty Day pilot). */
+  function rosterOwnerStaffNos() {
+    const ids = [];
+    if (dutyDay && dutyDay.pilotStaffNo) ids.push(String(dutyDay.pilotStaffNo));
+    const count = new Map();
+    historyRecords.forEach((r) => r && r.picStaffNo && count.set(String(r.picStaffNo), (count.get(String(r.picStaffNo)) || 0) + 1));
+    let best = '';
+    count.forEach((n, id) => {
+      if (!best || n > count.get(best)) best = id;
+    });
+    if (best && count.get(best) >= Math.max(2, historyRecords.length * 0.5)) ids.push(best);
+    return ids;
+  }
+
+  /** SETT 5A: cumulative hours before the duty in the calculator (or the next rostered duty). */
+  function ftlLoadRosterCumulative({ quiet = false } = {}) {
+    if (!window.RosterEngine || !dom.ftlForm) return false;
+    const E = window.RosterEngine;
+    const store = E.loadStore();
+    const hasRoster = Object.keys(store.rosters || {}).length > 0;
+    let refMs = null;
+    let label = '';
+    const ctx = getSummaryDay();
+    if (ctx && ctx.isDuty && ctx.day && ctx.day.sectors.length) {
+      const duty = computeDutyTime(ctx.day, 'FC');
+      if (duty && Number.isFinite(duty.reportMs)) {
+        refMs = duty.reportMs;
+        label = `duty ${fmtDate(ctx.day.date)}`;
+      }
+    }
+    if (refMs === null && hasRoster) {
+      const next = E.nextDuty(Date.now());
+      if (next) {
+        refMs = next.reportMs;
+        label = `next rostered duty ${fmtDate(next.date)}`;
+      }
+    }
+    if (refMs === null) {
+      if (!quiet && dom.ftlLoadStatus) dom.ftlLoadStatus.textContent = 'No duty to measure from — load a Crew Trip Report or a roster (ROST) first.';
+      return false;
+    }
+    const T = E.cumulativeBefore(refMs);
+    const fmtHM = (mins) => formatMinutesHHMM(Math.max(0, Math.round(Number(mins) || 0)));
+    ftlSetField('d7', fmtHM(T.d7));
+    ftlSetField('d14', fmtHM(T.d14));
+    ftlSetField('d28', fmtHM(T.d28));
+    ftlSetField('fh28', fmtHM(T.fh28));
+    ftlSetField('fh12', fmtHM(T.fh12));
+    ftlSave();
+    renderFtl();
+    if (dom.ftlLoadStatus) {
+      const gaps = ['d7', 'd14', 'd28'].filter((k) => !T.complete[k]).map((k) => k.slice(1) + 'D');
+      dom.ftlLoadStatus.textContent = `Cumulative before ${label}: ${hasRoster ? 'Roster + History' : 'History only'}${gaps.length ? ` • ${gaps.join(' / ')} window reaches before the first loaded roster — may be understated` : ''}. 12-month flying counts only what is logged or rostered here.`;
+    }
+    return true;
+  }
+
   function historyRecordsInRange(fromIso, toIso) {
     if (!fromIso) return historyRecords.slice();
     // Keep whole duties together: a duty is in range when its first sector's date is
@@ -7824,12 +8008,12 @@
       version: 1,
       exportedAt: new Date().toISOString(),
       range: fromIso ? { from: fromIso, to: toIso } : null,
-      records: recs.map((r) => slimHistoryRecord(r))
+      records: recs.map((r) => (rosterShareCrewNames() ? slimHistoryRecord(r) : stripCrewNames(slimHistoryRecord(r))))
     };
     const tag = fromIso ? `${fromIso.replace(/-/g, '')}-${toIso.replace(/-/g, '')}` : getTodayUTC().replace(/-/g, '');
     const name = `FltSumm_History_${tag}.json`;
     const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
-    const label = `${recs.length} flight${recs.length === 1 ? '' : 's'}`;
+    const label = `${recs.length} flight${recs.length === 1 ? '' : 's'}${rosterShareCrewNames() ? '' : ', crew names left out (SETT 5E)'}`;
     let file = null;
     try {
       file = new File([blob], name, { type: 'application/json' });
@@ -9157,6 +9341,18 @@
     bindFtl();
     bindRangeSummary();
     bindHistoryShare();
+    if (window.RosterApp) {
+      try {
+        window.RosterApp.init({
+          historyDuties: rosterHistoryDuties,
+          ownerStaffNos: rosterOwnerStaffNos,
+          showToast,
+          switchTab
+        });
+      } catch (err) {
+        console.warn('Roster init failed:', err);
+      }
+    }
     // Write any pending (debounced) changes before the app is hidden, closed or reloaded
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') flushPersist();

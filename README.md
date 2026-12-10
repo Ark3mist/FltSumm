@@ -15,6 +15,10 @@
 - **Bottom Tab Bar & Jump-to-Item:** tabs sit at the bottom of the screen for thumb reach; every outstanding item on the Summary tab (and in the Close Flight error banner) is a tappable row that jumps to and flashes the field.
 - **ASR / FTL Commander's Discretion:** tick boxes (with optional reference) on the Summary tab; printed on the PDF log only when raised.
 
+- **Monthly Roster (ROST tab, `roster.js`):** upload the roster PDF (ROST 0A or the OFP intake). All times are converted from station local time to UTC offline (IANA zones, DST-aware). Duties are cross-checked against the roster footer. `738…` / `B738…` items and duties with no airport pair count as ground duty (rules in SETT 5E).
+  - Closed History sectors replace the roster times as you fly (your log > company actual > plan). A difference from the company actual above 5 min is flagged, never overwritten.
+  - ROST 0C shows rolling 7/14/28-day duty and 28-day flying against OM-A limits. SETT 5A can fill cumulative hours from Roster + History.
+  - Crew Trip Reports attach deck and cabin crew names to rostered sectors. ROST 0D lists who you have flown with (sectors and duties, by staff number). Only parsed names are kept. Colleagues' names are left out of History Share unless SETT 5E allows them.
 - **Zero Backend / Privacy-First:** Runs entirely on-device in the browser. All active inputs and archived flight logs remain in `localStorage` on your EFB.
 - **Offline-First PWA (`manifest.json` + `sw.js`):** Precaches the core application shell and opportunistically caches `pdf.js` and `jsPDF` so the app runs seamlessly in flight Deck Airplane Mode.
 - **Instant Keystroke Persistence:** Every keystroke, unit toggle, and delay selection auto-saves to `localStorage` so accidental page refreshes never lose cockpit data.
@@ -42,6 +46,7 @@ FltSumm/
 ├── app.js          # Core state, tabs, settings, auto-save, OOOI/delay/fuel validation, History & PDF export
 ├── airports.js     # Offline ICAO → airport name table (OurAirports, public domain)
 ├── parser.js       # Isolated OFP regex rules (LIDO, Jeppesen, Sabre, ICAO FPL) + PDF reader
+├── roster.js       # Monthly roster parser, LT→UTC, roster/History merge, rolling limits, crew log (ROST tab)
 ├── manifest.json   # Web App Manifest for iPad/EFB Home Screen installation
 ├── sw.js           # Offline-first Service Worker cache
 ├── icon.svg        # Scalable EFB app icon

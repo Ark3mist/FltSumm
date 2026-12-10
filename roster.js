@@ -1,0 +1,1582 @@
+/**
+ * FltSumm — Monthly Roster (ROST tab)
+ * Parses the monthly crew roster PDF text (station local times), converts every time to UTC,
+ * audits the parse against the roster's own columns and footer, merges flown sectors from
+ * History (your log > company actual > plan), projects FTL cumulative limits, works out FDP /
+ * rest per duty, and builds a "flown with" crew log from History + uploaded Crew Trip Reports.
+ *
+ * Data stays on this device (localStorage key fltsumm_roster_v1). Only parsed fields are kept:
+ * no raw roster or crew report text is stored.
+ */
+(function (global) {
+  'use strict';
+
+  const STORE_KEY = 'fltsumm_roster_v1';
+  const DAY = 86400000;
+  const MIN = 60000;
+  const DEFAULT_RULES = {
+    groundPrefixes: '738, B738',
+    noPairingIsGround: true,
+    diffThresholdMins: 5,
+    useCompanyActual: true,
+    keepMonths: 6,
+    shareCrewNames: false
+  };
+  const MONTHS = { JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUN: 6, JUL: 7, AUG: 8, SEP: 9, OCT: 10, NOV: 11, DEC: 12 };
+  const MON_ABBR = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+  const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+  /* ======================================================================
+     Time zones: IANA zone per station, offsets via Intl (works offline and
+     handles daylight saving). Single-zone countries by ISO code; stations in
+     multi-zone countries listed by IATA.
+     ====================================================================== */
+  const COUNTRY_TZ = {
+    MY: 'Asia/Kuala_Lumpur', SG: 'Asia/Singapore', TH: 'Asia/Bangkok', VN: 'Asia/Ho_Chi_Minh',
+    KH: 'Asia/Phnom_Penh', LA: 'Asia/Vientiane', MM: 'Asia/Yangon', PH: 'Asia/Manila', BN: 'Asia/Brunei',
+    HK: 'Asia/Hong_Kong', MO: 'Asia/Macau', TW: 'Asia/Taipei', CN: 'Asia/Shanghai', JP: 'Asia/Tokyo',
+    KR: 'Asia/Seoul', IN: 'Asia/Kolkata', BD: 'Asia/Dhaka', LK: 'Asia/Colombo', NP: 'Asia/Kathmandu',
+    MV: 'Indian/Maldives', PK: 'Asia/Karachi', AE: 'Asia/Dubai', QA: 'Asia/Qatar', SA: 'Asia/Riyadh',
+    OM: 'Asia/Muscat', BH: 'Asia/Bahrain', KW: 'Asia/Kuwait', TR: 'Europe/Istanbul', GB: 'Europe/London',
+    IE: 'Europe/Dublin', FR: 'Europe/Paris', DE: 'Europe/Berlin', NL: 'Europe/Amsterdam', IT: 'Europe/Rome',
+    CH: 'Europe/Zurich', BE: 'Europe/Brussels', AT: 'Europe/Vienna', NZ: 'Pacific/Auckland', TL: 'Asia/Dili',
+    PG: 'Pacific/Port_Moresby', FJ: 'Pacific/Fiji', EG: 'Africa/Cairo', ZA: 'Africa/Johannesburg',
+    KE: 'Africa/Nairobi', IR: 'Asia/Tehran', JO: 'Asia/Amman', MU: 'Indian/Mauritius'
+  };
+  const IATA_TZ = {
+    // Indonesia (WIB / WITA / WIT)
+    CGK: 'Asia/Jakarta', HLP: 'Asia/Jakarta', SUB: 'Asia/Jakarta', BDO: 'Asia/Jakarta', JOG: 'Asia/Jakarta',
+    YIA: 'Asia/Jakarta', SRG: 'Asia/Jakarta', SOC: 'Asia/Jakarta', KNO: 'Asia/Jakarta', PDG: 'Asia/Jakarta',
+    PKU: 'Asia/Jakarta', PLM: 'Asia/Jakarta', BTH: 'Asia/Jakarta', TNJ: 'Asia/Jakarta', BTJ: 'Asia/Jakarta',
+    DJB: 'Asia/Jakarta', BKS: 'Asia/Jakarta', TKG: 'Asia/Jakarta', PGK: 'Asia/Jakarta', PNK: 'Asia/Pontianak',
+    DPS: 'Asia/Makassar', LOP: 'Asia/Makassar', UPG: 'Asia/Makassar', BPN: 'Asia/Makassar', BDJ: 'Asia/Makassar',
+    MDC: 'Asia/Makassar', KOE: 'Asia/Makassar', LBJ: 'Asia/Makassar', TRK: 'Asia/Makassar',
+    DJJ: 'Asia/Jayapura', AMQ: 'Asia/Jayapura', TIM: 'Asia/Jayapura', SOQ: 'Asia/Jayapura',
+    // Australia
+    SYD: 'Australia/Sydney', CBR: 'Australia/Sydney', NTL: 'Australia/Sydney', MEL: 'Australia/Melbourne',
+    AVV: 'Australia/Melbourne', HBA: 'Australia/Hobart', BNE: 'Australia/Brisbane', OOL: 'Australia/Brisbane',
+    CNS: 'Australia/Brisbane', TSV: 'Australia/Brisbane', ADL: 'Australia/Adelaide', DRW: 'Australia/Darwin',
+    PER: 'Australia/Perth',
+    // Others commonly seen
+    LAX: 'America/Los_Angeles', SFO: 'America/Los_Angeles', JFK: 'America/New_York', ORD: 'America/Chicago',
+    YVR: 'America/Vancouver', SVO: 'Europe/Moscow', DME: 'Europe/Moscow', MAD: 'Europe/Madrid', BCN: 'Europe/Madrid'
+  };
+
+  const fmtCache = new Map();
+  function tzOffsetMins(tz, utcMs) {
+    let f = fmtCache.get(tz);
+    if (!f) {
+      f = new Intl.DateTimeFormat('en-US', {
+        timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit'
+      });
+      fmtCache.set(tz, f);
+    }
+    const p = {};
+    f.formatToParts(new Date(utcMs)).forEach((x) => { p[x.type] = x.value; });
+    const asUtc = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute);
+    return Math.round((asUtc - Math.floor(utcMs / MIN) * MIN) / MIN);
+  }
+
+  let iataIndex = null;
+  function iataCountry(iata) {
+    if (!iataIndex) {
+      iataIndex = {};
+      const A = global.AIRPORTS || {};
+      Object.keys(A).forEach((icao) => {
+        const e = A[icao];
+        const code = e && e[2] ? String(e[2]).toUpperCase() : '';
+        if (code && !iataIndex[code]) iataIndex[code] = e[3];
+      });
+      const crp = global.CrewReportParser;
+      if (crp) {
+        ['KUL', 'PEN', 'BKI', 'KCH', 'CGK', 'BKK', 'HKT', 'SIN', 'HYD', 'MAA'].forEach((c) => {
+          const icao = crp.resolveIcaoFromIata(c);
+          if (icao && A[icao]) iataIndex[c] = A[icao][3];
+        });
+      }
+    }
+    return iataIndex[String(iata || '').toUpperCase()] || '';
+  }
+
+  /** Station time-zone resolver. Returns { tz, fixed } where fixed is a fixed offset in minutes. */
+  function makeTzResolver(derived) {
+    const cache = {};
+    return function resolve(iata) {
+      const code = String(iata || '').toUpperCase();
+      if (cache[code]) return cache[code];
+      let r = null;
+      if (IATA_TZ[code]) r = { tz: IATA_TZ[code], how: 'table' };
+      else {
+        const cc = iataCountry(code);
+        if (cc && COUNTRY_TZ[cc]) r = { tz: COUNTRY_TZ[cc], how: 'country' };
+        else if (cc === 'ID') r = { tz: 'Asia/Jakarta', how: 'assumed' };
+      }
+      if (!r && derived && Number.isFinite(derived[code])) r = { fixed: derived[code], how: 'derived' };
+      cache[code] = r;
+      return r;
+    };
+  }
+
+  function offsetAt(zone, utcMs) {
+    if (!zone) return null;
+    if (Number.isFinite(zone.fixed)) return zone.fixed;
+    try {
+      return tzOffsetMins(zone.tz, utcMs);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /** Local wall clock (date ISO + HH:MM) at a zone -> UTC ms. */
+  function localToUtc(dateIso, hhmm, zone) {
+    if (!zone || !dateIso || !hhmm) return null;
+    const [y, m, d] = dateIso.split('-').map(Number);
+    const [hh, mm] = hhmm.split(':').map(Number);
+    const wall = Date.UTC(y, m - 1, d, hh, mm);
+    const o1 = offsetAt(zone, wall);
+    if (o1 === null) return null;
+    let utc = wall - o1 * MIN;
+    const o2 = offsetAt(zone, utc);
+    if (o2 !== null && o2 !== o1) utc = wall - o2 * MIN;
+    return utc;
+  }
+
+  function utcToLocalParts(utcMs, zone) {
+    const off = offsetAt(zone, utcMs);
+    if (off === null) return null;
+    const t = new Date(utcMs + off * MIN);
+    return {
+      date: t.toISOString().slice(0, 10),
+      hhmm: t.toISOString().slice(11, 16),
+      mins: t.getUTCHours() * 60 + t.getUTCMinutes(),
+      off
+    };
+  }
+
+  /* ======================================================================
+     Small helpers
+     ====================================================================== */
+  const isTime = (s) => /^\d{1,2}:\d{2}$/.test(s || '');
+  const tmins = (s) => {
+    const m = String(s || '').match(/^(\d{1,3}):(\d{2})$/);
+    return m ? +m[1] * 60 + +m[2] : null;
+  };
+  const pad = (n) => String(n).padStart(2, '0');
+  function hm(mins, { sign = false } = {}) {
+    if (!Number.isFinite(mins)) return '--:--';
+    const neg = mins < 0;
+    const a = Math.round(Math.abs(mins));
+    return `${neg ? '−' : sign ? '+' : ''}${Math.floor(a / 60)}:${pad(a % 60)}`;
+  }
+  const zClock = (ms) => (Number.isFinite(ms) ? new Date(ms).toISOString().slice(11, 16).replace(':', '') + 'Z' : '----Z');
+  const isoDate = (ms) => new Date(ms).toISOString().slice(0, 10);
+  function rosterDateToIso(s) {
+    const m = String(s || '').match(/^(\d{2})-([A-Z]{3})-(\d{4})$/i);
+    if (!m || !MONTHS[m[2].toUpperCase()]) return '';
+    return `${m[3]}-${pad(MONTHS[m[2].toUpperCase()])}-${m[1]}`;
+  }
+  function addDaysIso(iso, n) {
+    const [y, m, d] = iso.split('-').map(Number);
+    return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+  }
+  function fmtDay(iso) {
+    if (!iso) return '';
+    const [y, m, d] = iso.split('-').map(Number);
+    const dow = DOW[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
+    return `${dow} ${pad(d)} ${MON_ABBR[m - 1].charAt(0)}${MON_ABBR[m - 1].slice(1).toLowerCase()}`;
+  }
+  const canonFlt = (f) => String(f || '').replace(/\s+/g, '').toUpperCase().replace(/^MAS(?=\d)/, 'MH');
+  function toIata(code) {
+    const c = String(code || '').toUpperCase().trim();
+    if (c.length === 3) return c;
+    if (c.length === 4 && global.CrewReportParser) return global.CrewReportParser.resolveIataFromIcao(c) || c;
+    return c;
+  }
+  const esc = (s) =>
+    String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+
+  function groundPrefixList(rules) {
+    return String(rules.groundPrefixes || '')
+      .split(/[,\s]+/)
+      .map((s) => s.trim().toUpperCase())
+      .filter(Boolean);
+  }
+
+  /* ======================================================================
+     Roster text parser (monthly roster PDF, station local times)
+     ====================================================================== */
+  function isRosterText(text) {
+    const t = String(text || '').replace(/\s+/g, ' ');
+    return /\d{2}-[A-Z]{3}-\d{4} to \d{2}-[A-Z]{3}-\d{4}/i.test(t) && /Duty Start/i.test(t) && /Block Hrs/i.test(t) && /Station\s+local/i.test(t);
+  }
+
+  function parseRosterText(text, rules) {
+    rules = Object.assign({}, DEFAULT_RULES, rules || {});
+    const prefixes = groundPrefixList(rules);
+    const flat = String(text || '').replace(/[ \t]+/g, ' ');
+    const audit = [];
+    const owner = {};
+    const hdr = flat.match(/^(.*?)\s(\d{5,8})\s*·\s*([A-Z0-9]+)\s*·\s*([A-Z]{3})\s*·\s*([A-Z]+)\s*·\s*(\d{2}-[A-Z]{3}-\d{4})\s+to\s+(\d{2}-[A-Z]{3}-\d{4})/im);
+    if (hdr) {
+      owner.name = hdr[1].replace(/\s+/g, ' ').trim();
+      owner.staffNo = hdr[2];
+      owner.fleet = hdr[3];
+      owner.base = hdr[4];
+      owner.rank = hdr[5];
+    }
+    const period = hdr ? { from: rosterDateToIso(hdr[6]), to: rosterDateToIso(hdr[7]) } : null;
+    const genM = flat.match(/Generated\s+(\d{2}-[A-Z]{3}-\d{4})/i);
+    const generated = genM ? rosterDateToIso(genM[1]) : '';
+
+    const lines = String(text || '').split(/\r?\n/).map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+    let i0 = lines.findIndex((l) => /^Date Day Duty Start Item/i.test(l));
+    if (i0 < 0) i0 = lines.findIndex((l) => /^\d{2}-[A-Z]{3}-\d{4}\s/i.test(l)) - 1;
+    const iEnd = lines.findIndex((l, i) => i > i0 && /^Statistics\b/i.test(l));
+    const body = lines.slice(i0 + 1, iEnd > 0 ? iEnd : lines.length);
+
+    const days = {};
+    const rawDuties = [];
+    let cur = null;
+    let pending = null;
+    let rowDate = '';
+
+    const closeDuty = () => {
+      if (cur) rawDuties.push(cur);
+      cur = null;
+    };
+
+    body.forEach((line) => {
+      let tok = line.split(' ');
+      let report = '';
+      const dm = tok[0] && rosterDateToIso(tok[0]);
+      if (dm) {
+        rowDate = dm;
+        tok = tok.slice(1);
+        if (tok[0] && /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)$/i.test(tok[0])) tok = tok.slice(1);
+        if (!days[rowDate]) days[rowDate] = { date: rowDate, codes: [] };
+      }
+      if (!rowDate) return;
+      if (tok[0] && isTime(tok[0])) {
+        report = tok[0];
+        tok = tok.slice(1);
+      }
+      const item = (tok[0] || '').toUpperCase();
+      if (!item) return;
+      const rest = tok.slice(1);
+
+      // "MH199 > dep next day": report marker for the next row's sector
+      if (rest[0] === '>' || /^>?\s*dep\b/i.test(rest.join(' '))) {
+        pending = { date: rowDate, time: report, item };
+        return;
+      }
+      const hasTimes = rest.length >= 4 && /^[A-Z]{3}$/.test(rest[0]) && isTime(rest[1]) && /^[A-Z]{3}$/.test(rest[2]) && isTime(rest[3]);
+      if (!hasTimes) {
+        if (/^[A-Z]{1,4}$/.test(item)) {
+          days[rowDate].codes.push({ code: item, station: /^[A-Z]{3}$/.test(rest[0] || '') ? rest[0] : '' });
+        } else {
+          audit.push({ level: 'caution', text: `Line not understood on ${fmtDay(rowDate)}: "${line}"` });
+        }
+        return;
+      }
+      const dep = rest[0];
+      const depT = rest[1];
+      const arr = rest[2];
+      const arrT = rest[3];
+      const tail = rest.slice(4);
+      let dutyEnd = '';
+      let plus1 = false;
+      let wt = '';
+      let ac = '';
+      let block = null;
+      let dutyHrs = null;
+      const wtIdx = tail.findIndex((t) => /^[A-Z]{2,4}$/.test(t));
+      const timeRe = /^(\d{1,2}:\d{2})(\(\+1\))?$/;
+      const before = (wtIdx >= 0 ? tail.slice(0, wtIdx) : tail).filter((t) => timeRe.test(t));
+      const after = wtIdx >= 0 ? tail.slice(wtIdx + 1) : [];
+      if (wtIdx >= 0) {
+        wt = tail[wtIdx];
+        if (before[0]) {
+          const mm = before[0].match(timeRe);
+          dutyEnd = mm[1];
+          plus1 = !!mm[2];
+        }
+        const at = after.filter(isTime);
+        block = at[0] !== undefined ? tmins(at[0]) : null;
+        dutyHrs = at[1] !== undefined ? tmins(at[1]) : null;
+        const lastTok = after[after.length - 1];
+        if (lastTok && !isTime(lastTok) && /^[A-Z0-9]{3}$/.test(lastTok)) ac = lastTok;
+      } else {
+        // no work type (ground duty): [duty end] [duty hours]
+        if (before[0]) {
+          const mm = before[0].match(timeRe);
+          dutyEnd = mm[1];
+          plus1 = !!mm[2];
+        }
+        if (before[1]) dutyHrs = tmins(before[1].match(timeRe)[1]);
+      }
+      const flightLike = /^[A-Z0-9]{2}\d{1,4}[A-Z]?$/.test(item);
+      const prefixGround = prefixes.some((p) => item.startsWith(p));
+      const ground = prefixGround || (rules.noPairingIsGround && dep === arr) || !flightLike;
+
+      const startNew = !!report || !!pending || !cur || ground;
+      if (startNew) {
+        closeDuty();
+        const rep = report ? { date: rowDate, time: report } : pending ? { date: pending.date, time: pending.time } : null;
+        cur = { report: rep, items: [], end: null, dutyHrs: null, ground };
+        pending = null;
+        if (!rep) audit.push({ level: 'caution', text: `${item} on ${fmtDay(rowDate)}: no report time on the roster (duty may start in the previous month).` });
+      }
+      cur.items.push({ item, date: rowDate, dep, depT, arr, arrT, wt, block, ac, ground });
+      if (dutyHrs !== null) cur.dutyHrs = (cur.dutyHrs || 0) + dutyHrs;
+      if (dutyEnd) {
+        cur.end = { date: rowDate, time: dutyEnd, plus1, station: arr };
+        closeDuty();
+      }
+    });
+    closeDuty();
+
+    // Footer statistics
+    const fl = flat.replace(/\s+/g, ' ');
+    const grab = (re) => {
+      const m = fl.match(re);
+      return m ? tmins(m[1]) : null;
+    };
+    let dutyHoursStat = null;
+    const dutyRe = /(Flying )?Duty Hours (\d+:\d{2})/g;
+    let dmm;
+    while ((dmm = dutyRe.exec(fl)) !== null) if (!dmm[1]) dutyHoursStat = tmins(dmm[2]);
+    const sectorsM = fl.match(/Sectors (\d+)/);
+    const stats = {
+      block: grab(/Block Hours (\d+:\d{2})/),
+      flyingDuty: grab(/Flying Duty Hours (\d+:\d{2})/),
+      duty: dutyHoursStat,
+      sectors: sectorsM ? +sectorsM[1] : null
+    };
+
+    // Time zones: table / country first; unknown stations derived from block time where possible
+    const stations = new Set();
+    rawDuties.forEach((d) => d.items.forEach((it) => { stations.add(it.dep); stations.add(it.arr); }));
+    const derived = {};
+    let resolver = makeTzResolver(derived);
+    const unknown = [...stations].filter((s) => !resolver(s));
+    if (unknown.length) {
+      rawDuties.forEach((d) => d.items.forEach((it) => {
+        if (it.ground || !it.block) return;
+        const zd = resolver(it.dep);
+        const za = resolver(it.arr);
+        if (zd && !za && !Number.isFinite(derived[it.arr])) {
+          const depU = localToUtc(it.date, it.depT, zd);
+          const arrU = depU + it.block * MIN;
+          const [yy, mo, dd] = it.date.split('-').map(Number);
+          const [ah, am] = it.arrT.split(':').map(Number);
+          let off = Math.round((Date.UTC(yy, mo - 1, dd, ah, am) - arrU) / MIN);
+          while (off > 14 * 60) off -= 1440;
+          while (off < -12 * 60) off += 1440;
+          derived[it.arr] = off;
+        }
+      }));
+      resolver = makeTzResolver(derived);
+      unknown.forEach((s) => {
+        const z = resolver(s);
+        if (!z) audit.push({ level: 'caution', text: `No time zone for ${s}: its times cannot be converted to UTC.` });
+        else audit.push({ level: 'info', text: `${s}: UTC offset ${hm(z.fixed, { sign: true })} worked out from block time (station not in the time-zone table).` });
+      });
+    }
+    [...stations].forEach((s) => {
+      const z = resolver(s);
+      if (z && z.how === 'assumed') audit.push({ level: 'info', text: `${s}: assumed Western Indonesia time (WIB). Check if this station is in WITA / WIT.` });
+    });
+
+    // Build duties in UTC
+    const duties = [];
+    rawDuties.forEach((rd, idx) => {
+      const first = rd.items[0];
+      const last = rd.items[rd.items.length - 1];
+      const sectors = rd.items.map((it) => {
+        const zd = resolver(it.dep);
+        const za = resolver(it.arr);
+        const depMs = localToUtc(it.date, it.depT, zd);
+        let arrMs = localToUtc(it.date, it.arrT, za);
+        if (Number.isFinite(depMs) && Number.isFinite(arrMs)) while (arrMs <= depMs) arrMs += DAY;
+        const calc = Number.isFinite(depMs) && Number.isFinite(arrMs) ? Math.round((arrMs - depMs) / MIN) : null;
+        return {
+          flt: it.item,
+          dep: it.dep,
+          arr: it.arr,
+          date: it.date,
+          depLocal: it.depT,
+          arrLocal: it.arrT,
+          depMs,
+          arrMs,
+          wt: it.wt,
+          ac: it.ac,
+          blockRoster: it.block,
+          blockCalc: calc,
+          ground: it.ground,
+          company: !!(generated && it.date < generated)
+        };
+      });
+      const repStn = first.dep;
+      let reportMs = rd.report ? localToUtc(rd.report.date, rd.report.time, resolver(repStn)) : null;
+      if (Number.isFinite(reportMs) && Number.isFinite(sectors[0].depMs) && reportMs > sectors[0].depMs) reportMs -= DAY;
+      let endMs = null;
+      if (rd.end) {
+        endMs = localToUtc(rd.end.date, rd.end.time, resolver(rd.end.station));
+        if (rd.end.plus1 && Number.isFinite(endMs)) endMs += DAY;
+        const lastArr = sectors[sectors.length - 1].arrMs;
+        if (Number.isFinite(endMs) && Number.isFinite(lastArr)) while (endMs < lastArr) endMs += DAY;
+      }
+      if (!Number.isFinite(reportMs) && Number.isFinite(sectors[0].depMs)) reportMs = rd.ground ? sectors[0].depMs : sectors[0].depMs - 75 * MIN;
+      if (!Number.isFinite(endMs)) {
+        const la = sectors[sectors.length - 1].arrMs;
+        if (Number.isFinite(la)) endMs = la + (rd.ground ? 0 : 30 * MIN);
+        audit.push({ level: 'caution', text: `${first.item} on ${fmtDay(first.date)}: no duty end on the roster; using last arrival${rd.ground ? '' : ' + 30 min'}.` });
+      }
+      const dutyCalc = Number.isFinite(reportMs) && Number.isFinite(endMs) ? Math.round((endMs - reportMs) / MIN) : null;
+      const d = {
+        id: `${first.date}-${first.item}-${idx}`,
+        kind: rd.ground ? 'ground' : 'flight',
+        item: rd.ground ? first.item : '',
+        date: rd.report ? rd.report.date : first.date,
+        reportLocal: rd.report ? rd.report.time : '',
+        reportStn: repStn,
+        endStn: rd.end ? rd.end.station : last.arr,
+        endLocal: rd.end ? rd.end.time : '',
+        reportMs,
+        endMs,
+        dutyRoster: rd.dutyHrs,
+        dutyCalc,
+        company: !!(generated && first.date < generated),
+        sectors: rd.ground ? [] : sectors,
+        groundStart: rd.ground ? sectors[0] : null
+      };
+      if (d.dutyRoster !== null && dutyCalc !== null && Math.abs(d.dutyRoster - dutyCalc) > 1) {
+        audit.push({ level: 'caution', text: `${rd.ground ? first.item : rd.items.map((x) => x.item).join(' ')} on ${fmtDay(d.date)}: duty ${hm(dutyCalc)} from the times ≠ ${hm(d.dutyRoster)} on the roster.` });
+      }
+      d.sectors.forEach((s) => {
+        if (s.wt !== 'OBS' && s.blockRoster && s.blockCalc !== null && Math.abs(s.blockRoster - s.blockCalc) > 1) {
+          audit.push({ level: 'info', text: `${s.flt} ${s.dep}–${s.arr} (${fmtDay(s.date)}): block ${hm(s.blockRoster)} on the roster ≠ ${hm(s.blockCalc)} from the times. Totals use the times.` });
+        }
+      });
+      duties.push(d);
+    });
+
+    // Parse-completeness checks against the roster's own footer
+    const sumBlockCol = duties.reduce((n, d) => n + d.sectors.reduce((k, s) => k + (s.blockRoster || 0), 0), 0);
+    const sumDutyCol = duties.reduce((n, d) => n + (d.dutyRoster || 0), 0);
+    const nSectors = duties.reduce((n, d) => n + d.sectors.length, 0);
+    const checks = [];
+    if (stats.block !== null) checks.push({ label: 'Block column', got: sumBlockCol, want: stats.block, ok: Math.abs(sumBlockCol - stats.block) <= 1, fmt: hm });
+    if (stats.duty !== null) checks.push({ label: 'Duty column', got: sumDutyCol, want: stats.duty, ok: Math.abs(sumDutyCol - stats.duty) <= 1, fmt: hm });
+    if (stats.sectors !== null) checks.push({ label: 'Sectors', got: nSectors, want: stats.sectors, ok: nSectors === stats.sectors, fmt: String });
+    const groundDuties = duties.filter((d) => d.kind === 'ground');
+    if (stats.flyingDuty !== null && stats.duty !== null) {
+      const g = groundDuties.reduce((n, d) => n + (d.dutyRoster || 0), 0);
+      checks.push({ label: 'Ground duty', got: g, want: stats.duty - stats.flyingDuty, ok: Math.abs(g - (stats.duty - stats.flyingDuty)) <= 1, fmt: hm });
+    }
+    const dutyMatches = duties.filter((d) => d.dutyRoster !== null && d.dutyCalc !== null && Math.abs(d.dutyRoster - d.dutyCalc) <= 1).length;
+    const dutyChecked = duties.filter((d) => d.dutyRoster !== null && d.dutyCalc !== null).length;
+
+    const ok = !!(period && duties.length);
+    return {
+      ok,
+      owner,
+      period,
+      month: period ? period.from.slice(0, 7) : '',
+      generated,
+      days: Object.values(days),
+      duties,
+      stats,
+      checks,
+      dutyCheck: { matched: dutyMatches, checked: dutyChecked },
+      groundItems: groundDuties.map((d) => d.item),
+      audit
+    };
+  }
+
+  /* ======================================================================
+     Store
+     ====================================================================== */
+  function blankStore() {
+    return { version: 1, rosters: {}, rules: Object.assign({}, DEFAULT_RULES), crew: {}, overrides: {}, lastImport: null };
+  }
+  let store = blankStore();
+  function loadStore() {
+    try {
+      const raw = localStorage.getItem(STORE_KEY);
+      const s = raw ? JSON.parse(raw) : null;
+      store = Object.assign(blankStore(), s || {});
+      store.rules = Object.assign({}, DEFAULT_RULES, store.rules || {});
+    } catch (e) {
+      store = blankStore();
+    }
+    return store;
+  }
+  function saveStore() {
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify(store));
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  const sectorKey = (s) => `${canonFlt(s.flt)}|${s.dep}|${s.date}`;
+
+  /** Import a parsed roster: keep the earlier plan for sectors that now carry actual times; list changes. */
+  function importParsed(parsed) {
+    const old = store.rosters[parsed.month];
+    const oldSecs = [];
+    if (old) old.duties.forEach((d) => d.sectors.forEach((s) => oldSecs.push(s)));
+    const changes = [];
+    const usedOld = new Set();
+    parsed.duties.forEach((d) => {
+      d.sectors.forEach((s) => {
+        const o = oldSecs.find((x) => !usedOld.has(x) && canonFlt(x.flt) === canonFlt(s.flt) && x.dep === s.dep && Math.abs((x.plan ? x.plan.depMs : x.depMs) - s.depMs) < 12 * 3600000);
+        if (o) {
+          usedOld.add(o);
+          s.plan = o.plan || (!o.company ? { depMs: o.depMs, arrMs: o.arrMs } : null);
+          if (o.depMs !== s.depMs || o.arrMs !== s.arrMs) changes.push(`${s.flt} ${fmtDay(s.date)}: ${zClock(o.depMs)}–${zClock(o.arrMs)} → ${zClock(s.depMs)}–${zClock(s.arrMs)}${s.company ? ' (actual)' : ''}`);
+        } else if (old) {
+          changes.push(`${s.flt} ${s.dep}–${s.arr} ${fmtDay(s.date)}: new`);
+        }
+      });
+    });
+    if (old) {
+      oldSecs.filter((x) => !usedOld.has(x)).forEach((x) => changes.push(`${x.flt} ${x.dep}–${x.arr} ${fmtDay(x.date)}: removed`));
+      const oldG = old.duties.filter((d) => d.kind === 'ground');
+      const newG = parsed.duties.filter((d) => d.kind === 'ground');
+      oldG.forEach((g) => {
+        if (!newG.some((n) => n.item === g.item && n.date === g.date)) changes.push(`${g.item} ${fmtDay(g.date)}: removed`);
+      });
+      newG.forEach((g) => {
+        if (!oldG.some((o) => o.item === g.item && o.date === g.date)) changes.push(`${g.item} ${fmtDay(g.date)}: new`);
+      });
+    }
+    const rec = {
+      month: parsed.month,
+      owner: parsed.owner,
+      period: parsed.period,
+      generated: parsed.generated,
+      importedAt: new Date().toISOString(),
+      days: parsed.days,
+      duties: parsed.duties,
+      stats: parsed.stats,
+      checks: parsed.checks,
+      dutyCheck: parsed.dutyCheck,
+      groundItems: parsed.groundItems,
+      audit: parsed.audit
+    };
+    store.rosters[parsed.month] = rec;
+    // Retention: keep the newest N months
+    const months = Object.keys(store.rosters).sort();
+    const keep = Math.max(1, +store.rules.keepMonths || DEFAULT_RULES.keepMonths);
+    while (months.length > keep) delete store.rosters[months.shift()];
+    store.lastImport = { month: parsed.month, at: rec.importedAt, changes: old ? changes : null, previousGenerated: old ? old.generated : '' };
+    saveStore();
+    return store.lastImport;
+  }
+
+  /** Attach crew from a parsed Crew Trip Report (only names, ranks, staff numbers per sector are kept). */
+  function attachCrewReport(parsed) {
+    if (!parsed || !Array.isArray(parsed.days)) return 0;
+    let n = 0;
+    const ownerId = String(parsed.pilotStaffNo || '');
+    parsed.days.forEach((day) => {
+      (day.sectors || []).forEach((sec) => {
+        const deck = (sec.deckCrew || []).filter((c) => c && c.id && c.id !== ownerId).map((c) => ({ id: c.id, name: c.name, rank: c.rank }));
+        const cabin = (sec.cabinCrew || []).filter((c) => c && c.id).map((c) => ({ id: c.id, name: c.name, rank: c.rank, icc: !!c.isIcc, stepsDownAfter: c.stepsDownAfter || '' }));
+        if (!deck.length && !cabin.length) return;
+        const key = `${canonFlt(sec.flightNumber)}|${String(sec.depIata || '').toUpperCase()}|${sec.date || day.date || ''}`;
+        store.crew[key] = { flt: sec.flightNumber, dep: sec.depIata, arr: sec.arrIata, date: sec.date || day.date, deck, cabin, ownerId, at: new Date().toISOString() };
+        n++;
+      });
+    });
+    if (n) saveStore();
+    return n;
+  }
+
+  /* ======================================================================
+     Merge roster + History into one timeline
+     ====================================================================== */
+  let bridge = null;
+  function historyDuties() {
+    try {
+      return bridge && bridge.historyDuties ? bridge.historyDuties() || [] : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function postFlight(fleet) {
+    return global.FTL ? global.FTL.postFlightMins('FC', fleet || 'B737') : 30;
+  }
+
+  function buildTimeline(nowMs) {
+    const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+    const rules = store.rules;
+    const thr = Math.max(0, +rules.diffThresholdMins || 0);
+    const hist = historyDuties();
+    const hSecs = [];
+    hist.forEach((hd, hi) => hd.sectors.forEach((s, si) => hSecs.push({ hd, hi, si, s, used: false })));
+    const duties = [];
+    const months = Object.keys(store.rosters).sort();
+    months.forEach((mk) => {
+      const r = store.rosters[mk];
+      r.duties.forEach((d) => {
+        const out = {
+          id: d.id,
+          month: mk,
+          kind: d.kind,
+          item: d.item,
+          date: d.date,
+          reportStn: d.reportStn,
+          endStn: d.endStn,
+          rosterReportMs: d.reportMs,
+          rosterEndMs: d.endMs,
+          reportMs: d.reportMs,
+          endMs: d.endMs,
+          fleet: r.owner && r.owner.fleet,
+          base: r.owner && r.owner.base,
+          company: d.company,
+          source: 'roster',
+          sectors: [],
+          histIdx: new Set()
+        };
+        d.sectors.forEach((s) => {
+          const ref = s.plan ? s.plan.depMs : s.depMs;
+          let best = null;
+          hSecs.forEach((h) => {
+            if (h.used) return;
+            if (canonFlt(h.s.flt) !== canonFlt(s.flt) || toIata(h.s.dep) !== s.dep) return;
+            if (!Number.isFinite(h.s.stdMs)) return;
+            const diff = Math.min(Math.abs(h.s.stdMs - ref), Math.abs(h.s.stdMs - s.depMs));
+            if (diff <= 6 * 3600000 && (!best || diff < best.diff)) best = { h, diff };
+          });
+          const key = sectorKey(s);
+          const sec = {
+            key,
+            flt: s.flt,
+            dep: s.dep,
+            arr: s.arr,
+            date: s.date,
+            wt: s.wt,
+            ac: s.ac,
+            plan: s.plan || (!s.company ? { depMs: s.depMs, arrMs: s.arrMs } : null),
+            companyTimes: s.company ? { depMs: s.depMs, arrMs: s.arrMs } : null,
+            rosterDepMs: s.depMs,
+            rosterArrMs: s.arrMs,
+            blockRoster: s.blockRoster,
+            blockCalc: s.blockCalc,
+            mine: null,
+            status: 'planned',
+            flags: []
+          };
+          if (best) {
+            best.h.used = true;
+            out.histIdx.add(best.h.hi);
+            const hs = best.h.s;
+            sec.mine = { outMs: hs.outMs, inMs: hs.inMs, blockMins: hs.blockMins, arr: toIata(hs.arr) };
+            sec.status = 'logged';
+            sec.crew = hs.crew || [];
+            if (sec.mine.arr && sec.mine.arr !== s.arr) sec.flags.push({ level: 'caution', text: `diverted to ${sec.mine.arr}` });
+            if (sec.companyTimes && Number.isFinite(hs.outMs) && Number.isFinite(hs.inMs)) {
+              const dOut = Math.round((hs.outMs - s.depMs) / MIN);
+              const dIn = Math.round((hs.inMs - s.arrMs) / MIN);
+              const parts = [];
+              if (Math.abs(dOut) > thr) parts.push(`OUT ${hm(dOut, { sign: true })}`);
+              if (Math.abs(dIn) > thr) parts.push(`IN ${hm(dIn, { sign: true })}`);
+              if (parts.length) sec.flags.push({ level: 'caution', text: `${parts.join(' · ')} vs company` });
+            }
+          } else {
+            const ov = store.overrides[key];
+            const ref2 = Number.isFinite(s.depMs) ? s.depMs : 0;
+            if (ov === 'cancelled') sec.status = 'cancelled';
+            else if (s.company) sec.status = rules.useCompanyActual ? 'company' : 'not-logged';
+            else if (ov === 'flown') sec.status = 'flown';
+            else if (ref2 + 12 * 3600000 < now) sec.status = 'not-logged';
+          }
+          out.sectors.push(sec);
+        });
+        duties.push(out);
+      });
+    });
+
+    // Unrostered sectors of History duties that matched a roster duty; whole History duties with no roster match
+    const histToDuty = new Map();
+    duties.forEach((d) => d.histIdx.forEach((hi) => histToDuty.set(hi, d)));
+    hSecs.forEach((h) => {
+      if (h.used) return;
+      const d = histToDuty.get(h.hi);
+      if (!d) return;
+      h.used = true;
+      d.sectors.push({
+        key: `H|${h.hi}|${h.si}`,
+        flt: h.s.flt,
+        dep: toIata(h.s.dep),
+        arr: toIata(h.s.arr),
+        date: h.hd.date,
+        mine: { outMs: h.s.outMs, inMs: h.s.inMs, blockMins: h.s.blockMins, arr: toIata(h.s.arr) },
+        status: 'unrostered',
+        crew: h.s.crew || [],
+        flags: [{ level: 'caution', text: 'not on the roster' }]
+      });
+      d.sectors.sort((a, b) => effDep(a) - effDep(b));
+    });
+    hist.forEach((hd, hi) => {
+      if (histToDuty.has(hi) || !hd.sectors.length) return;
+      duties.push({
+        id: `H-${hi}`,
+        month: hd.date ? hd.date.slice(0, 7) : '',
+        kind: 'flight',
+        date: hd.date,
+        reportStn: toIata(hd.sectors[0] && hd.sectors[0].dep),
+        endStn: toIata(hd.sectors[hd.sectors.length - 1] && hd.sectors[hd.sectors.length - 1].arr),
+        reportMs: hd.reportMs,
+        endMs: hd.endMs,
+        historyOnly: true,
+        source: 'history',
+        sectors: hd.sectors.map((s, si) => ({
+          key: `H|${hi}|${si}`,
+          flt: s.flt,
+          dep: toIata(s.dep),
+          arr: toIata(s.arr),
+          date: hd.date,
+          mine: { outMs: s.outMs, inMs: s.inMs, blockMins: s.blockMins, arr: toIata(s.arr) },
+          status: 'logged',
+          crew: s.crew || [],
+          flags: []
+        })),
+        histIdx: new Set([hi])
+      });
+    });
+
+    // Effective duty times: your report time and last IN where logged
+    duties.forEach((d) => {
+      if (d.kind === 'ground' || d.historyOnly) return;
+      const live = d.sectors.filter((s) => s.status !== 'cancelled');
+      if (!live.length) {
+        d.cancelled = true;
+        return;
+      }
+      const hdList = [...d.histIdx].map((hi) => hist[hi]).filter(Boolean);
+      const hRep = hdList.find((hd) => Number.isFinite(hd.reportMs) && !hd.reportEst);
+      if (hRep && Number.isFinite(d.rosterReportMs) && Math.abs(hRep.reportMs - d.rosterReportMs) < 12 * 3600000) d.reportMs = hRep.reportMs;
+      const last = live[live.length - 1];
+      const lastIn = last.mine && Number.isFinite(last.mine.inMs) ? last.mine.inMs : null;
+      if (lastIn !== null) d.endMs = lastIn + postFlight(d.fleet) * MIN;
+      else if (last.status === 'unrostered') d.endMs = Math.max(d.endMs || 0, effArr(last) + postFlight(d.fleet) * MIN);
+      d.flown = live.every((s) => ['logged', 'company', 'unrostered', 'flown'].includes(s.status));
+      d.actualSource = live.some((s) => s.status === 'logged') ? 'log' : live.some((s) => s.status === 'company') ? 'company' : 'plan';
+    });
+    duties.forEach((d) => {
+      d.dutyMins = Number.isFinite(d.reportMs) && Number.isFinite(d.endMs) ? Math.round((d.endMs - d.reportMs) / MIN) : null;
+    });
+    const list = duties.filter((d) => !d.cancelled && Number.isFinite(d.reportMs)).sort((a, b) => a.reportMs - b.reportMs);
+    // FDP / rest / flags
+    list.forEach((d, i) => {
+      d.metrics = dutyMetrics(d, list[i - 1]);
+    });
+    return list;
+  }
+
+  function effDep(s) {
+    if (s.mine && Number.isFinite(s.mine.outMs)) return s.mine.outMs;
+    if (s.companyTimes) return s.companyTimes.depMs;
+    return Number.isFinite(s.rosterDepMs) ? s.rosterDepMs : s.plan ? s.plan.depMs : 0;
+  }
+  function effArr(s) {
+    if (s.mine && Number.isFinite(s.mine.inMs)) return s.mine.inMs;
+    if (s.companyTimes) return s.companyTimes.arrMs;
+    return Number.isFinite(s.rosterArrMs) ? s.rosterArrMs : s.plan ? s.plan.arrMs : 0;
+  }
+  function effBlock(s) {
+    if (s.status === 'cancelled' || s.wt === 'OBS') return 0;
+    if (s.mine && Number.isFinite(s.mine.blockMins)) return s.mine.blockMins;
+    const a = effDep(s);
+    const b = effArr(s);
+    return a && b && b > a ? Math.round((b - a) / MIN) : 0;
+  }
+
+  let sharedResolver = null;
+  function zoneFor(stn) {
+    if (!sharedResolver) sharedResolver = makeTzResolver(null);
+    return sharedResolver(stn);
+  }
+
+  function dutyMetrics(d, prev) {
+    const m = { flags: [] };
+    const zr = zoneFor(d.reportStn);
+    const rep = Number.isFinite(d.reportMs) ? utcToLocalParts(d.reportMs, zr) : null;
+    if (rep) m.reportLocal = rep.hhmm;
+    const ze = zoneFor(d.endStn);
+    const end = Number.isFinite(d.endMs) ? utcToLocalParts(d.endMs, ze) : null;
+    if (end) m.endLocal = end.hhmm;
+    if (prev && Number.isFinite(prev.endMs) && Number.isFinite(d.reportMs)) {
+      m.restMins = Math.round((d.reportMs - prev.endMs) / MIN);
+      m.minRestMins = global.FTL && Number.isFinite(prev.dutyMins) ? global.FTL.minRestMins('FC', prev.dutyMins) : 720;
+    }
+    if (d.kind !== 'flight' || !rep || !global.FTL) return m;
+    const live = d.sectors.filter((s) => s.status !== 'cancelled');
+    if (!live.length) return m;
+    const lastIn = effArr(live[live.length - 1]);
+    const post = postFlight(d.fleet);
+    const res = global.FTL.calculate({
+      crew: 'FC',
+      fleet: d.fleet || 'B737',
+      atBase: !d.base || d.reportStn === d.base,
+      acclimatised: true,
+      reportLocal: rep.mins,
+      sectors: Math.min(8, live.length),
+      lastOnChocksLocal: rep.mins + Math.round((lastIn - d.reportMs) / MIN)
+    });
+    if (res && Number.isFinite(res.allowableFdpMins)) {
+      m.maxFdpMins = res.allowableFdpMins;
+      m.fdpMins = Math.round((lastIn - d.reportMs) / MIN);
+      m.fdpMarginMins = res.allowableFdpMins - m.fdpMins;
+      m.latestOnMs = d.reportMs + res.allowableFdpMins * MIN;
+    }
+    // Disruptive-duty flags (report-station local clock, as ftl.js)
+    if (rep.mins >= 300 && rep.mins <= 419) m.flags.push('early');
+    const dur = d.dutyMins || Math.round((lastIn + post * MIN - d.reportMs) / MIN);
+    const endClock = (rep.mins + dur) % 1440;
+    if (endClock >= 60 && endClock <= 119) m.flags.push('late');
+    for (let t = 0; t <= dur; t += 5) {
+      const c = (rep.mins + t) % 1440;
+      if (c >= 120 && c <= 299) {
+        m.flags.push('night');
+        break;
+      }
+    }
+    return m;
+  }
+
+  /* ======================================================================
+     Cumulative totals
+     ====================================================================== */
+  function overlap(a, b, lo, hi) {
+    if (!Number.isFinite(a) || !Number.isFinite(b)) return 0;
+    return Math.max(0, (Math.min(b, hi) - Math.max(a, lo)) / MIN);
+  }
+  function sumWindow(list, lo, hi) {
+    let duty = 0;
+    let fly = 0;
+    list.forEach((d) => {
+      duty += overlap(d.reportMs, d.endMs, lo, hi);
+      if (d.kind === 'flight') {
+        d.sectors.forEach((s) => {
+          if (s.status === 'cancelled' || s.wt === 'OBS') return;
+          const a = s.mine && Number.isFinite(s.mine.outMs) ? s.mine.outMs : effDep(s);
+          const b = s.mine && Number.isFinite(s.mine.inMs) ? s.mine.inMs : effArr(s);
+          fly += overlap(a, b, lo, hi);
+        });
+      }
+    });
+    return { duty: Math.round(duty), fly: Math.round(fly) };
+  }
+  function coverageStartMs() {
+    const months = Object.keys(store.rosters).sort();
+    if (!months.length) return null;
+    const r = store.rosters[months[0]];
+    return localToUtc(r.period.from, '00:00', zoneFor((r.owner && r.owner.base) || 'KUL'));
+  }
+
+  /** Totals before a given moment (for SETT 5A "before this duty"). */
+  function cumulativeBefore(ms, list) {
+    list = list || buildTimeline();
+    const w = (n) => sumWindow(list, ms - n * DAY, ms);
+    const cov = coverageStartMs();
+    return {
+      d7: w(7).duty,
+      d14: w(14).duty,
+      d28: w(28).duty,
+      fh28: w(28).fly,
+      fh12: w(365).fly,
+      complete: { d7: cov !== null && ms - 7 * DAY >= cov, d14: cov !== null && ms - 14 * DAY >= cov, d28: cov !== null && ms - 28 * DAY >= cov },
+      coverageMs: cov
+    };
+  }
+
+  /** Daily rolling totals for one roster month (windows end at local midnight at base). */
+  function rollingForMonth(mk, list) {
+    const r = store.rosters[mk];
+    if (!r) return [];
+    list = list || buildTimeline();
+    const zb = zoneFor((r.owner && r.owner.base) || 'KUL');
+    const cov = coverageStartMs();
+    const out = [];
+    for (let iso = r.period.from; iso <= r.period.to; iso = addDaysIso(iso, 1)) {
+      const hi = localToUtc(addDaysIso(iso, 1), '00:00', zb);
+      const row = { date: iso };
+      [7, 14, 28].forEach((n) => {
+        row[`d${n}`] = sumWindow(list, hi - n * DAY, hi).duty;
+        row[`c${n}`] = cov !== null && hi - n * DAY >= cov;
+      });
+      row.fh28 = sumWindow(list, hi - 28 * DAY, hi).fly;
+      out.push(row);
+    }
+    return out;
+  }
+
+  /** Roster ground-duty minutes by UTC report date (for History's Duty Range Summary). */
+  function groundDutyByUtcDate() {
+    const map = new Map();
+    Object.values(store.rosters).forEach((r) => {
+      r.duties.forEach((d) => {
+        if (d.kind !== 'ground' || !Number.isFinite(d.reportMs) || !Number.isFinite(d.endMs)) return;
+        const k = isoDate(d.reportMs);
+        map.set(k, (map.get(k) || 0) + Math.round((d.endMs - d.reportMs) / MIN));
+      });
+    });
+    return map;
+  }
+  function coversDates(fromIso, toIso) {
+    return Object.values(store.rosters).some((r) => r.period && r.period.from <= toIso && r.period.to >= fromIso);
+  }
+
+  /* ======================================================================
+     Crew log ("flown with")
+     ====================================================================== */
+  function ownerIds() {
+    const ids = new Set();
+    Object.values(store.rosters).forEach((r) => r.owner && r.owner.staffNo && ids.add(String(r.owner.staffNo)));
+    Object.values(store.crew).forEach((c) => c.ownerId && ids.add(String(c.ownerId)));
+    try {
+      if (bridge && bridge.ownerStaffNos) bridge.ownerStaffNos().forEach((x) => x && ids.add(String(x)));
+    } catch (e) {
+      /* optional */
+    }
+    return ids;
+  }
+
+  function crewForSector(sec) {
+    const key = `${canonFlt(sec.flt)}|${sec.dep}|${sec.date}`;
+    let c = store.crew[key];
+    if (!c) {
+      const k1 = `${canonFlt(sec.flt)}|${sec.dep}|${addDaysIso(sec.date, -1)}`;
+      const k2 = `${canonFlt(sec.flt)}|${sec.dep}|${addDaysIso(sec.date, 1)}`;
+      c = store.crew[k1] || store.crew[k2];
+    }
+    if (!c) return null;
+    return [].concat(
+      c.deck.map((x) => ({ id: x.id, name: x.name, rank: x.rank, role: 'deck' })),
+      c.cabin.map((x) => ({ id: x.id, name: x.name, rank: x.rank, role: 'cabin', icc: x.icc, stepsDownAfter: x.stepsDownAfter }))
+    );
+  }
+
+  function buildCrewLog(list, nowMs) {
+    list = list || buildTimeline(nowMs);
+    const me = ownerIds();
+    const people = new Map();
+    let firstMs = null;
+    let sinceDate = '';
+    const touch = (p, d, sec, flown) => {
+      const id = String(p.id || '').trim();
+      if (!id || me.has(id)) return;
+      let r = people.get(id);
+      if (!r) {
+        r = { id, name: '', rank: '', flownSectors: 0, flownDuties: new Set(), firstMs: null, lastMs: null, nextMs: null, firstDate: '', lastDate: '', nextDate: '', rows: [] };
+        people.set(id, r);
+      }
+      const nm = String(p.name || '').trim();
+      if (nm.length > r.name.length) r.name = nm;
+      if (p.rank) r.rank = p.rank;
+      const t = effDep(sec) || d.reportMs;
+      if (flown) {
+        r.flownSectors++;
+        r.flownDuties.add(d.id);
+        // Dates shown are the roster's local duty date (a 2355Z departure stays on its rostered day)
+        if (r.firstMs === null || t < r.firstMs) [r.firstMs, r.firstDate] = [t, d.date];
+        if (r.lastMs === null || t > r.lastMs) [r.lastMs, r.lastDate] = [t, d.date];
+      } else if (t > (nowMs || Date.now())) {
+        if (r.nextMs === null || t < r.nextMs) [r.nextMs, r.nextDate] = [t, d.date];
+      }
+      let row = r.rows.find((x) => x.dutyId === d.id);
+      if (!row) {
+        row = { dutyId: d.id, date: d.date, ms: d.reportMs, flights: [], role: '', flown };
+        r.rows.push(row);
+      }
+      row.flights.push(sec.flt);
+      row.flown = row.flown && flown;
+      row.role = p.icc ? 'ICC' : p.rank || row.role;
+    };
+    list.forEach((d) => {
+      if (d.kind !== 'flight') return;
+      d.sectors.forEach((sec) => {
+        if (sec.status === 'cancelled') return;
+        const flown = sec.status === 'logged' || sec.status === 'unrostered';
+        const crew = flown && sec.crew && sec.crew.length ? sec.crew : crewForSector(sec) || [];
+        if (flown && crew.length && (firstMs === null || effDep(sec) < firstMs)) [firstMs, sinceDate] = [effDep(sec), d.date];
+        crew.forEach((p) => touch(p, d, sec, flown));
+      });
+    });
+    people.forEach((r) => r.rows.sort((a, b) => b.ms - a.ms));
+    return { people, sinceMs: firstMs, sinceDate };
+  }
+
+  /* ======================================================================
+     UI
+     ====================================================================== */
+  const ui = { month: '', view: 'list', query: '', selected: '' };
+  const $ = (id) => document.getElementById(id);
+  function toast(msg) {
+    if (bridge && bridge.showToast) bridge.showToast(msg);
+  }
+
+  function statusChip(s) {
+    const map = {
+      logged: ['is-ok', '✓ logged'],
+      company: ['is-neutral', 'company actual'],
+      flown: ['is-ok', 'flown (marked)'],
+      planned: ['is-neutral', 'planned'],
+      'not-logged': ['is-caution', 'not logged'],
+      unrostered: ['is-caution', 'unrostered'],
+      cancelled: ['is-neutral', 'cancelled']
+    };
+    const [cls, txt] = map[s.status] || ['is-neutral', s.status];
+    return `<span class="rst-chip ${cls}">${txt}</span>`;
+  }
+
+  function render0A() {
+    const el = $('roster-0a-body');
+    if (!el) return;
+    const months = Object.keys(store.rosters).sort();
+    if (!months.length) {
+      el.innerHTML = `<p class="field-hint">No roster loaded. Upload the monthly roster PDF here or on the OFP tab (it is detected automatically). Parsed on this device; nothing is sent anywhere.</p>`;
+      return;
+    }
+    const mk = ui.month && store.rosters[ui.month] ? ui.month : months[months.length - 1];
+    const r = store.rosters[mk];
+    const nSec = r.duties.reduce((n, d) => n + d.sectors.length, 0);
+    const blk = r.duties.reduce((n, d) => n + d.sectors.reduce((k, s) => k + (s.wt === 'OBS' ? 0 : s.blockCalc || 0), 0), 0);
+    const duty = r.duties.reduce((n, d) => n + (d.dutyCalc || 0), 0);
+    const ageDays = r.generated ? Math.round((Date.now() - Date.parse(r.generated + 'T00:00:00Z')) / DAY) : null;
+    const checks = (r.checks || [])
+      .map((c) => `<li class="rst-check ${c.ok ? 'is-ok' : 'is-caution'}"><span class="rst-ic">${c.ok ? '✓' : '!'}</span><span><b>${esc(c.label)}</b> ${c.ok ? 'matches the roster footer' : `parsed ${esc(c.label === 'Sectors' ? c.got : hm(c.got))} ≠ footer ${esc(c.label === 'Sectors' ? c.want : hm(c.want))}`}</span></li>`)
+      .join('');
+    const dc = r.dutyCheck || { matched: 0, checked: 0 };
+    const auditHtml = (r.audit || [])
+      .map((a) => `<li class="rst-check ${a.level === 'caution' ? 'is-caution' : 'is-info'}"><span class="rst-ic">${a.level === 'caution' ? '!' : 'i'}</span><span>${esc(a.text)}</span></li>`)
+      .join('');
+    const li = store.lastImport && store.lastImport.month === mk ? store.lastImport : null;
+    const changes = li && li.changes
+      ? `<div class="rst-sub">Re-import vs roster of ${esc(li.previousGenerated || 'earlier')}: ${li.changes.length ? `${li.changes.length} change${li.changes.length === 1 ? '' : 's'}` : 'no changes'}</div>${li.changes.length ? `<ul class="rst-changes mono">${li.changes.slice(0, 40).map((c) => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}`
+      : '';
+    const monthBtns = months
+      .map((m) => `<button type="button" class="seg-btn mono" data-rst-month="${m}" aria-pressed="${m === mk}">${MON_ABBR[+m.slice(5) - 1]} ${m.slice(0, 4)}</button>`)
+      .join('');
+    el.innerHTML = `
+      <div class="rst-meta">
+        <span class="rst-chip is-neutral">${esc([r.owner.fleet, r.owner.rank, r.owner.base].filter(Boolean).join(' · '))}</span>
+        <span class="rst-chip ${ageDays !== null && ageDays > 7 ? 'is-caution' : 'is-ok'}">Generated ${esc(r.generated || '?')}${ageDays !== null ? ` · ${ageDays} d ago` : ''}</span>
+        <span class="rst-chip is-neutral">Parsed on this device</span>
+      </div>
+      ${months.length > 1 ? `<div class="segmented-toggle rst-months" role="group" aria-label="Roster month">${monthBtns}</div>` : ''}
+      <div class="rst-tiles">
+        <div class="rst-tile"><span class="rst-tile-label">Duties</span><strong class="mono">${r.duties.length}</strong><span class="rst-tile-sub">${(r.groundItems || []).length} ground</span></div>
+        <div class="rst-tile"><span class="rst-tile-label">Sectors</span><strong class="mono">${nSec}</strong></div>
+        <div class="rst-tile"><span class="rst-tile-label">Block (from times)</span><strong class="mono">${hm(blk)}</strong><span class="rst-tile-sub">roster ${hm(r.stats && r.stats.block)}</span></div>
+        <div class="rst-tile"><span class="rst-tile-label">Duty (from times)</span><strong class="mono">${hm(duty)}</strong><span class="rst-tile-sub">roster ${hm(r.stats && r.stats.duty)}</span></div>
+      </div>
+      <div class="rst-sub">Cross-check</div>
+      <ul class="rst-checks">
+        <li class="rst-check ${dc.matched === dc.checked ? 'is-ok' : 'is-caution'}"><span class="rst-ic">${dc.matched === dc.checked ? '✓' : '!'}</span><span><b>${dc.matched} of ${dc.checked} duty lengths match</b> when re-timed in UTC</span></li>
+        ${checks}
+        ${(r.groundItems || []).length ? `<li class="rst-check is-info"><span class="rst-ic">i</span><span>Ground duty: <span class="mono">${esc(r.groundItems.join(' · '))}</span> (SETT 5E rules)</span></li>` : ''}
+        ${auditHtml}
+      </ul>
+      ${changes}
+      <div class="rst-actions">
+        <button type="button" class="btn btn-sm btn-danger-ghost" data-rst-delete="${mk}">Remove ${MON_ABBR[+mk.slice(5) - 1]} ${mk.slice(0, 4)} roster</button>
+      </div>`;
+  }
+
+  function sectorTimesCell(t) {
+    return t ? `${zClock(t.depMs)}–${zClock(t.arrMs)}` : '—';
+  }
+
+  function crewLineHtml(sec, log) {
+    const crew = sec.crew && sec.crew.length ? sec.crew : crewForSector(sec);
+    if (!crew || !crew.length) return '';
+    const me = ownerIds();
+    return crew
+      .filter((p) => p.id && !me.has(String(p.id)))
+      .map((p) => {
+        const r = log.people.get(String(p.id));
+        const flownBefore = r ? r.rows.filter((x) => x.flown && x.ms < (Number.isFinite(sec.rosterDepMs) ? sec.rosterDepMs : Date.now())).length : 0;
+        const badge = flownBefore ? `<span class="rst-chip is-ok">×${r.flownSectors}</span>` : `<span class="rst-chip is-advisory">first in log</span>`;
+        return `<button type="button" class="rst-crew" data-rst-person="${esc(p.id)}"><span class="rst-crew-name">${esc(p.name || p.id)}</span><span class="rst-crew-rank mono">${esc(p.icc ? 'ICC' : p.rank || '')}</span>${badge}</button>`;
+      })
+      .join('');
+  }
+
+  function render0B(list, log) {
+    const el = $('roster-0b-body');
+    if (!el) return;
+    const months = Object.keys(store.rosters).sort();
+    if (!months.length) {
+      el.innerHTML = '<p class="field-hint">Load a roster to see the month.</p>';
+      return;
+    }
+    const mk = ui.month && store.rosters[ui.month] ? ui.month : months[months.length - 1];
+    const r = store.rosters[mk];
+    const inMonth = list.filter((d) => d.date >= r.period.from && d.date <= r.period.to);
+    const flownSecs = inMonth.reduce((n, d) => n + d.sectors.filter((s) => ['logged', 'company', 'flown', 'unrostered'].includes(s.status)).length, 0);
+    const allSecs = inMonth.reduce((n, d) => n + d.sectors.filter((s) => s.status !== 'cancelled').length, 0);
+    const notLogged = inMonth.reduce((n, d) => n + d.sectors.filter((s) => s.status === 'not-logged').length, 0);
+    const tight = inMonth.filter((d) => d.metrics && Number.isFinite(d.metrics.fdpMarginMins) && d.metrics.fdpMarginMins < 60 && d.date >= isoDate(Date.now()));
+    const head = `
+      <div class="rst-meta">
+        <span class="rst-chip is-ok">${flownSecs} of ${allSecs} sectors flown</span>
+        ${notLogged ? `<span class="rst-chip is-caution">${notLogged} not logged</span>` : ''}
+        ${tight.length ? `<span class="rst-chip is-caution">${tight.length} upcoming FDP margin${tight.length === 1 ? '' : 's'} &lt; 1:00</span>` : ''}
+        <div class="segmented-toggle" role="group" aria-label="View">
+          <button type="button" class="seg-btn mono" data-rst-view="list" aria-pressed="${ui.view === 'list'}">LIST</button>
+          <button type="button" class="seg-btn mono" data-rst-view="timeline" aria-pressed="${ui.view === 'timeline'}">TIMELINE</button>
+        </div>
+      </div>`;
+    el.innerHTML = head + (ui.view === 'timeline' ? timelineSvg(r, inMonth) : listHtml(r, inMonth, log));
+  }
+
+  function listHtml(r, inMonth, log) {
+    const byDate = new Map();
+    inMonth.forEach((d) => {
+      if (!byDate.has(d.date)) byDate.set(d.date, []);
+      byDate.get(d.date).push(d);
+    });
+    const dayCodes = new Map((r.days || []).map((x) => [x.date, x.codes || []]));
+    let rows = '';
+    for (let iso = r.period.from; iso <= r.period.to; iso = addDaysIso(iso, 1)) {
+      const ds = byDate.get(iso) || [];
+      const codes = (dayCodes.get(iso) || []).filter((c) => !ds.length || c.code === 'LO');
+      if (!ds.length) {
+        rows += `<tr class="rst-off"><td class="mono">${esc(fmtDay(iso))}</td><td colspan="7" class="muted">${codes.map((c) => `${esc(c.code)}${c.station ? ' ' + esc(c.station) : ''}`).join(' · ') || '—'}</td></tr>`;
+        continue;
+      }
+      ds.forEach((d) => {
+        const m = d.metrics || {};
+        const durTxt = d.dutyMins !== null ? hm(d.dutyMins) : '--:--';
+        const rosterDur = Number.isFinite(d.rosterReportMs) && Number.isFinite(d.rosterEndMs) ? Math.round((d.rosterEndMs - d.rosterReportMs) / MIN) : null;
+        const changed = rosterDur !== null && d.dutyMins !== null && rosterDur !== d.dutyMins;
+        const flagHtml = (m.flags || []).map((f) => `<span class="rst-flag" title="${f === 'night' ? 'Night duty (0200–0459 LT)' : f === 'early' ? 'Early start (report 0500–0659 LT)' : 'Late finish (ends 0100–0159 LT)'}">${f === 'night' ? 'N' : f === 'early' ? 'E' : 'L'}</span>`).join('');
+        const fdp = Number.isFinite(m.fdpMarginMins)
+          ? `<span class="rst-fdp ${m.fdpMarginMins < 0 ? 'is-warning' : m.fdpMarginMins < 60 ? 'is-caution' : ''}">FDP ${hm(m.fdpMins)} / ${hm(m.maxFdpMins)} · margin ${hm(m.fdpMarginMins)}</span>`
+          : '';
+        const rest = Number.isFinite(m.restMins)
+          ? `<span class="rst-rest ${m.restMins < m.minRestMins ? 'is-warning' : ''}">rest ${hm(m.restMins)} (min ${hm(m.minRestMins)})</span>`
+          : '';
+        const title = d.kind === 'ground'
+          ? `<b>${esc(d.item)}</b> · ground duty`
+          : `<b>${esc(d.sectors.map((s) => s.flt).join(' '))}</b>`;
+        rows += `<tr class="rst-dayhead${d.flown ? ' is-flown' : ''}"><td class="mono">${esc(fmtDay(d.date))}</td><td colspan="7">
+          ${title} · report <span class="mono">${esc(m.reportLocal || d.reportLocal || '--:--')} LT (${zClock(d.reportMs)})</span> ·
+          duty ${changed ? `<span class="rst-strike mono">${hm(rosterDur)}</span> ` : ''}<b class="mono">${durTxt}</b>
+          ${fdp} ${rest} ${flagHtml}
+          ${d.historyOnly ? '<span class="rst-chip is-neutral">History only</span>' : ''}
+        </td></tr>`;
+        if (d.kind === 'ground') return;
+        d.sectors.forEach((s) => {
+          const blkPlan = s.plan ? Math.round((s.plan.arrMs - s.plan.depMs) / MIN) : null;
+          const blkNow = effBlock(s);
+          const mineCell = s.mine && Number.isFinite(s.mine.outMs) ? `${zClock(s.mine.outMs)}–${zClock(s.mine.inMs)}` : '—';
+          const strikePlan = s.plan && (s.companyTimes || s.mine);
+          const action = s.status === 'not-logged'
+            ? `<span class="rst-acts"><button type="button" class="btn btn-xs" data-rst-ov="flown" data-rst-key="${esc(s.key)}">Flown</button><button type="button" class="btn btn-xs" data-rst-ov="cancelled" data-rst-key="${esc(s.key)}">Cancelled</button></span>`
+            : s.status === 'cancelled' || s.status === 'flown'
+              ? `<button type="button" class="btn btn-xs" data-rst-ov="" data-rst-key="${esc(s.key)}">Undo</button>`
+              : '';
+          const flags = (s.flags || []).map((f) => `<span class="rst-chip is-caution">${esc(f.text)}</span>`).join('');
+          const crew = crewLineHtml(s, log);
+          rows += `<tr class="rst-sec is-${s.status}">
+            <td class="mono">${esc(s.flt)}</td>
+            <td class="mono muted">${esc(s.dep)}→${esc((s.mine && s.mine.arr) || s.arr)}</td>
+            <td class="mono ${strikePlan ? 'rst-strike' : ''}">${sectorTimesCell(s.plan)}</td>
+            <td class="mono muted">${sectorTimesCell(s.companyTimes)}</td>
+            <td class="mono"><b>${mineCell}</b></td>
+            <td class="mono ${s.wt === 'OBS' ? 'muted' : ''}">${blkPlan !== null && (s.mine || s.companyTimes) && blkPlan !== blkNow ? `<span class="rst-strike">${hm(blkPlan)}</span> ` : ''}<b>${s.wt === 'OBS' ? '0:00 OBS' : hm(blkNow)}</b></td>
+            <td>${statusChip(s)}${flags}${action}</td>
+          </tr>${crew ? `<tr class="rst-crewrow"><td></td><td colspan="6"><div class="rst-crewlist">${crew}</div></td></tr>` : ''}`;
+        });
+      });
+    }
+    return `<div class="rst-table-wrap"><table class="rst-table">
+      <thead><tr><th>Flight</th><th>Route</th><th>Plan</th><th>Company actual</th><th>Your log</th><th>Block</th><th></th></tr></thead>
+      <tbody>${rows}</tbody></table></div>
+      <p class="field-hint">Newest trusted value in bold, superseded values struck through: your log &gt; company actual &gt; plan. Your log vs company actual is flagged above ${esc(store.rules.diffThresholdMins)} min, never overwritten. Times UTC.</p>`;
+  }
+
+  function timelineSvg(r, inMonth) {
+    const zb = zoneFor((r.owner && r.owner.base) || 'KUL');
+    const nDays = Math.round((Date.parse(r.period.to) - Date.parse(r.period.from)) / DAY) + 1;
+    const W = 1000;
+    const L = 70;
+    const R = 140;
+    const ROW = 20;
+    const T = 26;
+    const pw = W - L - R;
+    const x = (mins) => L + (mins / 1440) * pw;
+    const H = T + nDays * ROW + 26;
+    const parts = [`<svg class="rst-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Month duty timeline, base local time">`];
+    parts.push(`<rect class="rst-night" x="${x(120)}" y="${T}" width="${x(300) - x(120)}" height="${nDays * ROW}"/>`);
+    parts.push(`<text class="rst-svg-night" x="${(x(120) + x(300)) / 2}" y="${T - 8}" text-anchor="middle">NIGHT 0200–0459</text>`);
+    for (let h = 0; h <= 24; h += 3) {
+      parts.push(`<line class="rst-grid" x1="${x(h * 60)}" x2="${x(h * 60)}" y1="${T}" y2="${T + nDays * ROW}"/>`);
+      parts.push(`<text class="rst-svg-axis" x="${x(h * 60)}" y="${T + nDays * ROW + 16}" text-anchor="middle">${pad(h)}</text>`);
+    }
+    const dayIdx = (iso) => Math.round((Date.parse(iso) - Date.parse(r.period.from)) / DAY);
+    const dayCodes = new Map((r.days || []).map((d) => [d.date, d.codes || []]));
+    for (let i = 0; i < nDays; i++) {
+      const iso = addDaysIso(r.period.from, i);
+      const y = T + i * ROW;
+      parts.push(`<text class="rst-svg-label" x="4" y="${y + 14}">${esc(fmtDay(iso).slice(0, 6))}</text>`);
+      parts.push(`<line class="rst-row" x1="${L}" x2="${W - R}" y1="${y + ROW}" y2="${y + ROW}"/>`);
+    }
+    const busy = new Set();
+    const bar = (aMs, bMs, cls, inner) => {
+      let cur = aMs;
+      let guard = 0;
+      while (cur < bMs && guard++ < 4) {
+        const lp = utcToLocalParts(cur, zb);
+        if (!lp) return;
+        const di = dayIdx(lp.date);
+        const minsLeft = 1440 - lp.mins;
+        const segEnd = Math.min(bMs, cur + minsLeft * MIN);
+        const a = lp.mins;
+        const b = a + (segEnd - cur) / MIN;
+        if (di >= 0 && di < nDays) {
+          busy.add(di);
+          const y = T + di * ROW;
+          parts.push(inner ? `<rect class="${cls}" x="${x(a) + 1}" y="${y + 7}" width="${Math.max(1, x(b) - x(a) - 2)}" height="${ROW - 14}" rx="2"/>` : `<rect class="${cls}" x="${x(a)}" y="${y + 3}" width="${Math.max(1, x(b) - x(a))}" height="${ROW - 6}" rx="4"/>`);
+        }
+        cur = segEnd;
+      }
+    };
+    inMonth.forEach((d) => {
+      if (!Number.isFinite(d.reportMs) || !Number.isFinite(d.endMs)) return;
+      bar(d.reportMs, d.endMs, d.kind === 'ground' ? 'rst-bar-ground' : d.flown ? 'rst-bar-flown' : 'rst-bar');
+      if (d.kind === 'flight') d.sectors.forEach((s) => s.status !== 'cancelled' && bar(effDep(s), effArr(s), 'rst-bar-block', true));
+      const lp = utcToLocalParts(d.reportMs, zb);
+      if (!lp) return;
+      const y = T + dayIdx(lp.date) * ROW;
+      const m = d.metrics || {};
+      const lab = d.kind === 'ground' ? d.item : d.sectors.slice(0, 2).map((s) => s.flt).join(' ') + (d.sectors.length > 2 ? ' …' : '');
+      parts.push(`<text class="rst-svg-label" x="${W - R + 8}" y="${y + 14}">${esc(lab)}</text>`);
+      if (Number.isFinite(m.fdpMarginMins)) {
+        parts.push(`<text class="rst-svg-margin ${m.fdpMarginMins < 0 ? 'is-warning' : m.fdpMarginMins < 60 ? 'is-caution' : ''}" x="${W - 4}" y="${y + 14}" text-anchor="end">${hm(m.fdpMarginMins)}</text>`);
+      }
+    });
+    for (let i = 0; i < nDays; i++) {
+      if (busy.has(i)) continue;
+      const iso = addDaysIso(r.period.from, i);
+      const codes = dayCodes.get(iso) || [];
+      if (codes.length) parts.push(`<text class="rst-svg-code" x="${L + 6}" y="${T + i * ROW + 14}">${esc(codes.map((c) => c.code + (c.code === 'LO' && c.station ? ' ' + c.station : '')).join(' '))}</text>`);
+    }
+    parts.push('</svg>');
+    return `<div class="rst-svg-wrap">${parts.join('')}</div><p class="field-hint">Base local time. Solid = flight duty (dark inner bar = block), green = flown, dashed = ground duty. Right column: FDP margin (amber &lt; 1:00, red over).</p>`;
+  }
+
+  function render0C(list) {
+    const el = $('roster-0c-body');
+    if (!el) return;
+    const months = Object.keys(store.rosters).sort();
+    if (!months.length) {
+      el.innerHTML = '<p class="field-hint">Load a roster to project cumulative limits.</p>';
+      return;
+    }
+    const mk = ui.month && store.rosters[ui.month] ? ui.month : months[months.length - 1];
+    const rows = rollingForMonth(mk, list);
+    const lim = global.FTL ? global.FTL.LIMITS : null;
+    const L = lim ? { d7: lim.cumulative.FC.d7, d14: lim.cumulative.FC.d14, d28: lim.cumulative.FC.d28, fh28: lim.flyingHours.d28 } : { d7: 3300, d14: 5700, d28: 11400, fh28: 6000 };
+    const mini = (key, title, limit, ckey) => {
+      const w = 250;
+      const h = 170;
+      const l = 30;
+      const t = 18;
+      const b = 22;
+      const pw = w - l - 8;
+      const ph = h - t - b;
+      const vals = rows.map((r) => r[key]);
+      const ymax = limit * 1.12;
+      const n = rows.length;
+      const X = (i) => l + ((i + 0.5) * pw) / n;
+      const Y = (v) => t + ph - (v / ymax) * ph;
+      const s = [`<svg class="rst-svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(title)}">`];
+      const inc = rows.filter((r) => !r[ckey]).length;
+      if (inc) {
+        s.push(`<rect class="rst-incomplete" x="${l}" y="${t}" width="${(inc * pw) / n}" height="${ph}"><title>Window reaches into a month that is not loaded: understated</title></rect>`);
+      }
+      [0, limit / 2].forEach((gv) => s.push(`<line class="rst-grid" x1="${l}" x2="${l + pw}" y1="${Y(gv)}" y2="${Y(gv)}"/><text class="rst-svg-axis" x="${l - 3}" y="${Y(gv) + 3}" text-anchor="end">${Math.round(gv / 60)}</text>`));
+      vals.forEach((v, i) => {
+        const bw = Math.max(1, pw / n - 2);
+        s.push(`<rect class="${v > 0.9 * limit ? 'rst-col-caution' : 'rst-col'}${v > limit ? ' is-over' : ''}" x="${X(i) - bw / 2}" y="${Y(v)}" width="${bw}" height="${Math.max(0, t + ph - Y(v))}" rx="1.5"><title>${esc(fmtDay(rows[i].date))}: ${hm(v)} / ${hm(limit)}${rows[i][ckey] ? '' : ' (incomplete)'}</title></rect>`);
+      });
+      s.push(`<line class="rst-limit" x1="${l}" x2="${l + pw}" y1="${Y(limit)}" y2="${Y(limit)}"/><text class="rst-svg-limit" x="${l + pw}" y="${Y(limit) - 4}" text-anchor="end">limit ${hm(limit)}</text>`);
+      [0, 7, 14, 21, 28].forEach((i) => i < n && s.push(`<text class="rst-svg-axis" x="${X(i)}" y="${h - 6}" text-anchor="middle">${+rows[i].date.slice(8)}</text>`));
+      let pk = 0;
+      vals.forEach((v, i) => {
+        if (v > vals[pk]) pk = i;
+      });
+      s.push('</svg>');
+      const margin = limit - vals[pk];
+      return { html: `<div class="rst-mini"><div class="rst-mini-head"><b>${esc(title)}</b><span class="rst-chip ${vals[pk] > limit ? 'is-warning' : margin < 0.1 * limit ? 'is-caution' : 'is-ok'}">${hm(vals[pk])} · ${esc(fmtDay(rows[pk].date).slice(4))}</span></div>${s.join('')}<div class="rst-mini-foot">Peak margin <b class="mono">${hm(margin)}</b>${rows[pk][ckey] ? '' : ' <span class="muted">(incomplete window)</span>'}</div></div>`, margin, pk, key, limit, peak: vals[pk], complete: rows[pk][ckey] };
+    };
+    const tiles = [mini('d7', 'Duty 7D', L.d7, 'c7'), mini('d14', 'Duty 14D', L.d14, 'c14'), mini('d28', 'Duty 28D', L.d28, 'c28'), mini('fh28', 'Flying 28D', L.fh28, 'c28')];
+    const tightest = tiles.slice().sort((a, b) => a.margin / a.limit - b.margin / b.limit)[0];
+    let callout = '';
+    if (tightest) {
+      const endIso = rows[tightest.pk].date;
+      const n = tightest.key === 'd7' ? 7 : tightest.key === 'd14' ? 14 : 28;
+      const startIso = addDaysIso(endIso, -(n - 1));
+      const inWin = list.filter((d) => d.date >= startIso && d.date <= endIso && d.dutyMins);
+      const parts = tightest.key === 'fh28' ? '' : inWin.map((d) => `${hm(d.dutyMins)}${d.kind === 'ground' ? ` (${esc(d.item)})` : ''}`).join(' + ');
+      callout = `<div class="rst-callout ${tightest.peak > tightest.limit ? 'is-warning' : tightest.margin < 0.1 * tightest.limit ? 'is-caution' : 'is-ok'}"><b>Tightest point: ${esc(tightest.key === 'fh28' ? 'flying 28 days' : `${n}-day duty`)} ending ${esc(fmtDay(endIso))} = ${hm(tightest.peak)} of ${hm(tightest.limit)} (margin ${hm(tightest.margin)})</b>${parts ? `<div class="rst-callout-sub">Window ${esc(fmtDay(startIso))} – ${esc(fmtDay(endIso))}: ${parts}</div>` : ''}</div>`;
+    }
+    el.innerHTML = `<div class="rst-minis">${tiles.map((t) => t.html).join('')}</div>${callout}
+      <p class="field-hint">Planned duties from the roster, replaced by flown values as sectors close (your log, then company actual). Ground duties count as duty. Hatched = window reaches into a month that is not loaded, so totals there are understated. Flying excludes OBS sectors. Limits OM-A 7.5.16, flight crew; 7-day duty extendable to ${hm(lim ? lim.cumulative.FC.d7Ext : 3600)} only for unforeseen delays.</p>`;
+  }
+
+  function render0D(log) {
+    const el = $('roster-0d-body');
+    if (!el) return;
+    const q = ui.query.trim().toUpperCase();
+    const people = [...log.people.values()];
+    const since = log.sinceDate || '';
+    const head = `<div class="rst-meta"><span class="rst-chip is-ok">${people.length} people</span>${since ? `<span class="rst-chip is-neutral">log since ${esc(fmtDay(since))}</span>` : ''}</div>
+      <input type="search" id="roster-crew-search" class="input-control mono rst-search" placeholder="Search name or staff number" value="${esc(ui.query)}" autocomplete="off">`;
+    let listHtml2 = '';
+    if (!people.length) {
+      listHtml2 = '<p class="field-hint">No crew yet. Crew comes from closed flights in History and from uploaded Crew Trip Reports (OFP tab).</p>';
+    } else {
+      const shown = people
+        .filter((p) => !q || p.name.toUpperCase().includes(q) || p.id.includes(q))
+        .sort((a, b) => (b.lastMs || b.nextMs || 0) - (a.lastMs || a.nextMs || 0))
+        .slice(0, q ? 60 : 12);
+      listHtml2 = shown
+        .map((p) => {
+          const sel = ui.selected === p.id;
+          const meta = p.flownSectors
+            ? `${p.flownSectors} sector${p.flownSectors === 1 ? '' : 's'} · ${p.flownDuties.size} dut${p.flownDuties.size === 1 ? 'y' : 'ies'} · first ${esc(fmtDay(p.firstDate))} · last ${esc(fmtDay(p.lastDate))}`
+            : 'not flown together in your log';
+          const next = p.nextMs ? ` · next <b>${esc(fmtDay(p.nextDate))}</b>` : '';
+          const rows = sel
+            ? `<table class="rst-table rst-person"><thead><tr><th>Date</th><th>Flights</th><th>Role</th><th></th></tr></thead><tbody>${p.rows
+                .map((r) => `<tr><td class="mono">${esc(fmtDay(r.date))}</td><td class="mono">${esc(r.flights.join(' '))}</td><td>${esc(r.role)}</td><td><span class="rst-chip ${r.flown ? 'is-ok' : 'is-advisory'}">${r.flown ? 'flown' : 'rostered'}</span></td></tr>`)
+                .join('')}</tbody></table>`
+            : '';
+          return `<div class="rst-person-row${sel ? ' is-open' : ''}"><button type="button" class="rst-person-btn" data-rst-person="${esc(p.id)}"><span class="rst-crew-name">${esc(p.name || p.id)}</span> <span class="rst-crew-rank mono">${esc(p.rank)} · ${esc(maskId(p.id))}</span><span class="rst-person-meta">${meta}${next}</span></button>${rows}</div>`;
+        })
+        .join('');
+    }
+    el.innerHTML = `${head}<div class="rst-people">${listHtml2}</div>
+      <p class="field-hint">"Flown" = a closed sector in History; crew only rostered together show as "rostered". Staff number is the key (crew reports cut long names short). Kept on this device; no notes on people.</p>`;
+  }
+
+  function maskId(id) {
+    const s = String(id || '');
+    return s.length > 4 ? `${s.slice(0, 2)}•••${s.slice(-2)}` : s;
+  }
+
+  function render() {
+    loadStore();
+    const now = Date.now();
+    const list = buildTimeline(now);
+    const log = buildCrewLog(list, now);
+    render0A();
+    render0B(list, log);
+    render0C(list);
+    render0D(log);
+    renderRules();
+    const tag = $('tabbtn-roster-dot');
+    if (tag) {
+      const notLogged = list.some((d) => d.sectors && d.sectors.some((s) => s.status === 'not-logged'));
+      tag.hidden = !notLogged;
+    }
+  }
+
+  function renderRules() {
+    const r = store.rules;
+    const set = (id, prop, v) => {
+      const el = $(id);
+      if (el && document.activeElement !== el) el[prop] = v;
+    };
+    set('rst-rule-prefixes', 'value', r.groundPrefixes);
+    set('rst-rule-nopair', 'checked', !!r.noPairingIsGround);
+    set('rst-rule-threshold', 'value', r.diffThresholdMins);
+    set('rst-rule-company', 'checked', !!r.useCompanyActual);
+    set('rst-rule-keep', 'value', r.keepMonths);
+    set('rst-rule-share', 'checked', !!r.shareCrewNames);
+  }
+
+  /** Import roster text (from the OFP intake or the ROST upload). */
+  function importText(raw) {
+    loadStore();
+    const parsed = parseRosterText(raw, store.rules);
+    if (!parsed.ok) {
+      toast('Roster detected, but no duties could be read. Check the file.');
+      return null;
+    }
+    const li = importParsed(parsed);
+    ui.month = parsed.month;
+    render();
+    const issues = (parsed.audit || []).filter((a) => a.level === 'caution').length + (parsed.checks || []).filter((c) => !c.ok).length;
+    toast(`Roster ${MON_ABBR[+parsed.month.slice(5) - 1]} ${parsed.month.slice(0, 4)} imported: ${parsed.duties.length} duties${li.changes ? `, ${li.changes.length} change${li.changes.length === 1 ? '' : 's'}` : ''}${issues ? `, ${issues} item${issues === 1 ? '' : 's'} to check` : ''}.`);
+    return parsed;
+  }
+
+  function bindUi() {
+    const root = $('tab-roster');
+    const rules = $('panel-settings-roster');
+    if (root) {
+      root.addEventListener('click', (e) => {
+        const mb = e.target.closest('[data-rst-month]');
+        if (mb) {
+          ui.month = mb.getAttribute('data-rst-month');
+          render();
+          return;
+        }
+        const vb = e.target.closest('[data-rst-view]');
+        if (vb) {
+          ui.view = vb.getAttribute('data-rst-view');
+          render();
+          return;
+        }
+        const ov = e.target.closest('[data-rst-ov]');
+        if (ov) {
+          const key = ov.getAttribute('data-rst-key');
+          const v = ov.getAttribute('data-rst-ov');
+          loadStore();
+          if (v) store.overrides[key] = v;
+          else delete store.overrides[key];
+          saveStore();
+          render();
+          return;
+        }
+        const pb = e.target.closest('[data-rst-person]');
+        if (pb) {
+          const id = pb.getAttribute('data-rst-person');
+          ui.selected = ui.selected === id ? '' : id;
+          if (!pb.classList.contains('rst-person-btn')) {
+            ui.query = '';
+            const panel = $('roster-0d-body');
+            render();
+            if (panel) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            return;
+          }
+          render();
+          return;
+        }
+        const del = e.target.closest('[data-rst-delete]');
+        if (del) {
+          const mk = del.getAttribute('data-rst-delete');
+          if (!global.confirm(`Remove the ${mk} roster from this device? History is not affected.`)) return;
+          loadStore();
+          delete store.rosters[mk];
+          if (store.lastImport && store.lastImport.month === mk) store.lastImport = null;
+          saveStore();
+          ui.month = '';
+          render();
+        }
+      });
+      root.addEventListener('input', (e) => {
+        if (e.target.id === 'roster-crew-search') {
+          ui.query = e.target.value;
+          const pos = e.target.selectionStart;
+          render();
+          const inp = $('roster-crew-search');
+          if (inp) {
+            inp.focus();
+            try {
+              inp.setSelectionRange(pos, pos);
+            } catch (err) {
+              /* search inputs on some browsers */
+            }
+          }
+        }
+      });
+      const up = $('roster-file-input');
+      const upBtn = $('btn-roster-upload');
+      if (up && upBtn) {
+        upBtn.addEventListener('click', () => up.click());
+        up.addEventListener('change', async () => {
+          const f = up.files && up.files[0];
+          if (!f) return;
+          upBtn.disabled = true;
+          const label = upBtn.querySelector('span');
+          const old = label ? label.textContent : '';
+          if (label) label.textContent = 'Reading roster...';
+          try {
+            const isPdf = f.type === 'application/pdf' || /\.pdf$/i.test(f.name || '');
+            const txt = isPdf ? await global.OFPParser.extractTextFromPDF(f) : await f.text();
+            if (!isRosterText(txt)) toast('This file does not look like a monthly roster.');
+            else importText(txt);
+          } catch (err) {
+            toast(err && err.message ? err.message : 'Unable to read the roster file.');
+          } finally {
+            upBtn.disabled = false;
+            if (label) label.textContent = old;
+            up.value = '';
+          }
+        });
+      }
+    }
+    if (rules) {
+      const onRule = () => {
+        loadStore();
+        const r = store.rules;
+        const v = (id) => $(id);
+        if (v('rst-rule-prefixes')) r.groundPrefixes = v('rst-rule-prefixes').value;
+        if (v('rst-rule-nopair')) r.noPairingIsGround = v('rst-rule-nopair').checked;
+        if (v('rst-rule-threshold')) r.diffThresholdMins = Math.max(0, Math.min(60, parseInt(v('rst-rule-threshold').value, 10) || 0));
+        if (v('rst-rule-company')) r.useCompanyActual = v('rst-rule-company').checked;
+        if (v('rst-rule-keep')) r.keepMonths = Math.max(1, Math.min(24, parseInt(v('rst-rule-keep').value, 10) || DEFAULT_RULES.keepMonths));
+        if (v('rst-rule-share')) r.shareCrewNames = v('rst-rule-share').checked;
+        saveStore();
+        const st = $('rst-rule-status');
+        if (st) st.textContent = 'Saved. Ground-duty rules apply to the next roster import.';
+        render();
+      };
+      rules.addEventListener('change', onRule);
+    }
+  }
+
+  function init(b) {
+    bridge = b || null;
+    loadStore();
+    bindUi();
+    render();
+  }
+
+  function refresh() {
+    try {
+      render();
+    } catch (e) {
+      console.warn('Roster refresh failed:', e);
+    }
+  }
+
+  global.RosterEngine = {
+    DEFAULT_RULES,
+    isRosterText,
+    parseRosterText,
+    localToUtc,
+    utcToLocalParts,
+    tzOffsetMins,
+    zoneFor,
+    loadStore,
+    getStore: () => store,
+    importParsed,
+    attachCrewReport,
+    buildTimeline,
+    buildCrewLog,
+    cumulativeBefore,
+    rollingForMonth,
+    groundDutyByUtcDate,
+    coversDates,
+    nextDuty(nowMs) {
+      const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+      return buildTimeline(now).find((d) => d.reportMs > now) || null;
+    },
+    rules: () => Object.assign({}, DEFAULT_RULES, loadStore().rules)
+  };
+  global.RosterApp = { init, refresh, importText, render };
+})(window);

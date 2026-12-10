@@ -24,6 +24,7 @@
   <script defer src="./crew_report.js"></script>
   <script defer src="./announcements.js"></script>
   <script defer src="./ftl.js"></script>
+  <script defer src="./roster.js"></script>
   <script defer src="./app.js"></script>
 </head>
 <body>
@@ -107,6 +108,9 @@
   <!-- Primary Tab Navigation -->
   <nav class="tab-bar" aria-label="FltSumm sections">
     <div class="tab-bar-inner" role="tablist" id="tab-list">
+      <button type="button" class="tab-btn" role="tab" id="tabbtn-roster" data-tab="roster" aria-controls="tab-roster" aria-selected="false" tabindex="-1">
+        <span class="tab-label mono">ROST</span><span class="tab-dot" id="tabbtn-roster-dot" hidden></span>
+      </button>
       <button type="button" class="tab-btn" role="tab" id="tabbtn-ofp" data-tab="ofp" aria-controls="tab-ofp" aria-selected="true">
         <span class="tab-label mono">OFP</span>
       </button>
@@ -176,6 +180,54 @@
     <!-- ==================================================================
          SECTION A: Operational Flight Plan (OFP) Parser & Flight Identification
          ================================================================== -->
+    <!-- ==================================================================
+         SECTION 0: Monthly Roster (ROST) - import & audit, duty list / timeline,
+         cumulative limits, crew log. Parsed on-device (roster.js).
+         ================================================================== -->
+    <div class="tab-pane" id="tab-roster" role="tabpanel" aria-labelledby="tabbtn-roster" data-tab-label="Roster" hidden>
+      <section class="panel" id="panel-roster-import" aria-labelledby="heading-roster-import">
+        <div class="panel-header">
+          <div class="panel-heading-group">
+            <span class="section-tag mono">0A</span>
+            <h2 class="panel-title" id="heading-roster-import">Roster Import &amp; Audit</h2>
+          </div>
+          <button type="button" class="btn btn-sm btn-primary" id="btn-roster-upload"><span>Upload roster PDF</span></button>
+          <input type="file" id="roster-file-input" class="sr-only" accept=".pdf,.txt,application/pdf,text/plain">
+        </div>
+        <div class="panel-body" id="roster-0a-body"></div>
+      </section>
+      <section class="panel" id="panel-roster-duties" aria-labelledby="heading-roster-duties">
+        <div class="panel-header">
+          <div class="panel-heading-group">
+            <span class="section-tag mono">0B</span>
+            <h2 class="panel-title" id="heading-roster-duties">Duties &mdash; Planned &amp; Flown</h2>
+          </div>
+          <span class="field-hint">Your log &gt; company actual &gt; plan</span>
+        </div>
+        <div class="panel-body" id="roster-0b-body"></div>
+      </section>
+      <section class="panel" id="panel-roster-limits" aria-labelledby="heading-roster-limits">
+        <div class="panel-header">
+          <div class="panel-heading-group">
+            <span class="section-tag mono">0C</span>
+            <h2 class="panel-title" id="heading-roster-limits">Cumulative Limits</h2>
+          </div>
+          <span class="field-hint">OM-A 7.5.16 &bull; flight crew</span>
+        </div>
+        <div class="panel-body" id="roster-0c-body"></div>
+      </section>
+      <section class="panel" id="panel-roster-crew" aria-labelledby="heading-roster-crew">
+        <div class="panel-header">
+          <div class="panel-heading-group">
+            <span class="section-tag mono">0D</span>
+            <h2 class="panel-title" id="heading-roster-crew">Crew Log</h2>
+          </div>
+          <span class="field-hint">Flown with &bull; from History &amp; Crew Trip Reports</span>
+        </div>
+        <div class="panel-body" id="roster-0d-body"></div>
+      </section>
+    </div>
+
     <form id="flight-log-form" novalidate style="display:contents;">
       <div class="tab-pane" id="tab-ofp" role="tabpanel" aria-labelledby="tabbtn-ofp" data-tab-label="OFP">
         <section class="panel" aria-labelledby="heading-ofp">
@@ -184,7 +236,7 @@
               <span class="section-tag mono">1</span>
               <h2 class="panel-title" id="heading-ofp">Parse OFP or Crew Trip Report</h2>
             </div>
-            <span class="field-hint" id="ofp-summary-hint">Upload iFlightNEO Crew Report PDF (all sectors) or per-sector OFP PDF / text / screenshot</span>
+            <span class="field-hint" id="ofp-summary-hint">Upload iFlightNEO Crew Report PDF (all sectors), monthly roster PDF, or per-sector OFP PDF / text / screenshot</span>
           </div>
 
           <div class="panel-body">
@@ -1255,6 +1307,7 @@
         <div class="panel-body ftl-body" id="ftl-form">
           <div class="ftl-toolbar">
             <button type="button" class="btn btn-sm" id="btn-ftl-load">&#8595; Load current duty</button>
+            <button type="button" class="btn btn-sm" id="btn-ftl-roster-cum" title="Fill cumulative hours from Roster + History">&#8595; Cumulative (Roster + History)</button>
             <button type="button" class="btn btn-sm" id="btn-ftl-reset">Clear</button>
             <span class="field-hint" id="ftl-load-status" aria-live="polite"></span>
           </div>
@@ -1480,6 +1533,45 @@
       </section>
 
       <!-- 5D. Storage & App Cache -->
+      <!-- 5E. Roster rules -->
+      <section class="panel" id="panel-settings-roster" aria-labelledby="heading-settings-roster">
+        <div class="panel-header">
+          <div class="panel-heading-group">
+            <span class="section-tag mono">5E</span>
+            <h2 class="panel-title" id="heading-settings-roster">Roster Rules</h2>
+          </div>
+          <span class="field-hint">Saved on this device</span>
+        </div>
+        <div class="panel-body">
+          <div class="settings-grid">
+            <div class="field-group">
+              <label class="field-label" for="rst-rule-prefixes">Ground-duty item prefixes</label>
+              <input type="text" id="rst-rule-prefixes" class="input-control mono" autocomplete="off" placeholder="738, B738">
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="rst-rule-threshold">Flag your log vs company actual above</label>
+              <div class="input-with-unit">
+                <input type="number" id="rst-rule-threshold" class="input-control mono" inputmode="numeric" min="0" max="60" step="1" placeholder="5">
+                <span class="input-unit-tag mono">MIN</span>
+              </div>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="rst-rule-keep">Keep rosters for</label>
+              <div class="input-with-unit">
+                <input type="number" id="rst-rule-keep" class="input-control mono" inputmode="numeric" min="1" max="24" step="1" placeholder="6">
+                <span class="input-unit-tag mono">MONTHS</span>
+              </div>
+            </div>
+          </div>
+          <label class="rst-toggle"><input type="checkbox" id="rst-rule-nopair"> Any duty without an airport pairing (same start and end station, no flight) is a ground duty</label>
+          <label class="rst-toggle"><input type="checkbox" id="rst-rule-company"> Unlogged past sectors use the company actual from the roster in the limits</label>
+          <label class="rst-toggle"><input type="checkbox" id="rst-rule-share"> Include crew names (FO, ICC, cabin crew) when sharing History to another device</label>
+          <div class="settings-actions">
+            <span class="field-hint" id="rst-rule-status">Ground-duty rules apply to the next roster import. Rosters and the crew log stay on this device and are never shared.</span>
+          </div>
+        </div>
+      </section>
+
       <section class="panel" id="panel-settings-cache" aria-labelledby="heading-settings-cache">
         <div class="panel-header">
           <div class="panel-heading-group">
