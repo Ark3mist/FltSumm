@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RosterTimeline demo</title>
+  <link rel="stylesheet" href="roster-timeline.css">
+  <style>
+    body { margin: 0; padding: 16px; background: var(--rtl-bg); color: var(--rtl-text); font-family: system-ui, sans-serif; }
+    button { margin-bottom: 12px; }
+  </style>
+</head>
+<body>
+  <button type="button" id="theme">Toggle light / dark</button>
+  <div id="tl"></div>
+  <script src="roster-timeline.js"></script>
+  <script>
+    // Sample data only (made-up flights). Times are entered as station local time and converted to UTC.
+    const RT = window.RosterTimeline;
+    const KUL = 'Asia/Kuala_Lumpur';
+    const HYD = 'Asia/Kolkata';
+    const u = (d, t, z) => RT.localToUtc(d, t, z);
+    const duty = (o) => Object.assign({ kind: 'flight', reportZone: KUL }, o);
+    const duties = [
+      duty({ label: 'XX101 XX102', reportMs: u('2026-12-03', '05:40', KUL), endMs: u('2026-12-03', '13:10', KUL), done: true,
+             blocks: [[u('2026-12-03', '06:55', KUL), u('2026-12-03', '08:05', KUL)], [u('2026-12-03', '09:00', KUL), u('2026-12-03', '12:40', KUL)]], note: '3:50' }),
+      duty({ label: 'XX180 XX181', reportMs: u('2026-12-08', '20:25', KUL), endMs: u('2026-12-09', '07:03', KUL),
+             blocks: [[u('2026-12-08', '22:05', KUL), u('2026-12-08', '23:54', HYD)], [u('2026-12-09', '00:20', HYD), u('2026-12-09', '06:33', KUL)]], note: '0:57', noteLevel: 'caution' }),
+      duty({ label: 'TRAINING', kind: 'ground', reportMs: u('2026-12-10', '09:00', KUL), endMs: u('2026-12-10', '17:00', KUL) }),
+      duty({ label: 'XX276 XX281', reportMs: u('2026-12-14', '17:00', KUL), endMs: u('2026-12-15', '01:15', KUL),
+             blocks: [[u('2026-12-14', '18:15', KUL), u('2026-12-14', '20:00', KUL)], [u('2026-12-14', '21:00', KUL), u('2026-12-15', '00:45', KUL)]], note: '3:45' }),
+      // Outstation report: flags use HYD local time (report 23:30 HYD), so the night mark follows HYD, not KUL
+      duty({ label: 'XX199', reportZone: HYD, reportMs: u('2026-12-20', '23:30', HYD), endMs: u('2026-12-21', '08:00', KUL),
+             blocks: [[u('2026-12-21', '00:30', HYD), u('2026-12-21', '07:30', KUL)]], note: '5:30' })
+    ];
+    const draw = () => RT.render(document.getElementById('tl'), {
+      from: '2026-12-01', to: '2026-12-31', baseZone: KUL, duties,
+      dayCodes: { '2026-12-01': 'AD', '2026-12-05': 'D', '2026-12-06': 'D', '2026-12-21': 'LO HYD' }
+    });
+    draw();
+    document.getElementById('theme').addEventListener('click', () => document.documentElement.classList.toggle('rtl-light'));
+  </script>
+</body>
+</html>

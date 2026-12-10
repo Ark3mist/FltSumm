@@ -17,6 +17,7 @@
 
 - **Monthly Roster (ROST tab, `roster.js`):** upload the roster PDF (ROST 0A or the OFP intake). All times are converted from station local time to UTC offline (IANA zones, DST-aware). Duties are cross-checked against the roster footer. `738…` / `B738…` items and duties with no airport pair count as ground duty (rules in SETT 5E).
   - Closed History sectors replace the roster times as you fly (your log > company actual > plan). A difference from the company actual above 5 min is flagged, never overwritten.
+  - The ROST 0B timeline marks Early starts (report 0500–0659), Night duties (any part 0200–0459) and Late finishes (end 0100–0159) on the report station's local time. A standalone copy for other apps is in [`extras/roster-timeline`](./extras/roster-timeline/README.md).
   - ROST 0C shows rolling 7/14/28-day duty and 28-day flying against OM-A limits. SETT 5A can fill cumulative hours from Roster + History.
   - **Load duty from the roster:** ROST 0A shows the next duty. One tap loads the whole pairing (every day until back at base) into the Duty Day strip, with STD/STA in UTC and LT and the report time. Any future duty in ROST 0B has its own Load button. The strip shows "ROSTER • unconfirmed" until the Crew Trip Report is uploaded. That report confirms the duty: crew is added, report and STD/STA changes are listed, and entered times, fuel and OFPs are kept.
   - **Month summary (ROST 0E):** roster vs final duty, block, sectors and duties for the month, plus rolling peaks, tightest FDP margin, shortest rest, a per-duty table and crew flown with. It updates as flights close. Copy text or export PDF (crew names in the PDF only when SETT 5E allows them).
@@ -49,6 +50,7 @@ FltSumm/
 ├── airports.js     # Offline ICAO → airport name table (OurAirports, public domain)
 ├── parser.js       # Isolated OFP regex rules (LIDO, Jeppesen, Sabre, ICAO FPL) + PDF reader
 ├── roster.js       # Monthly roster parser, LT→UTC, roster/History merge, rolling limits, crew log (ROST tab)
+├── extras/roster-timeline/  # Standalone month timeline (Early / Night / Late highlights) for reuse in other apps
 ├── manifest.json   # Web App Manifest for iPad/EFB Home Screen installation
 ├── sw.js           # Offline-first Service Worker cache
 ├── icon.svg        # Scalable EFB app icon

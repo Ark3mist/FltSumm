@@ -1,0 +1,92 @@
+/* RosterTimeline styles. Override the --rtl-* variables to match your app's theme. */
+.rtl-scope,
+:root {
+  --rtl-text: #cbd5e1;
+  --rtl-muted: #64748b;
+  --rtl-grid: rgba(148, 163, 184, 0.18);
+  --rtl-bg: #090a0f;
+  --rtl-duty: #38bdf8;
+  --rtl-done: #22c55e;
+  --rtl-ground: #38bdf8;
+  --rtl-early: #f59e0b;
+  --rtl-early-bg: rgba(245, 158, 11, 0.12);
+  --rtl-night: #f472b6;
+  --rtl-night-bg: rgba(244, 114, 182, 0.13);
+  --rtl-late: #c4b5fd;
+  --rtl-late-bg: rgba(167, 139, 250, 0.14);
+  --rtl-caution: #f59e0b;
+  --rtl-warning: #f87171;
+}
+
+/* Light theme: add class "rtl-light" on a parent element */
+.rtl-light {
+  --rtl-text: #334155;
+  --rtl-muted: #64748b;
+  --rtl-grid: rgba(15, 23, 42, 0.12);
+  --rtl-bg: #f1f4f8;
+  --rtl-duty: #0c4a6e;
+  --rtl-done: #14532d;
+  --rtl-ground: #0c4a6e;
+  --rtl-early: #92400e;
+  --rtl-early-bg: rgba(180, 83, 9, 0.1);
+  --rtl-night: #9d174d;
+  --rtl-night-bg: rgba(190, 24, 93, 0.08);
+  --rtl-late: #5b21b6;
+  --rtl-late-bg: rgba(109, 40, 217, 0.08);
+  --rtl-caution: #92400e;
+  --rtl-warning: #991b1b;
+}
+
+.rtl-wrap {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.rtl-svg {
+  display: block;
+  width: 100%;
+  min-width: 640px;
+  height: auto;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+.rtl-svg text { font-size: 11px; fill: var(--rtl-text); }
+.rtl-svg .rtl-axis { font-size: 10px; fill: var(--rtl-muted); }
+.rtl-svg .rtl-code { fill: var(--rtl-muted); }
+.rtl-svg .rtl-band-label { font-size: 10px; }
+.rtl-svg .rtl-early { fill: var(--rtl-early); }
+.rtl-svg .rtl-night { fill: var(--rtl-night); }
+.rtl-svg .rtl-late { fill: var(--rtl-late); }
+.rtl-svg .rtl-note.is-caution { fill: var(--rtl-caution); }
+.rtl-svg .rtl-note.is-warning { fill: var(--rtl-warning); }
+
+.rtl-band-early { fill: var(--rtl-early-bg); }
+.rtl-band-night { fill: var(--rtl-night-bg); }
+.rtl-band-late { fill: var(--rtl-late-bg); }
+.rtl-grid, .rtl-row { stroke: var(--rtl-grid); stroke-width: 1; }
+
+.rtl-bar { fill: var(--rtl-duty); }
+.rtl-bar-done { fill: var(--rtl-done); }
+.rtl-bar-ground { fill: none; stroke: var(--rtl-ground); stroke-width: 1.5; stroke-dasharray: 4 3; }
+.rtl-bar-block { fill: var(--rtl-bg); opacity: 0.55; }
+.rtl-bar.is-night, .rtl-bar-done.is-night, .rtl-bar-ground.is-night { stroke: var(--rtl-night); stroke-width: 2; }
+
+.rtl-cap-early, .rtl-badge-early { fill: var(--rtl-early); }
+.rtl-cap-late, .rtl-badge-late { fill: var(--rtl-late); }
+.rtl-badge-night { fill: var(--rtl-night); }
+.rtl-svg .rtl-badge { font-size: 10px; font-weight: 700; fill: var(--rtl-bg); }
+
+.rtl-legend { font-size: 0.8rem; color: var(--rtl-muted); line-height: 1.5; }
+.rtl-key {
+  display: inline-block;
+  min-width: 1.1em;
+  padding: 0 0.25em;
+  border-radius: 3px;
+  font-weight: 700;
+  font-size: 0.75em;
+  text-align: center;
+  color: var(--rtl-bg);
+}
+.rtl-key-early { background: var(--rtl-early); }
+.rtl-key-night { background: var(--rtl-night); }
+.rtl-key-late { background: var(--rtl-late); }

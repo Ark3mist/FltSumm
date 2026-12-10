@@ -6668,3 +6668,71 @@ input.ms-time.is-invalid {
   border-color: var(--color-status-caution-border);
   font-weight: 600;
 }
+
+/* ROST 0B timeline: early start / night / late finish highlights */
+.rst-band-late {
+  fill: var(--color-status-purple-bg);
+}
+
+.rst-band-early {
+  fill: var(--color-status-caution-bg);
+}
+
+.rst-svg .rst-svg-late {
+  fill: var(--color-status-purple);
+  font-size: 10px;
+}
+
+.rst-svg .rst-svg-early {
+  fill: var(--color-status-caution);
+  font-size: 10px;
+}
+
+.rst-bar.is-night,
+.rst-bar-flown.is-night {
+  stroke: var(--color-status-fdp);
+  stroke-width: 2;
+}
+
+.rst-cap-early,
+.rst-badge-early {
+  fill: var(--color-status-caution);
+}
+
+.rst-cap-late,
+.rst-badge-late {
+  fill: var(--color-status-purple);
+}
+
+.rst-badge-night {
+  fill: var(--color-status-fdp);
+}
+
+.rst-svg .rst-svg-badge {
+  font-size: 10px;
+  font-weight: 700;
+  fill: var(--color-surface-base);
+}
+
+.rst-key {
+  display: inline-block;
+  min-width: 1.1em;
+  padding: 0 0.25em;
+  border-radius: 3px;
+  font-weight: 700;
+  font-size: 0.75em;
+  text-align: center;
+  color: var(--color-surface-base);
+}
+
+.rst-key-early {
+  background-color: var(--color-status-caution);
+}
+
+.rst-key-night {
+  background-color: var(--color-status-fdp);
+}
+
+.rst-key-late {
+  background-color: var(--color-status-purple);
+}

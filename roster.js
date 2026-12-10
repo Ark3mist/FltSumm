@@ -1523,15 +1523,22 @@
     const nDays = Math.round((Date.parse(r.period.to) - Date.parse(r.period.from)) / DAY) + 1;
     const W = 1000;
     const L = 70;
-    const R = 140;
+    const R = 190;
     const ROW = 20;
     const T = 26;
     const pw = W - L - R;
     const x = (mins) => L + (mins / 1440) * pw;
     const H = T + nDays * ROW + 26;
     const parts = [`<svg class="rst-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Month duty timeline, base local time">`];
-    parts.push(`<rect class="rst-night" x="${x(120)}" y="${T}" width="${x(300) - x(120)}" height="${nDays * ROW}"/>`);
-    parts.push(`<text class="rst-svg-night" x="${(x(120) + x(300)) / 2}" y="${T - 8}" text-anchor="middle">NIGHT 0200–0459</text>`);
+    // Disruptive windows (base local clock): late finish 0100–0159, night 0200–0459, early start 0500–0659
+    [
+      ['rst-band-late', 'rst-svg-late', 60, 120, 'LATE'],
+      ['rst-night', 'rst-svg-night', 120, 300, 'NIGHT'],
+      ['rst-band-early', 'rst-svg-early', 300, 420, 'EARLY']
+    ].forEach(([cls, tcls, a, b, lbl]) => {
+      parts.push(`<rect class="${cls}" x="${x(a)}" y="${T}" width="${x(b) - x(a)}" height="${nDays * ROW}"/>`);
+      parts.push(`<text class="${tcls}" x="${(x(a) + x(b)) / 2}" y="${T - 8}" text-anchor="middle">${lbl}</text>`);
+    });
     for (let h = 0; h <= 24; h += 3) {
       parts.push(`<line class="rst-grid" x1="${x(h * 60)}" x2="${x(h * 60)}" y1="${T}" y2="${T + nDays * ROW}"/>`);
       parts.push(`<text class="rst-svg-axis" x="${x(h * 60)}" y="${T + nDays * ROW + 16}" text-anchor="middle">${pad(h)}</text>`);
@@ -1566,14 +1573,32 @@
     };
     inMonth.forEach((d) => {
       if (!Number.isFinite(d.reportMs) || !Number.isFinite(d.endMs)) return;
-      bar(d.reportMs, d.endMs, d.kind === 'ground' ? 'rst-bar-ground' : d.flown ? 'rst-bar-flown' : 'rst-bar');
+      const m = d.metrics || {};
+      const fl = m.flags || [];
+      const night = fl.includes('night');
+      bar(d.reportMs, d.endMs, `${d.kind === 'ground' ? 'rst-bar-ground' : d.flown ? 'rst-bar-flown' : 'rst-bar'}${night ? ' is-night' : ''}`);
       if (d.kind === 'flight') d.sectors.forEach((s) => s.status !== 'cancelled' && bar(effDep(s), effArr(s), 'rst-bar-block', true));
+      // Flags come from the report-station clock (ftl rules), so markers sit on the duty's own report / end
+      const cap = (ms, cls) => {
+        const p = utcToLocalParts(ms, zb);
+        if (!p) return;
+        const di = dayIdx(p.date);
+        if (di < 0 || di >= nDays) return;
+        parts.push(`<rect class="${cls}" x="${x(p.mins) - 2.5}" y="${T + di * ROW + 1}" width="5" height="${ROW - 2}" rx="1.5"/>`);
+      };
+      if (fl.includes('early')) cap(d.reportMs, 'rst-cap-early');
+      if (fl.includes('late')) cap(d.endMs, 'rst-cap-late');
       const lp = utcToLocalParts(d.reportMs, zb);
       if (!lp) return;
       const y = T + dayIdx(lp.date) * ROW;
-      const m = d.metrics || {};
+      let bx = W - R + 6;
+      ['early', 'night', 'late'].forEach((f) => {
+        if (!fl.includes(f)) return;
+        parts.push(`<rect class="rst-badge-${f}" x="${bx}" y="${y + 3}" width="14" height="${ROW - 6}" rx="3"/><text class="rst-svg-badge" x="${bx + 7}" y="${y + 14}" text-anchor="middle">${f[0].toUpperCase()}</text><title>${f === 'night' ? 'Night duty (0200–0459 LT)' : f === 'early' ? 'Early start (report 0500–0659 LT)' : 'Late finish (ends 0100–0159 LT)'}</title>`);
+        bx += 17;
+      });
       const lab = d.kind === 'ground' ? d.item : d.sectors.slice(0, 2).map((s) => s.flt).join(' ') + (d.sectors.length > 2 ? ' …' : '');
-      parts.push(`<text class="rst-svg-label" x="${W - R + 8}" y="${y + 14}">${esc(lab)}</text>`);
+      parts.push(`<text class="rst-svg-label" x="${Math.max(bx + 2, W - R + 8)}" y="${y + 14}">${esc(lab)}</text>`);
       if (Number.isFinite(m.fdpMarginMins)) {
         parts.push(`<text class="rst-svg-margin ${m.fdpMarginMins < 0 ? 'is-warning' : m.fdpMarginMins < 60 ? 'is-caution' : ''}" x="${W - 4}" y="${y + 14}" text-anchor="end">${hm(m.fdpMarginMins)}</text>`);
       }
@@ -1585,7 +1610,7 @@
       if (codes.length) parts.push(`<text class="rst-svg-code" x="${L + 6}" y="${T + i * ROW + 14}">${esc(codes.map((c) => c.code + (c.code === 'LO' && c.station ? ' ' + c.station : '')).join(' '))}</text>`);
     }
     parts.push('</svg>');
-    return `<div class="rst-svg-wrap">${parts.join('')}</div><p class="field-hint">Base local time. Solid = flight duty (dark inner bar = block), green = flown, dashed = ground duty. Right column: FDP margin (amber &lt; 1:00, red over).</p>`;
+    return `<div class="rst-svg-wrap">${parts.join('')}</div><p class="field-hint">Base local time. Solid = flight duty (dark inner bar = block), green = flown, dashed = ground duty. Highlights: <span class="rst-key rst-key-early">E</span> early start (report 0500–0659), <span class="rst-key rst-key-night">N</span> night duty (any part 0200–0459, pink outline), <span class="rst-key rst-key-late">L</span> late finish (ends 0100–0159). Flags use the report station's local time, so marks on outstation duties can sit outside the base-time bands. Right column: FDP margin (amber &lt; 1:00, red over).</p>`;
   }
 
   function render0C(list) {
