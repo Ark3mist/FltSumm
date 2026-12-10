@@ -60,6 +60,9 @@
   --color-status-purple: #C4B5FD;
   --color-status-purple-bg: rgba(167, 139, 250, 0.14);
   --color-status-purple-border: rgba(167, 139, 250, 0.55);
+  --color-sync-a: #38BDF8;
+  --color-sync-b: #A855F7;
+  --color-sync-glow: rgba(139, 92, 246, 0.55);
 
   --color-status-warning: #F87171;
   --color-status-warning-bg: rgba(248, 113, 113, 0.13);
@@ -113,6 +116,9 @@
   --color-status-purple: #5B21B6;
   --color-status-purple-bg: rgba(109, 40, 217, 0.08);
   --color-status-purple-border: rgba(109, 40, 217, 0.45);
+  --color-sync-a: #0284C7;
+  --color-sync-b: #7C3AED;
+  --color-sync-glow: rgba(124, 58, 237, 0.3);
 
   --color-status-warning: #991B1B;
   --color-status-warning-bg: rgba(185, 28, 28, 0.08);
@@ -6011,4 +6017,60 @@ input.ms-time.is-invalid {
 
 .rs-actions .btn {
   flex: 1 1 160px;
+}
+
+/* Share / Import symbol (infinity loop with two arrows) */
+.sync-icon {
+  width: 38px;
+  height: 19px;
+  display: block;
+  filter: drop-shadow(0 0 3px var(--color-sync-glow));
+}
+
+.btn-sync {
+  min-width: 56px;
+  min-height: 44px;
+  padding: 0 0.6rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: manipulation;
+}
+
+.btn-sync-label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+.btn-sync-label .sync-icon {
+  width: 32px;
+  height: 16px;
+}
+
+.sync-hero {
+  display: flex;
+  justify-content: center;
+  padding: 0.4rem 0 0.1rem;
+}
+
+.sync-icon-lg {
+  width: 120px;
+  height: 60px;
+  filter: drop-shadow(0 0 8px var(--color-sync-glow));
+}
+
+.sync-panel .choice-modal-title {
+  text-align: center;
+}
+
+.sync-actions {
+  flex-direction: column;
+}
+
+.sync-actions .btn {
+  width: 100%;
+  flex: 0 0 auto;
+  min-height: 52px;
 }

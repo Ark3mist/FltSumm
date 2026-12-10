@@ -7918,8 +7918,25 @@
     const shareBtn = document.getElementById('btn-history-share');
     const importBtn = document.getElementById('btn-history-import');
     const input = document.getElementById('history-import-input');
-    if (shareBtn) shareBtn.addEventListener('click', () => shareHistory());
-    if (importBtn && input) importBtn.addEventListener('click', () => input.click());
+    const syncModal = document.getElementById('sync-modal');
+    const syncBtn = document.getElementById('btn-history-sync');
+    const closeSync = () => {
+      if (syncModal) syncModal.hidden = true;
+    };
+    if (syncBtn && syncModal) syncBtn.addEventListener('click', () => (syncModal.hidden = false));
+    if (syncModal) {
+      syncModal.addEventListener('click', (e) => {
+        if (e.target.closest('[data-sync-close]')) closeSync();
+      });
+    }
+    if (shareBtn) shareBtn.addEventListener('click', () => {
+      closeSync();
+      shareHistory();
+    });
+    if (importBtn && input) importBtn.addEventListener('click', () => {
+      closeSync();
+      input.click();
+    });
     if (input) {
       input.addEventListener('change', () => {
         importHistoryFile(input.files && input.files[0]);
