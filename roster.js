@@ -23,6 +23,7 @@
     shareCrewNames: false
   };
   const MONTHS = { JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUN: 6, JUL: 7, AUG: 8, SEP: 9, OCT: 10, NOV: 11, DEC: 12 };
+  const MONTH_FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   const MON_ABBR = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
   const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -170,6 +171,7 @@
   }
   const zClock = (ms) => (Number.isFinite(ms) ? new Date(ms).toISOString().slice(11, 16).replace(':', '') + 'Z' : '----Z');
   const isoDate = (ms) => new Date(ms).toISOString().slice(0, 10);
+  const utcHHMM = (ms) => (Number.isFinite(ms) ? new Date(ms).toISOString().slice(11, 16) : '');
   function rosterDateToIso(s) {
     const m = String(s || '').match(/^(\d{2})-([A-Z]{3})-(\d{4})$/i);
     if (!m || !MONTHS[m[2].toUpperCase()]) return '';
@@ -935,6 +937,279 @@
   }
 
   /* ======================================================================
+     Load a rostered duty (whole pairing) into the app
+     ====================================================================== */
+  /** All rostered flight duties across loaded months, in time order, with their roster month owner. */
+  function rawFlightDuties() {
+    const out = [];
+    Object.keys(store.rosters).sort().forEach((mk) => {
+      const r = store.rosters[mk];
+      r.duties.forEach((d) => {
+        if (d.kind === 'flight' && d.sectors.length && Number.isFinite(d.reportMs)) out.push({ d, r });
+      });
+    });
+    return out.sort((a, b) => a.d.reportMs - b.d.reportMs);
+  }
+
+  /**
+   * The pairing a duty belongs to: duties chained by layovers (ends away from base, next duty
+   * reports at that station within 4 days) until the crew is back at base.
+   */
+  function pairingFor(dutyId) {
+    const all = rawFlightDuties();
+    const i = all.findIndex((x) => x.d.id === dutyId);
+    if (i < 0) return null;
+    const base = (all[i].r.owner && all[i].r.owner.base) || 'KUL';
+    const linked = (a, b) => a.d.endStn !== base && a.d.endStn === b.d.reportStn && b.d.reportMs - a.d.endMs < 4 * DAY && b.d.reportMs > a.d.endMs;
+    let lo = i;
+    while (lo > 0 && linked(all[lo - 1], all[lo])) lo--;
+    let hi = i;
+    while (hi < all.length - 1 && linked(all[hi], all[hi + 1])) hi++;
+    return { items: all.slice(lo, hi + 1), activeIdx: i - lo, base };
+  }
+
+  /** First pairing that still has a duty not yet flown (in progress or ahead). */
+  function nextPairing(nowMs, list) {
+    const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+    const tl = list || buildTimeline(now);
+    const flown = new Set(tl.filter((d) => d.flown).map((d) => d.id));
+    const next = rawFlightDuties().find((x) => !flown.has(x.d.id) && Number.isFinite(x.d.endMs) && x.d.endMs > now - 2 * 3600000);
+    if (!next) return null;
+    const p = pairingFor(next.d.id);
+    if (p) p.activeIdx = p.items.findIndex((x) => x.d.id === next.d.id);
+    return p;
+  }
+
+  /**
+   * Duty-day payload in the Crew Trip Report shape the app already understands, plus UTC times
+   * and station offsets from the roster (so duty / FDP work before any OFP is loaded).
+   */
+  function dutyLoadPayload(dutyId) {
+    const p = pairingFor(dutyId);
+    if (!p) return null;
+    const own = p.items[0].r.owner || {};
+    const isCapt = /^(CAPT|CPT|CMD|TRI|TRE)$/i.test(own.rank || '');
+    const days = p.items.map(({ d }) => {
+      const sectors = d.sectors
+        .filter((s) => store.overrides[sectorKey(s)] !== 'cancelled')
+        .map((s) => {
+          const zd = zoneFor(s.dep);
+          const za = zoneFor(s.arr);
+          const dep = utcToLocalParts(s.depMs, zd);
+          const arr = utcToLocalParts(s.arrMs, za);
+          const crew = crewForSector({ flt: s.flt, dep: s.dep, date: s.date }) || [];
+          const obs = s.wt === 'OBS';
+          return {
+            rosterKey: sectorKey(s),
+            date: isoDate(s.depMs),
+            flightNumber: canonFlt(s.flt),
+            depIata: s.dep,
+            arrIata: s.arr,
+            stdLocal: dep ? dep.hhmm : s.depLocal || '',
+            staLocal: arr ? arr.hhmm : s.arrLocal || '',
+            stdNextDay: !!(dep && dep.date > d.date),
+            staNextDay: !!(arr && arr.date > d.date),
+            std: utcHHMM(s.depMs),
+            sta: utcHHMM(s.arrMs),
+            depTzOffsetMins: dep ? dep.off : null,
+            arrTzOffsetMins: arr ? arr.off : null,
+            ownerDuty: s.wt || '',
+            aircraft: s.ac || '',
+            picName: isCapt && !obs ? own.name || '' : '',
+            picStaffNo: isCapt && !obs ? own.staffNo || '' : '',
+            deckCrew: crew.filter((c) => c.role === 'deck').map((c) => ({ id: c.id, name: c.name, rank: c.rank })),
+            cabinCrew: crew.filter((c) => c.role === 'cabin').map((c) => ({ id: c.id, name: c.name, rank: c.rank, isIcc: !!c.icc, stepsDownAfter: c.stepsDownAfter || '' }))
+          };
+        });
+      const zr = zoneFor(d.reportStn);
+      const ze = zoneFor(d.endStn);
+      const rep = utcToLocalParts(d.reportMs, zr);
+      const end = Number.isFinite(d.endMs) ? utcToLocalParts(d.endMs, ze) : null;
+      return {
+        rosterDutyId: d.id,
+        date: d.date,
+        reportLocal: rep ? rep.hhmm : d.reportLocal || '',
+        debriefLocal: end ? end.hhmm : d.endLocal || '',
+        dutyHours: Number.isFinite(d.dutyCalc) ? hm(d.dutyCalc) : '',
+        endStn: d.endStn,
+        sectors
+      };
+    }).filter((d) => d.sectors.length);
+    if (!days.length) return null;
+    return {
+      source: 'roster',
+      pilotName: own.name || '',
+      pilotStaffNo: own.staffNo || '',
+      pilotRank: own.rank || '',
+      fleet: /^7[37]/.test(own.fleet || '') || /737|738/.test(own.fleet || '') ? 'B737' : own.fleet || 'B737',
+      base: p.base,
+      activeDayIndex: Math.max(0, Math.min(days.length - 1, p.activeIdx)),
+      days
+    };
+  }
+
+  function pairingLabel(p) {
+    if (!p) return '';
+    const first = p.items[0].d;
+    const last = p.items[p.items.length - 1].d;
+    const n = p.items.length;
+    return `${n} day${n === 1 ? '' : 's'} · ${fmtDay(first.date)}${n > 1 ? ` – ${fmtDay(last.date)}` : ''}`;
+  }
+
+  /* ======================================================================
+     Month summary (roster as published vs final: your log > company actual > plan)
+     ====================================================================== */
+  function monthSummary(mk, nowMs) {
+    const r = store.rosters[mk];
+    if (!r) return null;
+    const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+    const list = buildTimeline(now);
+    const log = buildCrewLog(list, now);
+    const inMonth = list.filter((d) => d.date >= r.period.from && d.date <= r.period.to);
+    const rosterDuties = r.duties;
+    const rows = [];
+    const T = {
+      flightDuties: { roster: 0, final: 0 },
+      groundDuties: { roster: 0, final: 0 },
+      sectors: { roster: 0, final: 0 },
+      block: { roster: 0, final: 0 },
+      duty: { roster: 0, final: 0 },
+      status: { logged: 0, company: 0, flown: 0, planned: 0, 'not-logged': 0, cancelled: 0, unrostered: 0 },
+      flags: { night: 0, early: 0, late: 0 }
+    };
+    rosterDuties.forEach((d) => {
+      if (d.kind === 'ground') T.groundDuties.roster++;
+      else T.flightDuties.roster++;
+      T.duty.roster += d.dutyCalc || 0;
+      d.sectors.forEach((s) => {
+        T.sectors.roster++;
+        T.block.roster += s.wt === 'OBS' ? 0 : s.blockCalc || 0;
+      });
+    });
+    let tightest = null;
+    let minRest = null;
+    inMonth.forEach((d) => {
+      const m = d.metrics || {};
+      const rosterDur = Number.isFinite(d.rosterReportMs) && Number.isFinite(d.rosterEndMs) ? Math.round((d.rosterEndMs - d.rosterReportMs) / MIN) : null;
+      let blkRoster = 0;
+      let blkFinal = 0;
+      const live = (d.sectors || []).filter((s) => s.status !== 'cancelled');
+      (d.sectors || []).forEach((s) => {
+        T.status[s.status] = (T.status[s.status] || 0) + 1;
+        if (s.status !== 'unrostered') blkRoster += s.wt === 'OBS' ? 0 : s.blockCalc || 0;
+        blkFinal += effBlock(s);
+      });
+      if (d.kind === 'ground') T.groundDuties.final++;
+      else if (live.length) T.flightDuties.final++;
+      T.sectors.final += live.length;
+      T.block.final += blkFinal;
+      T.duty.final += d.dutyMins || 0;
+      (m.flags || []).forEach((f) => (T.flags[f] = (T.flags[f] || 0) + 1));
+      if (Number.isFinite(m.fdpMarginMins) && (!tightest || m.fdpMarginMins < tightest.mins)) tightest = { mins: m.fdpMarginMins, date: d.date, fdp: m.fdpMins, max: m.maxFdpMins };
+      if (Number.isFinite(m.restMins) && (!minRest || m.restMins < minRest.mins)) minRest = { mins: m.restMins, min: m.minRestMins, date: d.date };
+      const route = d.kind === 'ground' ? `${d.reportStn || ''}` : [live[0] ? live[0].dep : ''].concat(live.map((s) => (s.mine && s.mine.arr) || s.arr)).join('-');
+      const notes = [];
+      (d.sectors || []).forEach((s) => {
+        if (s.status === 'cancelled') notes.push(`${s.flt} cancelled`);
+        else if (s.status === 'not-logged') notes.push(`${s.flt} not logged`);
+        (s.flags || []).forEach((f) => notes.push(`${s.flt} ${f.text}`));
+      });
+      rows.push({
+        date: d.date,
+        kind: d.kind,
+        title: d.kind === 'ground' ? d.item : live.map((s) => s.flt).join(' '),
+        route,
+        reportLocal: m.reportLocal || '',
+        endLocal: m.endLocal || '',
+        dutyRoster: rosterDur,
+        dutyFinal: d.dutyMins,
+        blockRoster: d.kind === 'ground' ? null : blkRoster,
+        blockFinal: d.kind === 'ground' ? null : blkFinal,
+        fdpMargin: Number.isFinite(m.fdpMarginMins) ? m.fdpMarginMins : null,
+        source: d.kind === 'ground' ? 'ground' : d.historyOnly ? 'log' : d.actualSource || 'plan',
+        flags: m.flags || [],
+        notes
+      });
+    });
+    // Days off / available / layovers from the roster's day codes
+    const codes = { D: 0, AD: 0, LO: 0 };
+    (r.days || []).forEach((x) => (x.codes || []).forEach((c) => {
+      if (codes[c.code] !== undefined) codes[c.code]++;
+    }));
+    const roll = rollingForMonth(mk, list);
+    const lim = global.FTL ? global.FTL.LIMITS : null;
+    const L = lim ? { d7: lim.cumulative.FC.d7, d14: lim.cumulative.FC.d14, d28: lim.cumulative.FC.d28, fh28: lim.flyingHours.d28 } : { d7: 3300, d14: 5700, d28: 11400, fh28: 6000 };
+    const peaks = {};
+    ['d7', 'd14', 'd28', 'fh28'].forEach((k) => {
+      let best = null;
+      roll.forEach((x) => {
+        if (!best || x[k] > best.mins) best = { mins: x[k], date: x.date, complete: k === 'fh28' ? x.c28 : x[`c${k.slice(1)}`] };
+      });
+      peaks[k] = Object.assign({ limit: L[k] }, best || { mins: 0, date: '', complete: false });
+    });
+    // Crew flown with this month
+    const people = [];
+    log.people.forEach((p) => {
+      const rowsIn = p.rows.filter((x) => x.flown && x.date >= r.period.from && x.date <= r.period.to);
+      if (!rowsIn.length) return;
+      people.push({ id: p.id, name: p.name, rank: p.rank, sectors: rowsIn.reduce((n, x) => n + x.flights.length, 0), firstTime: p.firstDate >= r.period.from && p.firstDate <= r.period.to });
+    });
+    people.sort((a, b) => b.sectors - a.sectors || a.name.localeCompare(b.name));
+    const unresolved = T.status.planned + T.status['not-logged'];
+    const monthEndMs = localToUtc(addDaysIso(r.period.to, 1), '00:00', zoneFor((r.owner && r.owner.base) || 'KUL'));
+    return {
+      month: mk,
+      label: `${MONTH_FULL[+mk.slice(5) - 1]} ${mk.slice(0, 4)}`,
+      owner: r.owner || {},
+      generated: r.generated,
+      period: r.period,
+      final: unresolved === 0 && now >= monthEndMs,
+      unresolved,
+      T,
+      codes,
+      peaks,
+      tightest,
+      minRest,
+      rows,
+      people,
+      changes: store.lastImport && store.lastImport.month === mk && store.lastImport.changes ? store.lastImport.changes : []
+    };
+  }
+
+  function monthSummaryText(S) {
+    const o = S.owner;
+    const L = [];
+    L.push(`ROSTER SUMMARY ${S.label.toUpperCase()}${S.final ? '' : ' (PROVISIONAL)'}`);
+    L.push(`${[o.name, o.staffNo, o.fleet, o.rank, o.base].filter(Boolean).join(' · ')} · roster generated ${S.generated || '?'}`);
+    L.push(`Status: ${S.T.status.logged} logged, ${S.T.status.company} company actual, ${S.T.status.flown} marked flown, ${S.T.status.planned} planned, ${S.T.status['not-logged']} not logged, ${S.T.status.cancelled} cancelled, ${S.T.status.unrostered} unrostered`);
+    L.push('');
+    L.push(`                 ROSTER    FINAL`);
+    const row = (lbl, a, b) => L.push(`${lbl.padEnd(16)} ${String(a).padStart(7)}  ${String(b).padStart(7)}`);
+    row('Flight duties', S.T.flightDuties.roster, S.T.flightDuties.final);
+    row('Ground duties', S.T.groundDuties.roster, S.T.groundDuties.final);
+    row('Sectors', S.T.sectors.roster, S.T.sectors.final);
+    row('Block', hm(S.T.block.roster), hm(S.T.block.final));
+    row('Duty', hm(S.T.duty.roster), hm(S.T.duty.final));
+    L.push(`Night ${S.T.flags.night} · Early ${S.T.flags.early} · Late ${S.T.flags.late} · Days off ${S.codes.D} · AD ${S.codes.AD} · Layovers ${S.codes.LO}`);
+    const pk = S.peaks;
+    L.push(`Peaks: 7D ${hm(pk.d7.mins)}/${hm(pk.d7.limit)} (${pk.d7.date}) · 14D ${hm(pk.d14.mins)}/${hm(pk.d14.limit)} · 28D ${hm(pk.d28.mins)}/${hm(pk.d28.limit)} · 28D flying ${hm(pk.fh28.mins)}/${hm(pk.fh28.limit)}`);
+    if (S.tightest) L.push(`Tightest FDP margin ${hm(S.tightest.mins)} (${S.tightest.date}, FDP ${hm(S.tightest.fdp)} / ${hm(S.tightest.max)})`);
+    if (S.minRest) L.push(`Shortest rest ${hm(S.minRest.mins)} before ${S.minRest.date} (min ${hm(S.minRest.min)})`);
+    L.push('');
+    L.push('DATE        DUTY / FLIGHTS            ROUTE               RPT LT  DUTY    BLOCK   SRC      NOTES');
+    S.rows.forEach((x) => {
+      L.push(`${x.date}  ${x.title.slice(0, 24).padEnd(24)}  ${x.route.slice(0, 18).padEnd(18)}  ${(x.reportLocal || '--:--').padEnd(6)}  ${hm(x.dutyFinal).padEnd(6)}  ${(x.blockFinal === null ? '' : hm(x.blockFinal)).padEnd(6)}  ${x.source.padEnd(7)}  ${[x.flags.map((f) => f[0].toUpperCase()).join(''), x.notes.join('; ')].filter(Boolean).join(' ')}`);
+    });
+    if (S.people.length) {
+      L.push('');
+      L.push(`Crew flown with: ${S.people.length} (${S.people.filter((p) => p.firstTime).length} first time)`);
+    }
+    L.push('');
+    L.push('Final = your log > company actual > plan. Roster = latest roster loaded. Duty includes ground duties. Times UTC unless LT.');
+    return L.join('\n');
+  }
+
+  /* ======================================================================
      Crew log ("flown with")
      ====================================================================== */
   function ownerIds() {
@@ -1037,7 +1312,7 @@
     return `<span class="rst-chip ${cls}">${txt}</span>`;
   }
 
-  function render0A() {
+  function render0A(list) {
     const el = $('roster-0a-body');
     if (!el) return;
     const months = Object.keys(store.rosters).sort();
@@ -1066,6 +1341,7 @@
       .map((m) => `<button type="button" class="seg-btn mono" data-rst-month="${m}" aria-pressed="${m === mk}">${MON_ABBR[+m.slice(5) - 1]} ${m.slice(0, 4)}</button>`)
       .join('');
     el.innerHTML = `
+      ${nextDutyCardHtml(list)}
       <div class="rst-meta">
         <span class="rst-chip is-neutral">${esc([r.owner.fleet, r.owner.rank, r.owner.base].filter(Boolean).join(' · '))}</span>
         <span class="rst-chip ${ageDays !== null && ageDays > 7 ? 'is-caution' : 'is-ok'}">Generated ${esc(r.generated || '?')}${ageDays !== null ? ` · ${ageDays} d ago` : ''}</span>
@@ -1088,6 +1364,35 @@
       ${changes}
       <div class="rst-actions">
         <button type="button" class="btn btn-sm btn-danger-ghost" data-rst-delete="${mk}">Remove ${MON_ABBR[+mk.slice(5) - 1]} ${mk.slice(0, 4)} roster</button>
+      </div>`;
+  }
+
+  function loadedDutyIds() {
+    try {
+      return new Set(bridge && bridge.activeDutyIds ? bridge.activeDutyIds() || [] : []);
+    } catch (e) {
+      return new Set();
+    }
+  }
+
+  /** ROST 0A: the next pairing still to fly, one tap to load it into OFP / FLT / OOOI. */
+  function nextDutyCardHtml(list) {
+    const p = nextPairing(Date.now(), list);
+    if (!p) return '';
+    const loaded = loadedDutyIds();
+    const isLoaded = p.items.every((x) => loaded.has(x.d.id));
+    const days = p.items
+      .map(({ d }) => {
+        const route = [d.sectors[0].dep].concat(d.sectors.map((s) => s.arr)).join('–');
+        const crewN = d.sectors.filter((s) => crewForSector(s)).length;
+        return `<li><span class="mono">${esc(fmtDay(d.date))}</span> <b class="mono">${esc(d.sectors.map((s) => s.flt).join(' '))}</b> <span class="muted mono">${esc(route)}</span> · report <span class="mono">${esc(d.reportLocal || '--:--')} LT</span>${crewN ? ` <span class="rst-chip is-ok">crew ${crewN}/${d.sectors.length}</span>` : ''}</li>`;
+      })
+      .join('');
+    return `<div class="rst-next">
+        <div class="rst-next-head"><span class="rst-tile-label">Next duty</span><b>${esc(pairingLabel(p))}</b>${isLoaded ? '<span class="rst-chip is-ok">In app</span>' : ''}</div>
+        <ul class="rst-next-days">${days}</ul>
+        <div class="rst-actions"><button type="button" class="btn btn-sm ${isLoaded ? '' : 'btn-primary'}" data-rst-load="${esc(p.items[p.activeIdx >= 0 ? p.activeIdx : 0].d.id)}">${isLoaded ? 'Reload from roster' : `Load ${p.items.length > 1 ? `all ${p.items.length} days` : 'duty'} into app`}</button></div>
+        <p class="field-hint">Fills the Duty Day strip (sectors, STD/STA UTC and LT, report time). Upload the Crew Trip Report next: it confirms the duty and adds the crew. Upload each OFP for fuel.</p>
       </div>`;
   }
 
@@ -1139,6 +1444,7 @@
   }
 
   function listHtml(r, inMonth, log) {
+    const loaded = loadedDutyIds();
     const byDate = new Map();
     inMonth.forEach((d) => {
       if (!byDate.has(d.date)) byDate.set(d.date, []);
@@ -1168,11 +1474,18 @@
         const title = d.kind === 'ground'
           ? `<b>${esc(d.item)}</b> · ground duty`
           : `<b>${esc(d.sectors.map((s) => s.flt).join(' '))}</b>`;
+        const canLoad = d.kind === 'flight' && !d.historyOnly && !d.flown && Number.isFinite(d.endMs) && d.endMs > Date.now() - 2 * 3600000;
+        const loadBtn = canLoad
+          ? loaded.has(d.id)
+            ? '<span class="rst-chip is-ok">In app</span>'
+            : `<button type="button" class="btn btn-xs" data-rst-load="${esc(d.id)}">Load</button>`
+          : '';
         rows += `<tr class="rst-dayhead${d.flown ? ' is-flown' : ''}"><td class="mono">${esc(fmtDay(d.date))}</td><td colspan="7">
           ${title} · report <span class="mono">${esc(m.reportLocal || d.reportLocal || '--:--')} LT (${zClock(d.reportMs)})</span> ·
           duty ${changed ? `<span class="rst-strike mono">${hm(rosterDur)}</span> ` : ''}<b class="mono">${durTxt}</b>
           ${fdp} ${rest} ${flagHtml}
           ${d.historyOnly ? '<span class="rst-chip is-neutral">History only</span>' : ''}
+          ${loadBtn}
         </td></tr>`;
         if (d.kind === 'ground') return;
         d.sectors.forEach((s) => {
@@ -1371,6 +1684,250 @@
       <p class="field-hint">"Flown" = a closed sector in History; crew only rostered together show as "rostered". Staff number is the key (crew reports cut long names short). Kept on this device; no notes on people.</p>`;
   }
 
+  /** ROST 0E: month summary, roster as published vs final values. */
+  function render0E() {
+    const el = $('roster-0e-body');
+    if (!el) return;
+    const months = Object.keys(store.rosters).sort();
+    if (!months.length) {
+      el.innerHTML = '<p class="field-hint">Load a roster to build the month summary.</p>';
+      return;
+    }
+    const mk = ui.month && store.rosters[ui.month] ? ui.month : months[months.length - 1];
+    const S = monthSummary(mk, Date.now());
+    ui.summary = S;
+    if (!S) return;
+    const T = S.T;
+    const delta = (a, b, fmt) => {
+      const d = b - a;
+      if (!d) return '';
+      return `<span class="rst-tile-sub ${d > 0 ? 'is-up' : 'is-down'}">${d > 0 ? '+' : '−'}${fmt ? hm(Math.abs(d)) : Math.abs(d)} vs roster</span>`;
+    };
+    const tile = (label, a, b, fmt) =>
+      `<div class="rst-tile"><span class="rst-tile-label">${label}</span><strong class="mono">${fmt ? hm(b) : b}</strong><span class="rst-tile-sub">roster ${fmt ? hm(a) : a}</span>${delta(a, b, fmt)}</div>`;
+    const st = T.status;
+    const chips = [
+      [st.logged, 'logged', 'is-ok'],
+      [st.company, 'company actual', 'is-neutral'],
+      [st.flown, 'marked flown', 'is-neutral'],
+      [st.planned, 'planned', 'is-advisory'],
+      [st['not-logged'], 'not logged', 'is-caution'],
+      [st.cancelled, 'cancelled', 'is-neutral'],
+      [st.unrostered, 'unrostered', 'is-caution']
+    ]
+      .filter((x) => x[0])
+      .map((x) => `<span class="rst-chip ${x[2]}">${x[0]} ${x[1]}</span>`)
+      .join('');
+    const pk = S.peaks;
+    const peak = (k, label) => {
+      const p = pk[k];
+      const pct = p.limit ? p.mins / p.limit : 0;
+      return `<div class="rst-tile"><span class="rst-tile-label">${label}</span><strong class="mono">${hm(p.mins)}</strong><span class="rst-tile-sub">/ ${hm(p.limit)} · ${esc(fmtDay(p.date))}${p.complete ? '' : ' · understated'}</span><span class="rst-tile-sub ${pct > 1 ? 'is-warning' : pct > 0.9 ? 'is-up' : ''}">margin ${hm(p.limit - p.mins)}</span></div>`;
+    };
+    const srcLbl = { log: 'your log', company: 'company', plan: 'plan', ground: 'ground' };
+    const rows = S.rows
+      .map((x) => {
+        const dChanged = x.dutyRoster !== null && x.dutyFinal !== null && x.dutyRoster !== x.dutyFinal;
+        const bChanged = x.blockRoster !== null && x.blockFinal !== null && x.blockRoster !== x.blockFinal;
+        return `<tr class="${x.kind === 'ground' ? 'rst-ground' : ''}">
+          <td class="mono">${esc(fmtDay(x.date))}</td>
+          <td><b class="mono">${esc(x.title)}</b><div class="muted mono rst-route">${esc(x.route)}</div></td>
+          <td class="mono">${esc(x.reportLocal || '--:--')}</td>
+          <td class="mono">${dChanged ? `<span class="rst-strike">${hm(x.dutyRoster)}</span> ` : ''}<b>${hm(x.dutyFinal)}</b></td>
+          <td class="mono">${x.blockFinal === null ? '—' : `${bChanged ? `<span class="rst-strike">${hm(x.blockRoster)}</span> ` : ''}<b>${hm(x.blockFinal)}</b>`}</td>
+          <td class="mono ${x.fdpMargin !== null && x.fdpMargin < 60 ? 'rst-fdp is-caution' : ''}">${x.fdpMargin === null ? '—' : hm(x.fdpMargin)}</td>
+          <td><span class="rst-chip ${x.source === 'log' ? 'is-ok' : x.source === 'plan' ? 'is-advisory' : 'is-neutral'}">${srcLbl[x.source] || x.source}</span>${x.flags.map((f) => `<span class="rst-flag">${f === 'night' ? 'N' : f === 'early' ? 'E' : 'L'}</span>`).join('')}${x.notes.map((n) => `<span class="rst-chip is-caution">${esc(n)}</span>`).join('')}</td>
+        </tr>`;
+      })
+      .join('');
+    const crew = S.people.length
+      ? `<div class="rst-sub">Crew flown with this month · ${S.people.length}${S.people.some((p) => p.firstTime) ? ` · ${S.people.filter((p) => p.firstTime).length} first time` : ''}</div>
+         <div class="rst-crewlist">${S.people
+           .slice(0, 40)
+           .map((p) => `<button type="button" class="rst-crew" data-rst-person="${esc(p.id)}"><span class="rst-crew-name">${esc(p.name || p.id)}</span><span class="rst-crew-rank mono">${esc(p.rank || '')}</span><span class="rst-chip ${p.firstTime ? 'is-advisory' : 'is-ok'}">${p.firstTime ? 'first' : `×${p.sectors}`}</span></button>`)
+           .join('')}</div>`
+      : '';
+    el.innerHTML = `
+      <div class="rst-meta">
+        <span class="rst-chip ${S.final ? 'is-ok' : 'is-advisory'}">${S.final ? 'Final' : `Provisional · ${S.unresolved} sector${S.unresolved === 1 ? '' : 's'} still planned or not logged`}</span>
+        ${chips}
+      </div>
+      <div class="rst-tiles">
+        ${tile('Duty', T.duty.roster, T.duty.final, true)}
+        ${tile('Block', T.block.roster, T.block.final, true)}
+        ${tile('Sectors', T.sectors.roster, T.sectors.final)}
+        ${tile('Flight duties', T.flightDuties.roster, T.flightDuties.final)}
+      </div>
+      <div class="rst-meta">
+        <span class="rst-chip is-neutral">${T.groundDuties.final} ground</span>
+        <span class="rst-chip is-neutral">${T.flags.night} night · ${T.flags.early} early · ${T.flags.late} late</span>
+        <span class="rst-chip is-neutral">${S.codes.D} days off · ${S.codes.AD} AD · ${S.codes.LO} layover${S.codes.LO === 1 ? '' : 's'}</span>
+        ${S.tightest ? `<span class="rst-chip ${S.tightest.mins < 60 ? 'is-caution' : 'is-neutral'}">tightest FDP margin ${hm(S.tightest.mins)} · ${esc(fmtDay(S.tightest.date))}</span>` : ''}
+        ${S.minRest ? `<span class="rst-chip ${S.minRest.mins < S.minRest.min ? 'is-warning' : 'is-neutral'}">shortest rest ${hm(S.minRest.mins)} · ${esc(fmtDay(S.minRest.date))}</span>` : ''}
+      </div>
+      <div class="rst-sub">Peak rolling totals (OM-A 7.5.16)</div>
+      <div class="rst-tiles">${peak('d7', 'Duty 7D')}${peak('d14', 'Duty 14D')}${peak('d28', 'Duty 28D')}${peak('fh28', 'Flying 28D')}</div>
+      <div class="rst-table-wrap"><table class="rst-table rst-sum-table">
+        <thead><tr><th>Date</th><th>Flights / item</th><th>Rpt LT</th><th>Duty time</th><th>Block</th><th>FDP margin</th><th>Source</th></tr></thead>
+        <tbody>${rows}</tbody>
+        <tfoot><tr><td>Total</td><td>${T.flightDuties.final} flight · ${T.groundDuties.final} ground</td><td></td><td class="mono"><b>${hm(T.duty.final)}</b></td><td class="mono"><b>${hm(T.block.final)}</b></td><td></td><td></td></tr></tfoot>
+      </table></div>
+      ${crew}
+      ${S.changes.length ? `<div class="rst-sub">Roster changes at last re-import · ${S.changes.length}</div><ul class="rst-changes mono">${S.changes.slice(0, 40).map((c) => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}
+      <div class="rst-actions">
+        <button type="button" class="btn btn-sm" data-rst-sum="copy">Copy text</button>
+        <button type="button" class="btn btn-sm btn-primary" data-rst-sum="pdf">Export PDF</button>
+      </div>
+      <p class="field-hint">Final = your log &gt; company actual &gt; plan; struck-through = roster value. Roster = the latest roster loaded for ${esc(S.label)}. Duty includes ground duties. Updates as you close flights.</p>`;
+  }
+
+  async function copySummary() {
+    const S = ui.summary;
+    if (!S) return;
+    const text = monthSummaryText(S);
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch (e) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.className = 'sr-only';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+      } catch (err) {
+        /* ignore */
+      }
+      ta.remove();
+    }
+    toast(`Roster summary ${S.label} copied.`);
+  }
+
+  async function exportSummaryPdf() {
+    const S = ui.summary;
+    if (!S) return;
+    if (!(global.jspdf && global.jspdf.jsPDF) && global.OFPParser && global.OFPParser.loadLib) {
+      try {
+        await global.OFPParser.loadLib('jspdf');
+      } catch (e) {
+        /* falls through to the message below */
+      }
+    }
+    if (!global.jspdf || !global.jspdf.jsPDF) {
+      toast('PDF library unavailable offline — use Copy text.');
+      return;
+    }
+    const doc = new global.jspdf.jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+    const W = doc.internal.pageSize.getWidth();
+    const H = doc.internal.pageSize.getHeight();
+    const M = 12;
+    const INK = [15, 23, 42];
+    const SUB = [71, 85, 105];
+    const LINE = [203, 213, 225];
+    const ZEBRA = [241, 245, 249];
+    const WARN = [185, 28, 28];
+    let y = 14;
+    const T = S.T;
+    const o = S.owner;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(15);
+    doc.setTextColor(...INK);
+    doc.text(`ROSTER SUMMARY — ${S.label.toUpperCase()}${S.final ? '' : ' (PROVISIONAL)'}`, M, y);
+    y += 6;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9.5);
+    doc.setTextColor(...SUB);
+    doc.text(`${[o.name, o.staffNo, o.fleet, o.rank, o.base].filter(Boolean).join(' · ')}   ·   roster generated ${S.generated || '?'}   ·   printed ${new Date().toISOString().slice(0, 16).replace('T', ' ')}Z`, M, y);
+    y += 7;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.setTextColor(...INK);
+    doc.text(`DUTY ${hm(T.duty.final)} (roster ${hm(T.duty.roster)})   BLOCK ${hm(T.block.final)} (roster ${hm(T.block.roster)})   SECTORS ${T.sectors.final} (roster ${T.sectors.roster})   FLIGHT DUTIES ${T.flightDuties.final}   GROUND ${T.groundDuties.final}`, M, y);
+    y += 5.5;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    const st = T.status;
+    doc.text(`Sectors: ${st.logged} logged · ${st.company} company actual · ${st.flown} marked flown · ${st.planned} planned · ${st['not-logged']} not logged · ${st.cancelled} cancelled · ${st.unrostered} unrostered      Night ${T.flags.night} · Early ${T.flags.early} · Late ${T.flags.late} · Days off ${S.codes.D} · AD ${S.codes.AD} · Layovers ${S.codes.LO}`, M, y);
+    y += 5;
+    const pk = S.peaks;
+    const pkTxt = (k, l) => `${l} ${hm(pk[k].mins)} / ${hm(pk[k].limit)} (${pk[k].date ? pk[k].date.slice(8) : '--'})${pk[k].complete ? '' : '*'}`;
+    doc.text(`Peaks: ${pkTxt('d7', '7D duty')}   ${pkTxt('d14', '14D duty')}   ${pkTxt('d28', '28D duty')}   ${pkTxt('fh28', '28D flying')}${S.tightest ? `   Tightest FDP margin ${hm(S.tightest.mins)} (${S.tightest.date.slice(8)})` : ''}${S.minRest ? `   Shortest rest ${hm(S.minRest.mins)}` : ''}`, M, y);
+    y += 6;
+    const cols = [
+      { l: 'Date', w: 22 }, { l: 'Duty / Flights', w: 50 }, { l: 'Route', w: 40 }, { l: 'Rpt LT', w: 14 }, { l: 'Duty', w: 24 },
+      { l: 'Block', w: 22 }, { l: 'FDP margin', w: 18 }, { l: 'Source', w: 15 }, { l: 'Notes', w: W - M * 2 - 205 }
+    ];
+    const rowH = 6.6;
+    const draw = (vals, opt = {}) => {
+      if (y + rowH > H - 14) {
+        doc.addPage();
+        y = 14;
+      }
+      if (opt.fill) {
+        doc.setFillColor(...opt.fill);
+        doc.rect(M, y, W - M * 2, rowH, 'F');
+      }
+      doc.setDrawColor(...LINE);
+      doc.rect(M, y, W - M * 2, rowH);
+      let x = M;
+      cols.forEach((c, i) => {
+        doc.setFont('helvetica', opt.bold ? 'bold' : 'normal');
+        doc.setTextColor(...(opt.color || (opt.warnCol === i ? WARN : INK)));
+        const v = String(vals[i] === undefined || vals[i] === null ? '' : vals[i]);
+        doc.text(doc.splitTextToSize(v, c.w - 3)[0] || '', x + 1.6, y + 4.5);
+        x += c.w;
+      });
+      y += rowH;
+    };
+    doc.setFontSize(8);
+    draw(cols.map((c) => c.l), { fill: INK, color: [255, 255, 255], bold: true });
+    const two = (a, b) => (a !== null && b !== null && a !== b ? `${hm(b)} (${hm(a)})` : hm(b));
+    S.rows.forEach((x, i) => {
+      draw(
+        [
+          fmtDay(x.date),
+          x.title,
+          x.route,
+          x.reportLocal || '--:--',
+          two(x.dutyRoster, x.dutyFinal),
+          x.blockFinal === null ? '' : two(x.blockRoster, x.blockFinal),
+          x.fdpMargin === null ? '' : hm(x.fdpMargin),
+          x.source,
+          [x.flags.map((f) => f[0].toUpperCase()).join(''), x.notes.join('; ')].filter(Boolean).join(' ')
+        ],
+        { fill: i % 2 ? ZEBRA : null, warnCol: x.fdpMargin !== null && x.fdpMargin < 60 ? 6 : -1 }
+      );
+    });
+    draw(['TOTAL', `${T.flightDuties.final} flight · ${T.groundDuties.final} ground`, '', '', hm(T.duty.final), hm(T.block.final), '', '', ''], { fill: [226, 232, 240], bold: true });
+    y += 5;
+    if (S.people.length) {
+      if (y + 12 > H - 10) {
+        doc.addPage();
+        y = 14;
+      }
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9);
+      doc.setTextColor(...INK);
+      doc.text(`Crew flown with: ${S.people.length}${S.people.some((p) => p.firstTime) ? ` (${S.people.filter((p) => p.firstTime).length} first time)` : ''}`, M, y);
+      y += 4.5;
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      // Names only when SETT 5E allows sharing colleagues' names (a PDF tends to travel)
+      const line = store.rules.shareCrewNames
+        ? S.people.map((p) => `${p.name || p.id} ${p.rank || ''} ×${p.sectors}${p.firstTime ? ' (first)' : ''}`).join(' · ')
+        : 'Names left out (SETT 5E: colleagues\' names in Share is off). Full list in ROST 0E on this device.';
+      doc.splitTextToSize(line, W - M * 2).slice(0, 6).forEach((ln) => {
+        doc.text(ln, M, y);
+        y += 4;
+      });
+      y += 2;
+    }
+    doc.setFontSize(7.5);
+    doc.setTextColor(100, 116, 139);
+    doc.text('Duty / Block: final (roster). Final = your log > company actual > plan. * window reaches into a month not loaded: understated. Max FDP assumes acclimatised. Times UTC unless LT.', M, Math.min(y, H - 8));
+    doc.save(`${S.month.replace('-', '')}_Roster_Summary.pdf`);
+  }
+
   function maskId(id) {
     const s = String(id || '');
     return s.length > 4 ? `${s.slice(0, 2)}•••${s.slice(-2)}` : s;
@@ -1381,10 +1938,11 @@
     const now = Date.now();
     const list = buildTimeline(now);
     const log = buildCrewLog(list, now);
-    render0A();
+    render0A(list);
     render0B(list, log);
     render0C(list);
     render0D(log);
+    render0E();
     renderRules();
     const tag = $('tabbtn-roster-dot');
     if (tag) {
@@ -1463,6 +2021,23 @@
             return;
           }
           render();
+          return;
+        }
+        const ld = e.target.closest('[data-rst-load]');
+        if (ld) {
+          loadStore();
+          const payload = dutyLoadPayload(ld.getAttribute('data-rst-load'));
+          if (!payload) {
+            toast('That duty has no sectors to load.');
+            return;
+          }
+          if (bridge && bridge.loadDuty) bridge.loadDuty(payload);
+          return;
+        }
+        const sb = e.target.closest('[data-rst-sum]');
+        if (sb) {
+          if (sb.getAttribute('data-rst-sum') === 'pdf') exportSummaryPdf();
+          else copySummary();
           return;
         }
         const del = e.target.closest('[data-rst-delete]');
@@ -1570,6 +2145,11 @@
     buildCrewLog,
     cumulativeBefore,
     rollingForMonth,
+    pairingFor,
+    nextPairing,
+    dutyLoadPayload,
+    monthSummary,
+    monthSummaryText,
     groundDutyByUtcDate,
     coversDates,
     nextDuty(nowMs) {

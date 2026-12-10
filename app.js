@@ -5888,6 +5888,240 @@
     return base;
   }
 
+  /* ---- Roster -> Duty Day (ROST 0A / 0B "Load") and Crew Trip Report confirmation ---- */
+  const canonFltNo = (f) => String(f || '').replace(/\s+/g, '').toUpperCase().replace(/^MAS(?=\d)/, 'MH');
+  const isoDayDiff = (a, b) => (/^\d{4}-\d{2}-\d{2}$/.test(a || '') && /^\d{4}-\d{2}-\d{2}$/.test(b || '') ? Math.abs(Date.parse(a) - Date.parse(b)) / 86400000 : 99);
+  const sectorHasEntries = (sec) => Boolean(sec && (sec.isClosed || sec.out || sec.off || sec.on || sec.in || sec.fuelOffChocks || sec.fuelOnChocks || sec.ofpAttached));
+
+  /** FO / ICC from crew already attached to the roster (an earlier Crew Trip Report). */
+  function fillCrewRolesFromLists(st) {
+    const fo = (st.deckCrew || []).find((c) => /^(FO|SFO)$/i.test(c.rank || ''));
+    if (fo && !st.foName) {
+      st.foName = fo.name || '';
+      st.foStaffNo = fo.id || '';
+    }
+    const icc = (st.cabinCrew || []).find((c) => c.isIcc);
+    if (icc && !st.iccName) {
+      st.iccName = icc.name || '';
+      st.iccStaffNo = icc.id || '';
+    }
+    if (!st.crewCount && (st.cabinCrew || []).length) st.crewCount = String(st.cabinCrew.length);
+  }
+
+  function rosterSectorState(s, day, idx) {
+    const CR = window.CrewReportParser;
+    const st = buildFlightStateFromCrewSector(
+      Object.assign({}, s, {
+        depIcao: CR ? CR.resolveIcaoFromIata(s.depIata) || '' : '',
+        arrIcao: CR ? CR.resolveIcaoFromIata(s.arrIata) || '' : ''
+      })
+    );
+    st.std = s.std || '';
+    st.sta = s.sta || '';
+    st.depTzOffsetMins = Number.isFinite(s.depTzOffsetMins) ? s.depTzOffsetMins : null;
+    st.arrTzOffsetMins = Number.isFinite(s.arrTzOffsetMins) ? s.arrTzOffsetMins : null;
+    st.rosterKey = s.rosterKey || '';
+    st.dutyGroupId = day.dutyGroupId;
+    st.dutyLabel = day.dutyLabel;
+    st.dutySource = 'roster';
+    fillCrewRolesFromLists(st);
+    return st;
+  }
+
+  /** Load a rostered pairing (all its days) into the Duty Day strip. */
+  async function loadRosterDuty(payload) {
+    if (!payload || !Array.isArray(payload.days) || !payload.days.length) return;
+    syncStateIntoDutyDay();
+    const oldSecs = dutyDay ? dutyDay.days.reduce((a, d) => a.concat(d.sectors || []), []) : [];
+    const sameDuty = dutyDay && dutyDay.days.some((d) => d.rosterDutyId && payload.days.some((p) => p.rosterDutyId === d.rosterDutyId));
+    const started = oldSecs.filter((s) => sectorHasEntries(s) && !s.isClosed);
+    if (dutyDay) {
+      const msg = sameDuty
+        ? 'This duty is already in the app. Reload it from the roster?\n\nSectors you have started (times, fuel, OFP) keep their entries.'
+        : `Replace the current Duty Day (${fmtDate(dutyDay.days[0] && dutyDay.days[0].date) || 'open'}) with the rostered duty?` +
+          (started.length ? `\n\n${started.length} open sector${started.length > 1 ? 's have' : ' has'} entries that are not closed: they will be removed from the Duty Day.` : '\n\nClosed flights stay in History.');
+      const choice = await askChoice({
+        title: sameDuty ? 'Reload Duty?' : 'Replace Duty Day?',
+        message: msg,
+        buttons: [
+          { label: sameDuty ? 'Reload' : 'Replace', value: 'go', primary: true, danger: !sameDuty && started.length > 0 },
+          { label: 'Cancel', value: 'cancel' }
+        ]
+      });
+      if (choice !== 'go') return;
+    }
+    const n = payload.days.length;
+    dutyDay = {
+      pairing: '',
+      pilotName: payload.pilotName || '',
+      pilotStaffNo: payload.pilotStaffNo || '',
+      pilotRank: payload.pilotRank || '',
+      fleet: payload.fleet || 'B737',
+      base: payload.base || '',
+      activeDayIndex: payload.activeDayIndex || 0,
+      activeSectorIndex: 0,
+      dutySource: 'roster',
+      rosterLoadedAt: new Date().toISOString(),
+      days: payload.days.map((d, idx) => {
+        const day = {
+          date: d.date,
+          reportLocal: d.reportLocal || '',
+          debriefLocal: d.debriefLocal || '',
+          dutyHours: d.dutyHours || '',
+          hotel: '',
+          rosterDutyId: d.rosterDutyId,
+          dutyGroupId: `duty_rs_${(d.date || '').replace(/-/g, '')}_${canonFltNo(d.sectors[0] && d.sectors[0].flightNumber)}`,
+          dutyLabel: `Day ${idx + 1}${d.date ? ` \u2022 ${fmtDate(d.date)}` : ''} \u2022 Roster`,
+          dutySource: 'roster',
+          sectors: []
+        };
+        day.sectors = d.sectors.map((s, si) => {
+          // Reload of the same duty: a started sector keeps everything entered
+          const old = sameDuty
+            ? oldSecs.find((o) => sectorHasEntries(o) && canonFltNo(o.flightNumber) === canonFltNo(s.flightNumber) && (o.depIata || '') === s.depIata)
+            : null;
+          return old ? Object.assign({}, old) : rosterSectorState(s, day, si);
+        });
+        return day;
+      })
+    };
+    const day = dutyDay.days[dutyDay.activeDayIndex] || dutyDay.days[0];
+    const firstOpen = Math.max(0, day.sectors.findIndex((s) => !s.isClosed));
+    dutyDay.activeSectorIndex = firstOpen;
+    state = Object.assign(createBlankFlightState(), day.sectors[firstOpen]);
+    summaryMode = 'sector';
+    clearValidationHighlights();
+    syncInputsFromState();
+    saveActiveFlight({ immediate: true });
+    renderCabinPositions();
+    updateSummaryModeUI();
+    const withCrew = dutyDay.days.reduce((k, d) => k + d.sectors.filter((s) => s.foName || (s.cabinCrew || []).length).length, 0);
+    const allSecs = dutyDay.days.reduce((k, d) => k + d.sectors.length, 0);
+    switchTab('ofp');
+    dom.ofpFeedback.hidden = false;
+    dom.ofpFeedback.className = 'ofp-parse-feedback is-partial';
+    dom.ofpFeedback.innerHTML =
+      `<strong>Duty loaded from the roster — ${n} day${n > 1 ? 's' : ''}, ${allSecs} sector${allSecs > 1 ? 's' : ''}:</strong> ` +
+      escapeHtml(dutyDay.days.map((d, i) => `Day ${i + 1} ${fmtDate(d.date)}: ${d.sectors.map((s) => s.flightNumber).join(' ')}`).join(' \u2022 ')) +
+      `.<br>STD/STA (UTC and LT) and report time from the roster${withCrew ? `; crew on ${withCrew} sector${withCrew > 1 ? 's' : ''} from a Crew Trip Report already uploaded` : ''}.` +
+      '<br><strong>Not confirmed yet:</strong> upload the Crew Trip Report here — it confirms the duty and adds the crew. Then each OFP for fuel.';
+    showToast(`Roster duty loaded: ${n} day${n > 1 ? 's' : ''}, ${allSecs} sectors`);
+    if (window.RosterApp) window.RosterApp.refresh();
+  }
+
+  function crewReportOverlapsDuty(parsed) {
+    if (!dutyDay) return false;
+    return parsed.days.some((pd) =>
+      (pd.sectors || []).some((ps) =>
+        dutyDay.days.some((dd) => isoDayDiff(dd.date, ps.date || pd.date) <= 1 && dd.sectors.some((ds) => canonFltNo(ds.flightNumber) === canonFltNo(ps.flightNumber) && (ds.depIata || '') === ps.depIata))
+      )
+    );
+  }
+
+  /** Crew Trip Report onto a roster-loaded duty: crew added, report/STD changes listed, nothing entered is lost. */
+  function mergeCrewReportIntoRosterDuty(parsed) {
+    syncStateIntoDutyDay();
+    const changes = [];
+    let matched = 0;
+    let crewSecs = 0;
+    const CREW_FIELDS = ['picName', 'picStaffNo', 'foName', 'foStaffNo', 'iccName', 'iccStaffNo', 'thirdCrewName', 'thirdCrewStaffNo', 'thirdCrewRank', 'thirdCrewShown', 'crewCount', 'ownerDuty'];
+    const usedDays = new Set();
+    parsed.days.forEach((pd) => {
+      const findSec = (dd, ps) => dd.sectors.findIndex((ds) => canonFltNo(ds.flightNumber) === canonFltNo(ps.flightNumber) && (ds.depIata || '') === ps.depIata);
+      let dd = dutyDay.days.find((d) => !usedDays.has(d) && d.date === pd.date);
+      if (!dd) dd = dutyDay.days.find((d) => !usedDays.has(d) && isoDayDiff(d.date, pd.date) <= 1 && (pd.sectors || []).some((ps) => findSec(d, ps) >= 0));
+      if (!dd) {
+        // Day on the crew report that the roster pairing did not have
+        const idx = dutyDay.days.length;
+        const gid = `duty_cr_${(parsed.pairing || '').replace(/[^A-Za-z0-9_-]/g, '') || 'x'}_d${idx + 1}_${pd.date || ''}`;
+        const label = `Day ${idx + 1}${pd.date ? ` \u2022 ${fmtDate(pd.date)}` : ''}${parsed.pairing ? ` \u2022 ${parsed.pairing}` : ''}`;
+        dutyDay.days.push({
+          date: pd.date || '',
+          reportLocal: pd.reportLocal || '',
+          debriefLocal: pd.debriefLocal || '',
+          dutyHours: pd.dutyHours || '',
+          hotel: pd.hotel || '',
+          dutyGroupId: gid,
+          dutyLabel: label,
+          dutySource: 'crew_report',
+          sectors: pd.sectors.map((ps) => Object.assign(buildFlightStateFromCrewSector(ps), { dutyGroupId: gid, dutyLabel: label, dutySource: 'crew_report' }))
+        });
+        changes.push(`Day ${fmtDate(pd.date)} added (${pd.sectors.map((s) => s.flightNumber).join(' ')}) — not in the rostered pairing`);
+        usedDays.add(dutyDay.days[dutyDay.days.length - 1]);
+        return;
+      }
+      usedDays.add(dd);
+      if (isValidHHMM(pd.reportLocal) && pd.reportLocal !== dd.reportLocal) {
+        if (dd.reportLocal) changes.push(`${fmtDate(dd.date)} report ${dd.reportLocal} \u2192 ${pd.reportLocal} LT`);
+        dd.reportLocal = pd.reportLocal;
+      }
+      if (pd.debriefLocal) dd.debriefLocal = pd.debriefLocal;
+      if (pd.dutyHours) dd.dutyHours = pd.dutyHours;
+      if (pd.hotel) dd.hotel = pd.hotel;
+      dd.dutySource = 'crew_report';
+      const seen = new Set();
+      (pd.sectors || []).forEach((ps) => {
+        const i = findSec(dd, ps);
+        if (i < 0) {
+          const ns = Object.assign(buildFlightStateFromCrewSector(ps), { dutyGroupId: dd.dutyGroupId, dutyLabel: dd.dutyLabel, dutySource: 'crew_report' });
+          dd.sectors.push(ns);
+          seen.add(ns);
+          changes.push(`${ps.flightNumber} ${ps.depIata}\u2192${ps.arrIata} added — not on the roster`);
+          return;
+        }
+        const ds = dd.sectors[i];
+        seen.add(ds);
+        matched++;
+        if (ds.isClosed) return;
+        const fromCr = buildFlightStateFromCrewSector(ps);
+        CREW_FIELDS.forEach((k) => {
+          if (fromCr[k] !== undefined && fromCr[k] !== '' && fromCr[k] !== false) ds[k] = fromCr[k];
+        });
+        if ((fromCr.cabinCrew || []).length) ds.cabinCrew = fromCr.cabinCrew;
+        if ((fromCr.deckCrew || []).length) ds.deckCrew = fromCr.deckCrew;
+        const posEmpty = !ds.cabinPositions || Object.values(ds.cabinPositions).every((v) => !v);
+        if (posEmpty) ds.cabinPositions = fromCr.cabinPositions;
+        if (fromCr.registration && !ds.registration) ds.registration = fromCr.registration;
+        if (fromCr.foName || (fromCr.cabinCrew || []).length) crewSecs++;
+        // STD / STA: crew report (LT) is newer than the roster; UTC follows unless an OFP already set it
+        [['stdLocal', 'std', 'depTzOffsetMins', 'stdNextDay', 'STD'], ['staLocal', 'sta', 'arrTzOffsetMins', 'staNextDay', 'STA']].forEach(([lk, uk, ok, nk, lbl]) => {
+          if (!isValidHHMM(fromCr[lk]) || fromCr[lk] === ds[lk]) return;
+          if (ds[lk]) changes.push(`${ds.flightNumber} ${lbl} ${ds[lk]} \u2192 ${fromCr[lk]} LT`);
+          ds[lk] = fromCr[lk];
+          ds[nk] = fromCr[nk];
+          if (!ds.ofpAttached && Number.isFinite(ds[ok])) ds[uk] = minutesToHHMMWrap(hhmmToMinutes(fromCr[lk]) - ds[ok]);
+        });
+        ds.dutySource = 'crew_report';
+      });
+      dd.sectors.forEach((ds) => {
+        if (!seen.has(ds) && !ds.isClosed) changes.push(`${ds.flightNumber} ${ds.depIata || ''}\u2192${ds.arrIata || ''} is on the roster but not on the crew report — delete it with \u00D7 if it is cancelled`);
+      });
+    });
+    dutyDay.pairing = parsed.pairing || dutyDay.pairing || '';
+    dutyDay.pilotName = parsed.pilotName || dutyDay.pilotName;
+    dutyDay.pilotStaffNo = parsed.pilotStaffNo || dutyDay.pilotStaffNo;
+    dutyDay.pilotRank = parsed.pilotRank || dutyDay.pilotRank;
+    if (parsed.fleet) dutyDay.fleet = parsed.fleet;
+    if (parsed.base) dutyDay.base = parsed.base;
+    dutyDay.dutySource = 'crew_report';
+    dutyDay.confirmedAt = new Date().toISOString();
+    const day = dutyDay.days[dutyDay.activeDayIndex] || dutyDay.days[0];
+    if (dutyDay.activeSectorIndex >= day.sectors.length) dutyDay.activeSectorIndex = 0;
+    state = Object.assign(createBlankFlightState(), day.sectors[dutyDay.activeSectorIndex]);
+    clearValidationHighlights();
+    syncInputsFromState();
+    saveActiveFlight({ immediate: true });
+    renderCabinPositions();
+    dom.ofpFeedback.hidden = false;
+    dom.ofpFeedback.className = `ofp-parse-feedback ${changes.length ? 'is-partial' : 'is-ok'}`;
+    dom.ofpFeedback.innerHTML =
+      `<strong>Crew Trip Report confirmed the roster duty:</strong> ${matched} sector${matched === 1 ? '' : 's'} matched, crew added on ${crewSecs}. Times, fuel and OFPs already entered are kept.` +
+      (changes.length ? `<br><strong>Changes vs roster (${changes.length}):</strong><br>${changes.map((c) => escapeHtml(c)).join('<br>')}` : '<br>No changes vs the roster.');
+    showToast(`Duty confirmed by Crew Trip Report${changes.length ? ` \u2022 ${changes.length} change${changes.length > 1 ? 's' : ''}` : ''}`);
+    if (window.RosterApp) window.RosterApp.refresh();
+    runCrewLoadPrompts();
+  }
+
   function handleCrewTripReportParsed(rawText) {
     if (!window.CrewReportParser) return;
     const parsed = window.CrewReportParser.parseCrewTripReport(rawText);
@@ -5904,6 +6138,12 @@
       } catch (err) {
         console.warn('Roster crew attach failed:', err);
       }
+    }
+
+    // A duty loaded from the roster: the crew report confirms it (crew added, times checked, entries kept)
+    if (dutyDay && dutyDay.dutySource === 'roster' && crewReportOverlapsDuty(parsed)) {
+      mergeCrewReportIntoRosterDuty(parsed);
+      return;
     }
 
     if (parsed.days.length > 1) {
@@ -6347,7 +6587,8 @@
     const duty = computeDutyTime(day, 'FC');
     if (!duty || !duty.reportLocal) return '';
     const est = day.reportEstimated && !isValidHHMM(day.reportLocal) ? ' (est.)' : '';
-    let html = `<span class="duty-strip-chip is-rpt" title="Reporting time (local)">RPT ${escapeHtml(duty.reportLocal)} LT${est}</span>`;
+    let html = dutyDay && dutyDay.dutySource === 'roster' ? '<span class="duty-strip-chip is-roster" title="Loaded from the roster. Upload the Crew Trip Report to confirm the duty and add the crew.">ROSTER \u2022 unconfirmed</span>' : '';
+    html += `<span class="duty-strip-chip is-rpt" title="Reporting time (local)">RPT ${escapeHtml(duty.reportLocal)} LT${est}</span>`;
     const f = duty.ftl && duty.ftl.ok ? duty.ftl : null;
     if (f && window.FTL) {
       const over = f.fdpMarginMins < 0 ? ' is-over' : '';
@@ -9347,7 +9588,9 @@
           historyDuties: rosterHistoryDuties,
           ownerStaffNos: rosterOwnerStaffNos,
           showToast,
-          switchTab
+          switchTab,
+          loadDuty: loadRosterDuty,
+          activeDutyIds: () => (dutyDay && Array.isArray(dutyDay.days) ? dutyDay.days.map((d) => d.rosterDutyId).filter(Boolean) : [])
         });
       } catch (err) {
         console.warn('Roster init failed:', err);
