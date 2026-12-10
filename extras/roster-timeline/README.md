@@ -43,7 +43,9 @@ Change the windows with `windows`, for example `{ early: { from: 300, to: 420, l
         // flags: ['night']                  // optional: pass your own flags instead of computing them
       }
     ],
-    dayCodes: { '2026-12-01': 'AD', '2026-12-20': 'D' }  // optional text for empty days
+    dayCodes: { '2026-12-01': 'AD', '2026-12-20': 'D' }, // optional text for empty days
+    clockLabel: 'home base KUL (UTC+8)',     // optional: names the axis clock in the legend
+    bands: true                              // optional: false hides the shaded windows (use on a UTC axis)
   });
 </script>
 ```
@@ -56,5 +58,7 @@ Other exports:
 - `RosterTimeline.localParts(ms, zone)`: `{ date, mins }` local wall clock
 - `RosterTimeline.offsetMins(zone, ms)`: zone offset in minutes
 - `RosterTimeline.DEFAULT_WINDOWS`
+
+The same file runs in Roster-Convert as `timeline.js` (axis in home-base time, or UTC with `bands: false`).
 
 A bar that crosses local midnight continues on the next day's row. Labels and badges sit on the report day's row.

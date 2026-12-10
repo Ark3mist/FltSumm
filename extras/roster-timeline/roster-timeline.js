@@ -96,7 +96,7 @@
 
   /**
    * Build the SVG markup.
-   * opts: { from, to, baseZone, duties, dayCodes, windows, showLegend }
+   * opts: { from, to, baseZone, duties, dayCodes, windows, showLegend, clockLabel, bands (default true) }
    * duty: { reportMs, endMs, reportZone?, label, kind: 'flight'|'ground', done?, blocks?: [[depMs, arrMs]],
    *         flags?: ['early','night','late'] (computed when omitted), note?: right-column text, noteLevel?: 'caution'|'warning' }
    */
@@ -112,10 +112,11 @@
     const pw = W - L - R;
     const x = (mins) => L + (mins / 1440) * pw;
     const H = T + nDays * ROW + 26;
-    const out = [`<svg class="rtl-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Month duty timeline, base local time">`];
+    const out = [`<svg class="rtl-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Month duty timeline, ${esc(opts.clockLabel || 'base local time')}">`];
+    // Shaded bands only make sense when the axis is a local clock (hidden on a UTC axis).
     [['late', 'rtl-band-late'], ['night', 'rtl-band-night'], ['early', 'rtl-band-early']].forEach(([k, cls]) => {
       const w = W0[k];
-      if (!w) return;
+      if (!w || opts.bands === false) return;
       out.push(`<rect class="${cls}" x="${x(w.from)}" y="${T}" width="${x(w.to) - x(w.from)}" height="${nDays * ROW}"><title>${esc(w.title)}</title></rect>`);
       out.push(`<text class="rtl-band-label rtl-${k}" x="${(x(w.from) + x(w.to)) / 2}" y="${T - 8}" text-anchor="middle">${esc(w.label)}</text>`);
     });
@@ -185,19 +186,21 @@
     return out.join('');
   }
 
-  function legendHtml(windows) {
-    const W0 = Object.assign({}, DEFAULT_WINDOWS, windows || {});
-    return `<p class="rtl-legend">Base local time. Solid = flight duty (inner bar = block), green = done, dashed = ground duty.
+  function legendHtml(opts) {
+    const W0 = Object.assign({}, DEFAULT_WINDOWS, opts.windows || {});
+    const bands = opts.bands;
+    const done = (opts.duties || []).some((d) => d.done) ? ', green = done' : '';
+    return `<p class="rtl-legend">Timeline clock: ${esc(opts.clockLabel || 'base local time')}. Solid = flight duty (inner bar = block)${done}, dashed = standby / ground duty.
       <span class="rtl-key rtl-key-early">E</span> ${esc(W0.early.title)} ·
       <span class="rtl-key rtl-key-night">N</span> ${esc(W0.night.title)}, outlined ·
       <span class="rtl-key rtl-key-late">L</span> ${esc(W0.late.title)}.
-      Flags use the report station's local time, so outstation duties can be marked outside the base-time bands.</p>`;
+      ${bands === false ? 'Flags use the report station\'s local time; the shaded bands are not drawn on a UTC clock.' : 'Flags use the report station\'s local time, so an outstation duty can be marked outside the shaded bands.'}</p>`;
   }
 
   /** Render into a container element (replaces its content). Returns the container. */
   function render(el, opts) {
     if (!el) return null;
-    el.innerHTML = `<div class="rtl-wrap">${svg(opts)}</div>${opts.showLegend === false ? '' : legendHtml(opts.windows)}`;
+    el.innerHTML = `<div class="rtl-wrap">${svg(opts)}</div>${opts.showLegend === false ? '' : legendHtml(opts)}`;
     return el;
   }
 
