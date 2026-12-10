@@ -6004,3 +6004,11 @@ input.ms-time.is-invalid {
   white-space: normal;
   overflow-wrap: anywhere;
 }
+
+.rs-actions {
+  flex-wrap: wrap;
+}
+
+.rs-actions .btn {
+  flex: 1 1 160px;
+}

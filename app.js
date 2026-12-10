@@ -7618,6 +7618,8 @@
     if (a > b) [a, b] = [b, a];
     rangeSummaryCurrent = buildRangeSummary(a, b);
     out.innerHTML = rangeSummaryHtml(rangeSummaryCurrent);
+    const ftlBtn = document.getElementById('btn-rs-ftl');
+    if (ftlBtn) ftlBtn.textContent = `Load into SETT 5A (to ${fmtDate(b)})`;
   }
 
   function openRangeSummary() {
@@ -7737,6 +7739,197 @@
     doc.setTextColor(100, 116, 139);
     doc.text('History-only: excludes standby, positioning, training and any duty not logged in FltSumm. Max FDP assumes acclimatised.', margin, y);
     doc.save(`${S.fromIso.replace(/-/g, '')}-${S.toIso.replace(/-/g, '')}_Duty_Range_Summary.pdf`);
+  }
+
+  /* ---- Range summary -> SETT 5A cumulative fields ---- */
+  /**
+   * Prior duty / flying totals for a duty AFTER the range's To date.
+   * Windows end on the To date (inclusive): N whole days, one day more than strictly
+   * needed for a duty on To+1, so the figure errs high (conservative).
+   * Flying hours = block time; 12 months = the 12 calendar months before To's month.
+   */
+  function rangeFtlTotals(toIso) {
+    const all = historyDutyDays().map(summariseDutyDay);
+    const sumBetween = (fromIso, endIso, key) =>
+      all.filter((r) => r.date >= fromIso && r.date <= endIso).reduce((n, r) => n + (Number.isFinite(r[key]) ? r[key] : 0), 0);
+    const [y, m] = toIso.split('-').map(Number);
+    const m12From = new Date(Date.UTC(y - 1, m - 1, 1)).toISOString().slice(0, 10);
+    const m12To = new Date(Date.UTC(y, m - 1, 0)).toISOString().slice(0, 10);
+    return {
+      d7: sumBetween(isoAddDays(toIso, -6), toIso, 'dutyMins'),
+      d14: sumBetween(isoAddDays(toIso, -13), toIso, 'dutyMins'),
+      d28: sumBetween(isoAddDays(toIso, -27), toIso, 'dutyMins'),
+      fh28: sumBetween(isoAddDays(toIso, -27), toIso, 'blockMins'),
+      fh12: sumBetween(m12From, m12To, 'blockMins'),
+      m12From,
+      m12To
+    };
+  }
+
+  function rangeLoadIntoFtl() {
+    if (!rangeSummaryCurrent || !dom.ftlForm) return;
+    const toIso = rangeSummaryCurrent.toIso;
+    const T = rangeFtlTotals(toIso);
+    ftlSetField('d7', fmtHM(T.d7));
+    ftlSetField('d14', fmtHM(T.d14));
+    ftlSetField('d28', fmtHM(T.d28));
+    ftlSetField('fh28', fmtHM(T.fh28));
+    ftlSetField('fh12', fmtHM(T.fh12));
+    ftlSave();
+    renderFtl();
+    if (dom.ftlLoadStatus) {
+      dom.ftlLoadStatus.textContent = `Cumulative from History up to ${fmtDate(toIso)} (12 months: ${fmtDate(T.m12From)}–${fmtDate(T.m12To)}). History-only — add any duty not logged in FltSumm.`;
+    }
+    const modal = document.getElementById('range-summary-modal');
+    if (modal) modal.hidden = true;
+    closeHistoryDrawer();
+    switchTab('settings');
+    const panel = document.getElementById('panel-settings-ftl');
+    if (panel) {
+      if (panel.classList.contains('is-collapsed')) {
+        const btn = panel.querySelector('.panel-collapse-btn');
+        if (btn) btn.click();
+      }
+      setTimeout(() => panel.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+    }
+    showToast(`SETT 5A: 7d ${fmtHM(T.d7)} • 14d ${fmtHM(T.d14)} • 28d ${fmtHM(T.d28)} loaded.`);
+  }
+
+  /* ---- Share History to another device (iOS share sheet: AirDrop, Messages, Mail, Files) ---- */
+  const HISTORY_SHARE_TYPE = 'fltsumm-history';
+
+  function historyRecordsInRange(fromIso, toIso) {
+    if (!fromIso) return historyRecords.slice();
+    // Keep whole duties together: a duty is in range when its first sector's date is
+    const firstDate = new Map();
+    historyRecords.forEach((r) => {
+      const gid = r.dutyGroupId || `single_${r.recordId}`;
+      const d = r.date || '';
+      if (!firstDate.has(gid) || d < firstDate.get(gid)) firstDate.set(gid, d);
+    });
+    return historyRecords.filter((r) => {
+      const d = firstDate.get(r.dutyGroupId || `single_${r.recordId}`) || '';
+      return d >= fromIso && d <= toIso;
+    });
+  }
+
+  async function shareHistory(fromIso, toIso) {
+    const recs = historyRecordsInRange(fromIso, toIso);
+    if (!recs.length) {
+      showToast('Nothing to share — no closed flights in History for this selection.');
+      return;
+    }
+    const payload = {
+      type: HISTORY_SHARE_TYPE,
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      range: fromIso ? { from: fromIso, to: toIso } : null,
+      records: recs.map((r) => slimHistoryRecord(r))
+    };
+    const tag = fromIso ? `${fromIso.replace(/-/g, '')}-${toIso.replace(/-/g, '')}` : getTodayUTC().replace(/-/g, '');
+    const name = `FltSumm_History_${tag}.json`;
+    const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+    const label = `${recs.length} flight${recs.length === 1 ? '' : 's'}`;
+    let file = null;
+    try {
+      file = new File([blob], name, { type: 'application/json' });
+    } catch (err) {
+      file = null;
+    }
+    if (file && navigator.canShare && navigator.canShare({ files: [file] }) && navigator.share) {
+      try {
+        await navigator.share({ files: [file], title: 'FltSumm History', text: `FltSumm History (${label}) — open FltSumm on the other device: History › Import.` });
+        showToast(`Shared ${label}.`);
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+    // Fallback: save the file (then AirDrop / Files it manually)
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    showToast(`Share sheet unavailable — saved ${name} (${label}). Send it from Files.`);
+  }
+
+  function importHistoryFile(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      let data = null;
+      try {
+        data = JSON.parse(String(reader.result || ''));
+      } catch (err) {
+        data = null;
+      }
+      const recs = data && data.type === HISTORY_SHARE_TYPE && Array.isArray(data.records) ? data.records : null;
+      if (!recs) {
+        showToast('Not a FltSumm History file.');
+        return;
+      }
+      const valid = recs.filter((r) => r && typeof r === 'object' && r.recordId && r.isClosed);
+      const byId = new Map(historyRecords.map((r, i) => [r.recordId, i]));
+      let added = 0;
+      let updated = 0;
+      let same = 0;
+      const incoming = [];
+      valid.forEach((r) => {
+        if (!byId.has(r.recordId)) {
+          incoming.push(r);
+          added++;
+          return;
+        }
+        const cur = historyRecords[byId.get(r.recordId)];
+        if (String(r.closedAt || '') > String(cur.closedAt || '')) updated++;
+        else same++;
+      });
+      if (!added && !updated) {
+        showToast(`Nothing new — all ${valid.length} flight${valid.length === 1 ? '' : 's'} already in History.`);
+        return;
+      }
+      const from = data.exportedAt ? ` (sent ${fmtDate(data.exportedAt.slice(0, 10))})` : '';
+      const ok = window.confirm(
+        `Import FltSumm History${from}?\n\n• ${added} new flight${added === 1 ? '' : 's'}\n• ${updated} newer version${updated === 1 ? '' : 's'} of flights you have\n• ${same} already up to date (skipped)\n\nNothing in your History is deleted.`
+      );
+      if (!ok) return;
+      valid.forEach((r) => {
+        if (byId.has(r.recordId)) {
+          const i = byId.get(r.recordId);
+          if (String(r.closedAt || '') > String(historyRecords[i].closedAt || '')) historyRecords[i] = slimHistoryRecord(r);
+        }
+      });
+      incoming.forEach((r) => {
+        convertRecordToKg(r);
+        historyRecords.push(slimHistoryRecord(r));
+      });
+      historyRecords.sort((a, b) => String(b.closedAt || '').localeCompare(String(a.closedAt || '')));
+      if (saveHistory()) showToast(`Imported ${added} new, ${updated} updated.`);
+    };
+    reader.onerror = () => showToast('Could not read that file.');
+    reader.readAsText(file);
+  }
+
+  function bindHistoryShare() {
+    const shareBtn = document.getElementById('btn-history-share');
+    const importBtn = document.getElementById('btn-history-import');
+    const input = document.getElementById('history-import-input');
+    if (shareBtn) shareBtn.addEventListener('click', () => shareHistory());
+    if (importBtn && input) importBtn.addEventListener('click', () => input.click());
+    if (input) {
+      input.addEventListener('change', () => {
+        importHistoryFile(input.files && input.files[0]);
+        input.value = '';
+      });
+    }
+    const rsShare = document.getElementById('btn-rs-share');
+    if (rsShare) rsShare.addEventListener('click', () => rangeSummaryCurrent && shareHistory(rangeSummaryCurrent.fromIso, rangeSummaryCurrent.toIso));
+    const rsFtl = document.getElementById('btn-rs-ftl');
+    if (rsFtl) rsFtl.addEventListener('click', rangeLoadIntoFtl);
   }
 
   function bindRangeSummary() {
@@ -8946,6 +9139,7 @@
     renderSopSettings();
     bindFtl();
     bindRangeSummary();
+    bindHistoryShare();
     // Write any pending (debounced) changes before the app is hidden, closed or reloaded
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') flushPersist();

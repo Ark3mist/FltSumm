@@ -1534,6 +1534,9 @@
       <span class="field-hint">Closed flights stored on this device</span>
       <div style="display:flex; gap:0.45rem; flex-wrap:wrap;">
         <button type="button" class="btn btn-sm btn-primary" id="btn-history-summary">Summarise</button>
+        <button type="button" class="btn btn-sm" id="btn-history-share" title="Send History to another device (AirDrop, Messages, Files)">Share</button>
+        <button type="button" class="btn btn-sm" id="btn-history-import" title="Add History received from another device">Import</button>
+        <input type="file" id="history-import-input" accept=".json,application/json" hidden>
         <button type="button" class="btn btn-sm" id="btn-history-edit-mode">Edit / Combine</button>
         <button type="button" class="btn btn-sm btn-clear-history" id="btn-clear-history">Clear History</button>
       </div>
@@ -1579,6 +1582,8 @@
       </div>
       <div class="rs-result" id="rs-result"></div>
       <div class="choice-modal-actions rs-actions">
+        <button type="button" class="btn btn-lg" id="btn-rs-ftl">Load into SETT 5A</button>
+        <button type="button" class="btn btn-lg" id="btn-rs-share">Share Range</button>
         <button type="button" class="btn btn-lg" id="btn-rs-copy">Copy Text</button>
         <button type="button" class="btn btn-lg btn-primary" id="btn-rs-pdf">Export PDF</button>
       </div>
