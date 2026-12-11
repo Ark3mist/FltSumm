@@ -6598,6 +6598,18 @@
     return html;
   }
 
+  /** Scheduled STD-STA in UTC for the sector pill (local crew-report times converted when no UTC is held). */
+  function sectorPillTimes(sec) {
+    const off = sectorTzOffsets(sec);
+    const toZ = (utc, local, o) =>
+      isValidHHMM(utc) ? utc : isValidHHMM(local) && o !== null ? minutesToHHMMWrap(hhmmToMinutes(local) - o) : '';
+    const dep = toZ(sec.std, sec.stdLocal, off.depOff);
+    const arr = toZ(sec.sta, sec.staLocal, off.arrOff);
+    if (!dep && !arr) return '';
+    const c = (t) => (t ? t.replace(':', '') : '----');
+    return `<span class="sector-pill-times mono" title="STD ${dep || '--:--'}Z \u2013 STA ${arr || '--:--'}Z">${c(dep)}-${c(arr)}Z</span>`;
+  }
+
   function renderDutyDayStrip() {
     if (!dom.dutyDayStrip) return;
     if (!dutyDay || !Array.isArray(dutyDay.days) || !dutyDay.days[dutyDay.activeDayIndex]) {
@@ -6655,7 +6667,10 @@
         if (needsReassign) badges.push('<span class="sector-pill-badge is-warn">CREW</span>');
         return `<button type="button" role="tab" aria-selected="${isActive}" class="sector-pill${isActive ? ' is-active' : ''}${sec.isClosed ? ' is-closed' : ''}" data-sector-idx="${idx}">
           <span class="sector-pill-status mono">${statusIcon}</span>
-          <span class="sector-pill-flt mono">${idx + 1}. ${escapeHtml(sec.flightNumber || 'SECTOR')}</span>
+          <span class="sector-pill-stack">
+            <span class="sector-pill-flt mono">${idx + 1}. ${escapeHtml(sec.flightNumber || 'SECTOR')}</span>
+            ${sectorPillTimes(sec)}
+          </span>
           <span class="sector-pill-route mono">${escapeHtml(routeLbl)}</span>
           ${badges.join('')}
         </button>${isActive && day.sectors.length > 1 ? `<button type="button" class="sector-pill-del" data-del-sector-idx="${idx}" title="Delete this sector" aria-label="Delete sector ${idx + 1} ${escapeHtml(sec.flightNumber || '')}">&times;</button>` : ''}`;

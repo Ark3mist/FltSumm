@@ -6736,3 +6736,31 @@ input.ms-time.is-invalid {
 .rst-key-late {
   background-color: var(--color-status-purple);
 }
+
+/* Sector pill: flight number with small STD-STA (UTC) below; pill height kept at 35px */
+.sector-pill:not(.sector-pill-add) {
+  height: 35px;
+  box-sizing: border-box;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.sector-pill-stack {
+  display: inline-flex;
+  flex-direction: column;
+  justify-content: center;
+  line-height: 1.05;
+  min-width: 0;
+}
+
+.sector-pill-times {
+  font-size: 0.6rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--color-text-muted);
+  margin-top: 1px;
+}
+
+.sector-pill.is-active .sector-pill-times {
+  color: var(--color-text-secondary);
+}
