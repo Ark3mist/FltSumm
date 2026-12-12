@@ -1627,9 +1627,12 @@
   <aside class="history-drawer" id="history-drawer" aria-labelledby="drawer-title" aria-hidden="true">
     <div class="drawer-header">
       <h2 class="drawer-title" id="drawer-title">Closed Flight History</h2>
-      <button type="button" class="btn btn-sm" id="btn-close-history" aria-label="Close Flight History Drawer">
-        Close &times;
-      </button>
+      <div class="drawer-header-actions">
+        <button type="button" class="btn btn-sm btn-clear-history" id="btn-clear-history">Clear History</button>
+        <button type="button" class="btn btn-sm" id="btn-close-history" aria-label="Close Flight History Drawer">
+          Close &times;
+        </button>
+      </div>
     </div>
 
     <div class="drawer-backup-bar">
@@ -1640,7 +1643,6 @@
         <input type="file" id="history-import-input" accept=".json,application/json" hidden>
         <button type="button" class="btn btn-sm" id="btn-history-restore" title="Bring back a duty that was replaced or cleared">Restore Duty</button>
         <button type="button" class="btn btn-sm" id="btn-history-edit-mode">Edit / Combine</button>
-        <button type="button" class="btn btn-sm btn-clear-history" id="btn-clear-history">Clear History</button>
       </div>
     </div>
 

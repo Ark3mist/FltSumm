@@ -4769,13 +4769,8 @@
     const renderSingleCard = (rec) => {
       const isCurrent = rec.recordId === state.recordId;
       const isChecked = selectedHistoryIds.has(rec.recordId);
-      const unit = (rec.fuelUnit || 'kg').toUpperCase();
       const blockStr = rec.summary ? rec.summary.blockTime : '--:--';
       const fltStr = rec.summary ? rec.summary.flightTime : '--:--';
-      const usedStr =
-        rec.summary && rec.summary.blockFuelUsed !== null
-          ? `${formatNumber(rec.summary.blockFuelUsed)} ${unit}`
-          : '--';
       const regTag =
         (rec.registration ? ` &bull; ${escapeHtml(rec.registration)}` : '') +
         (rec.asrRaised ? ' &bull; ASR' : '') +
@@ -4796,8 +4791,7 @@
           </div>
           <div class="history-meta-row mono">
             <span>BLK ${escapeHtml(blockStr)}</span>
-            <span>FLT ${escapeHtml(fltStr)}</span>
-            <span>USED ${escapeHtml(usedStr)}${regTag}</span>
+            <span>FLT ${escapeHtml(fltStr)}${regTag}</span>
           </div>
           <div class="history-actions">
             <button type="button" class="btn btn-sm" data-history-action="load" data-id="${escapeHtml(rec.recordId)}">Load</button>
@@ -4812,12 +4806,19 @@
       const recs = bucket.records;
       const gid = bucket.dutyGroupId;
       const totalBlockMins = recs.reduce((acc, r) => acc + parseHHMMToMinsSafe(r.summary && r.summary.blockTime), 0);
-      const totalFltMins = recs.reduce((acc, r) => acc + parseHHMMToMinsSafe(r.summary && r.summary.flightTime), 0);
-      const unit = (recs[0].fuelUnit || 'kg').toUpperCase();
-      const totalUsed = recs.reduce((acc, r) => {
-        const v = r.summary && r.summary.blockFuelUsed !== null ? Number(r.summary.blockFuelUsed) : 0;
-        return acc + (Number.isFinite(v) ? v : 0);
-      }, 0);
+      // Total duty: report -> last on-chocks + post-flight (estimated report for flights closed before v69)
+      let dutyStr = '--:--';
+      let dutyEst = false;
+      try {
+        const dd = buildDutyDayFromHistory(gid);
+        const du = dd ? computeDutyTime(dd.days[0], 'FC') : null;
+        if (du && du.duration) {
+          dutyStr = du.duration;
+          dutyEst = /^est/.test(du.reportNote || '');
+        }
+      } catch (err) {
+        /* duty time unavailable */
+      }
       const chain = recs.map((r) => r.depIcao || '----').concat(recs[recs.length - 1].arrIcao || '----');
       const compactChain = chain.filter((c, i) => i === 0 || c !== chain[i - 1]).join('\u2192');
       const dutyTitle = bucket.dutyLabel || `Duty \u2022 ${fmtDate(recs[0].date)}`;
@@ -4832,10 +4833,6 @@
           const isCur = r.recordId === state.recordId;
           const bStr = r.summary ? r.summary.blockTime : '--:--';
           const fStr = r.summary ? r.summary.flightTime : '--:--';
-          const uStr =
-            r.summary && r.summary.blockFuelUsed !== null
-              ? `${formatNumber(r.summary.blockFuelUsed)} ${(r.fuelUnit || 'kg').toUpperCase()}`
-              : '--';
           const secCheck = historyEditMode
             ? `<input type="checkbox" class="history-select-check" data-history-select-id="${escapeHtml(r.recordId)}" ${selectedHistoryIds.has(r.recordId) ? 'checked' : ''}>`
             : '';
@@ -4852,8 +4849,7 @@
                 <span class="history-date">BLK ${escapeHtml(bStr)} &bull; FLT ${escapeHtml(fStr)}</span>
               </div>
               <div class="history-duty-sector-btns">
-                <span class="field-hint mono" style="margin-right:auto;">USED ${escapeHtml(uStr)}</span>
-                <button type="button" class="btn btn-sm" data-history-action="load" data-id="${escapeHtml(r.recordId)}">Load</button>
+                <button type="button" class="btn btn-sm" style="margin-left:auto;" data-history-action="load" data-id="${escapeHtml(r.recordId)}">Load</button>
                 <button type="button" class="btn btn-sm" data-history-action="pdf" data-id="${escapeHtml(r.recordId)}">PDF</button>
                 ${ungroupBtn}
               </div>
@@ -4881,8 +4877,7 @@
           <div class="history-meta-row mono">
             <span>${escapeHtml(compactChain)}</span>
             <span>TOT BLK ${formatMinutesHHMM(totalBlockMins)}</span>
-            <span>TOT FLT ${formatMinutesHHMM(totalFltMins)}</span>
-            <span>USED ${formatNumber(totalUsed)} ${escapeHtml(unit)}</span>
+            <span class="history-duty-total" title="Report to last on-chocks + post-flight${dutyEst ? ' (report time estimated from first STD)' : ''}">TOT DUTY ${escapeHtml(dutyStr)}${dutyEst ? ' est' : ''}</span>
           </div>
           <div class="history-duty-sectors">${sectorRowsHtml}</div>
           <div class="history-actions">

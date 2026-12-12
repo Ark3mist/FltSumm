@@ -6814,3 +6814,16 @@ input.ms-time.is-invalid {
   min-height: 44px;
   flex: 0 0 auto;
 }
+
+/* History drawer: Clear History beside Close; duty total */
+.drawer-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex: 0 0 auto;
+}
+
+.history-duty-total {
+  color: var(--color-status-nominal);
+  font-weight: 700;
+}
