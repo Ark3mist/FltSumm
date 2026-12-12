@@ -6764,3 +6764,53 @@ input.ms-time.is-invalid {
 .sector-pill.is-active .sector-pill-times {
   color: var(--color-text-secondary);
 }
+
+/* History: Restore Duty */
+#duty-restore-modal .restore-panel {
+  width: min(640px, 100%);
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+}
+
+.restore-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.restore-item {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface-elevated);
+}
+
+.restore-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.restore-title {
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+
+.restore-sub {
+  font-size: 0.8rem;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.restore-meta {
+  font-size: 0.72rem;
+  color: var(--color-text-muted);
+  margin-top: 0.15rem;
+}
+
+.restore-item .btn {
+  min-height: 44px;
+  flex: 0 0 auto;
+}

@@ -4410,7 +4410,233 @@
     showToast(`Split duty into ${members.length} individual flights.`);
   }
 
-  function loadHistoryDuty(gid, { exportPdf = false } = {}) {
+
+  /* ========================================================================
+     Duty safety net: every action that replaces the open Duty Day / sector
+     first saves it here (last 5). History › Restore Duty puts it back.
+     ======================================================================== */
+  const DUTY_BACKUP_KEY = 'fltsumm_duty_backups_v1';
+  const DUTY_BACKUP_MAX = 5;
+  const deepClone = (o) => (o === undefined || o === null ? o : JSON.parse(JSON.stringify(o)));
+  const hasEntries = (sec) => Boolean(sec && (sec.isClosed || sec.out || sec.off || sec.on || sec.in || sec.fuelOffChocks || sec.fuelOnChocks || sec.ofpAttached));
+
+  function readDutyBackupsSync() {
+    try {
+      const a = JSON.parse(localStorage.getItem(DUTY_BACKUP_KEY) || '[]');
+      return Array.isArray(a) ? a : [];
+    } catch (err) {
+      return [];
+    }
+  }
+
+  async function readDutyBackups() {
+    const local = readDutyBackupsSync();
+    if (local.length) return local;
+    try {
+      const raw = await idbGet(DUTY_BACKUP_KEY);
+      const a = raw ? JSON.parse(raw) : [];
+      return Array.isArray(a) ? a : [];
+    } catch (err) {
+      return [];
+    }
+  }
+
+  function writeDutyBackups(list) {
+    const serialized = JSON.stringify(list);
+    idbPut(DUTY_BACKUP_KEY, serialized);
+    try {
+      localStorage.setItem(DUTY_BACKUP_KEY, serialized);
+    } catch (err) {
+      console.warn('Duty backup kept in IndexedDB only:', err);
+    }
+  }
+
+  function openSectorsWithEntries(dd) {
+    if (!dd || !Array.isArray(dd.days)) return [];
+    return dd.days.reduce((a, d) => a.concat((d.sectors || []).filter((x) => hasEntries(x) && !x.isClosed)), []);
+  }
+
+  function dutyHasOpenSectors(dd) {
+    return !!(dd && Array.isArray(dd.days) && dd.days.some((d) => (d.sectors || []).some((x) => !x.isClosed)));
+  }
+
+  /** Snapshot the open duty (and active sector) before it is replaced. Returns true when saved. */
+  function backupDuty(reason) {
+    syncStateIntoDutyDay();
+    const hasDuty = !!(dutyDay && Array.isArray(dutyDay.days) && dutyDay.days.length);
+    const stateWorth = !!(state && !state.isClosed && (hasEntries(state) || state.flightNumber));
+    if (!hasDuty && !stateWorth) return false;
+    const slim = (sec) => {
+      const c = deepClone(sec);
+      if (c) delete c.ofpRawText;
+      return c;
+    };
+    const dd = hasDuty ? deepClone(dutyDay) : null;
+    if (dd) dd.days.forEach((d) => (d.sectors = (d.sectors || []).map(slim)));
+    const snap = { at: new Date().toISOString(), reason: reason || 'Replaced', dutyDay: dd, state: slim(state) };
+    let list = readDutyBackupsSync();
+    const key = (b) => JSON.stringify([b.dutyDay, b.state]);
+    if (list.length && key(list[0]) === key(snap)) {
+      list[0].at = snap.at;
+      list[0].reason = snap.reason;
+    } else {
+      list.unshift(snap);
+    }
+    list = list.slice(0, DUTY_BACKUP_MAX);
+    writeDutyBackups(list);
+    return true;
+  }
+
+  /** Sectors already closed in History show as closed (match recordId, else duty group + flight, else date + flight). */
+  function markClosedFromHistory(dd) {
+    if (!dd || !Array.isArray(dd.days)) return 0;
+    let n = 0;
+    dd.days.forEach((d) => {
+      d.sectors = (d.sectors || []).map((sec) => {
+        if (sec.isClosed) return sec;
+        const fl = canonFltNo(sec.flightNumber);
+        const dep = String(sec.depIata || sec.depIcao || '').toUpperCase();
+        const rec =
+          (sec.recordId && historyRecords.find((r) => r.recordId === sec.recordId)) ||
+          (d.dutyGroupId && historyRecords.find((r) => r.dutyGroupId === d.dutyGroupId && canonFltNo(r.flightNumber) === fl)) ||
+          historyRecords.find(
+            (r) => r.date && r.date === sec.date && canonFltNo(r.flightNumber) === fl && (!dep || [r.depIata, r.depIcao].some((c) => String(c || '').toUpperCase() === dep))
+          );
+        if (!rec || !fl) return sec;
+        n++;
+        return Object.assign(createBlankFlightState(), deepClone(rec));
+      });
+    });
+    return n;
+  }
+
+  function dutyBackupLabel(b) {
+    const dd = b.dutyDay;
+    if (dd && dd.days && dd.days.length) {
+      const all = dd.days.reduce((a, d) => a.concat(d.sectors || []), []);
+      const closed = all.filter((x) => x.isClosed).length;
+      const open = all.filter((x) => hasEntries(x) && !x.isClosed).length;
+      const first = dd.days[0].date;
+      const last = dd.days[dd.days.length - 1].date;
+      const flts = all.map((x) => x.flightNumber).filter(Boolean);
+      return {
+        title: `${dd.days.length > 1 ? `${dd.days.length}-day duty` : 'Duty'} ${fmtDate(first)}${last && last !== first ? `–${fmtDate(last)}` : ''}${dd.pairing ? ` • ${dd.pairing}` : ''}`,
+        sub: `${flts.slice(0, 6).join(' ')}${flts.length > 6 ? ' …' : ''}`,
+        meta: `${all.length} sector${all.length === 1 ? '' : 's'} • ${closed} closed • ${open} open with entries`
+      };
+    }
+    const s = b.state || {};
+    return { title: `Sector ${s.flightNumber || '----'} ${fmtDate(s.date)}`, sub: `${s.depIata || s.depIcao || ''}→${s.arrIata || s.arrIcao || ''}`, meta: 'single sector' };
+  }
+
+  async function openDutyRestore() {
+    const modal = document.getElementById('duty-restore-modal');
+    const listEl = document.getElementById('duty-restore-list');
+    if (!modal || !listEl) return;
+    const list = await readDutyBackups();
+    listEl.innerHTML = list.length
+      ? list
+          .map((b, i) => {
+            const L = dutyBackupLabel(b);
+            const when = new Date(b.at);
+            const z = isNaN(when) ? '' : `${fmtDate(b.at.slice(0, 10))} ${b.at.slice(11, 16)}Z`;
+            return `<div class="restore-item">
+              <div class="restore-text">
+                <div class="restore-title">${escapeHtml(L.title)}</div>
+                <div class="restore-sub mono">${escapeHtml(L.sub)}</div>
+                <div class="restore-meta">${escapeHtml(L.meta)} • saved ${escapeHtml(z)} • ${escapeHtml(b.reason || '')}</div>
+              </div>
+              <button type="button" class="btn btn-sm btn-primary" data-restore-idx="${i}">Restore</button>
+            </div>`;
+          })
+          .join('')
+      : '<p class="field-hint">No saved duties yet. A copy is saved automatically whenever an open duty is replaced.</p>';
+    modal.hidden = false;
+  }
+
+  async function restoreDutyBackup(idx) {
+    const list = await readDutyBackups();
+    const b = list[idx];
+    if (!b) return;
+    const L = dutyBackupLabel(b);
+    const choice = await askChoice({
+      title: 'Restore Duty?',
+      message: `Restore ${L.title}?\n\nThe duty open now is saved first, so you can switch back from this list. Closed flights in History are not changed.`,
+      buttons: [
+        { label: 'Restore', value: 'go', primary: true },
+        { label: 'Cancel', value: 'cancel' }
+      ]
+    });
+    if (choice !== 'go') return;
+    backupDuty('Before restore');
+    dutyDay = deepClone(b.dutyDay) || null;
+    if (dutyDay) {
+      markClosedFromHistory(dutyDay);
+      const day = dutyDay.days[dutyDay.activeDayIndex] || dutyDay.days[0];
+      if (!dutyDay.days[dutyDay.activeDayIndex]) dutyDay.activeDayIndex = 0;
+      const idxSec = Math.min(Math.max(0, dutyDay.activeSectorIndex || 0), day.sectors.length - 1);
+      dutyDay.activeSectorIndex = idxSec;
+      state = Object.assign(createBlankFlightState(), deepClone(day.sectors[idxSec]));
+    } else {
+      state = Object.assign(createBlankFlightState(), deepClone(b.state));
+    }
+    const modal = document.getElementById('duty-restore-modal');
+    if (modal) modal.hidden = true;
+    clearValidationHighlights();
+    saveDutyDay();
+    saveActiveFlight({ immediate: true });
+    syncInputsFromState();
+    renderDutyDayStrip();
+    renderCabinPositions();
+    updateSummaryModeUI();
+    closeHistoryDrawer();
+    switchTab('flight');
+    showToast(`Restored ${L.title}.`);
+  }
+
+  function bindDutyRestore() {
+    const btn = document.getElementById('btn-history-restore');
+    const modal = document.getElementById('duty-restore-modal');
+    if (btn) btn.addEventListener('click', openDutyRestore);
+    if (!modal) return;
+    modal.addEventListener('click', (e) => {
+      if (e.target.closest('[data-restore-close]')) {
+        modal.hidden = true;
+        return;
+      }
+      const r = e.target.closest('[data-restore-idx]');
+      if (r) restoreDutyBackup(parseInt(r.getAttribute('data-restore-idx'), 10));
+    });
+  }
+
+  /** Ask before an action replaces an open duty; saves a backup when the user goes ahead. */
+  async function confirmReplaceDuty(actionLabel, reason) {
+    syncStateIntoDutyDay();
+    const open = dutyDay ? openSectorsWithEntries(dutyDay) : [];
+    const needsAsk = dutyDay ? dutyHasOpenSectors(dutyDay) : !!(state && !state.isClosed && hasEntries(state));
+    if (needsAsk) {
+      const days = dutyDay ? dutyDay.days.length : 0;
+      const what = dutyDay
+        ? `the open Duty Day (${days > 1 ? `${days} days, ` : ''}${fmtDate(dutyDay.days[0] && dutyDay.days[0].date)})`
+        : `the open sector ${state.flightNumber || ''}`;
+      const choice = await askChoice({
+        title: 'Replace open duty?',
+        message:
+          `${actionLabel} replaces ${what}.` +
+          (open.length ? `\n\n${open.length} open sector${open.length > 1 ? 's have' : ' has'} entries not yet closed.` : '') +
+          '\n\nA copy is saved: History › Restore Duty brings it back. Closed flights stay in History.',
+        buttons: [
+          { label: 'Replace', value: 'go', primary: true, danger: open.length > 0 },
+          { label: 'Cancel', value: 'cancel' }
+        ]
+      });
+      if (choice !== 'go') return false;
+    }
+    backupDuty(reason);
+    return true;
+  }
+
+  function buildDutyDayFromHistory(gid) {
     const members = historyRecords
       .filter((r) => r.dutyGroupId === gid)
       .sort((a, b) => {
@@ -4418,13 +4644,12 @@
         const kb = `${b.date || ''}_${b.std || b.out || ''}_${b.closedAt || ''}`;
         return ka.localeCompare(kb);
       });
-    if (!members.length) return;
-
-    const sectors = members.map((r) => Object.assign(createBlankFlightState(), JSON.parse(JSON.stringify(r))));
+    if (!members.length) return null;
+    const sectors = members.map((r) => Object.assign(createBlankFlightState(), deepClone(r)));
     const first = sectors[0];
     const ctxOf = (k) => (members.find((r) => r[k]) || {})[k] || '';
     const savedReport = ctxOf('dutyReportLocal');
-    dutyDay = {
+    return {
       pairing: ctxOf('dutyPairing'),
       pilotName: first.picName || '',
       pilotStaffNo: first.picStaffNo || '',
@@ -4439,7 +4664,6 @@
           dutyGroupId: gid,
           dutyLabel: first.dutyLabel || '',
           reportLocal: savedReport,
-          // Records closed before v69 carry no report time: estimate it from first STD
           reportEstimated: !savedReport,
           debriefLocal: ctxOf('dutyDebriefLocal'),
           dutyHours: ctxOf('dutyHours'),
@@ -4448,22 +4672,62 @@
         }
       ]
     };
+  }
+
+  /** Duty PDF from History without touching the open duty. */
+  async function exportHistoryDutyPdf(gid) {
+    if (!(window.jspdf && window.jspdf.jsPDF) && window.OFPParser && window.OFPParser.loadLib) {
+      try {
+        await window.OFPParser.loadLib('jspdf');
+      } catch (err) {
+        /* handled below */
+      }
+    }
+    if (!(window.jspdf && window.jspdf.jsPDF)) {
+      showToast('PDF library unavailable offline — use Load Duty › Show ICC.');
+      return;
+    }
+    const built = buildDutyDayFromHistory(gid);
+    if (!built) return;
+    syncStateIntoDutyDay();
+    const keepDuty = dutyDay;
+    const keepState = state;
+    const keepMode = summaryMode;
+    try {
+      dutyDay = built;
+      state = Object.assign(createBlankFlightState(), deepClone(built.days[0].sectors[0]));
+      summaryMode = 'day';
+      exportIccDayReportPDF(true);
+    } finally {
+      dutyDay = keepDuty;
+      state = keepState;
+      summaryMode = keepMode;
+    }
+  }
+
+  async function loadHistoryDuty(gid, { exportPdf = false } = {}) {
+    if (exportPdf) {
+      await exportHistoryDutyPdf(gid);
+      return;
+    }
+    const built = buildDutyDayFromHistory(gid);
+    if (!built) return;
+    if (!(await confirmReplaceDuty('Loading this History duty', `Replaced by History duty ${fmtDate(built.days[0].date)}`))) return;
+    dutyDay = built;
+    const sectors = built.days[0].sectors;
 
     clearValidationHighlights();
-    state = Object.assign(createBlankFlightState(), JSON.parse(JSON.stringify(sectors[0])));
+    state = Object.assign(createBlankFlightState(), deepClone(sectors[0]));
+    saveDutyDay();
     saveActiveFlight({ immediate: true });
     syncInputsFromState();
+    renderDutyDayStrip();
     renderHistoryDrawer();
     closeHistoryDrawer();
     switchTab('summary');
     summaryMode = 'day';
     renderDaySummary();
-
-    if (exportPdf) {
-      exportIccDayReportPDF();
-    } else {
-      showToast(`Loaded duty (${sectors.length} sector${sectors.length === 1 ? '' : 's'}) into Summary.`);
-    }
+    showToast(`Loaded duty (${sectors.length} sector${sectors.length === 1 ? '' : 's'}) into Summary.`);
   }
 
   function deleteHistoryDuty(gid) {
@@ -4661,13 +4925,14 @@
         '\u2022 The sector you are working on (times, fuel, crew)\n' +
         '\u2022 The loaded Crew Trip Report / duty day\n\n' +
         'Kept: Flight History, custom announcements, settings and saved PIC licences.\n\n' +
-        'Unclosed sector data cannot be recovered.',
+        'A copy of the open duty is saved first: History › Restore Duty brings it back.',
       buttons: [
         { label: 'Clear & Start Fresh', value: 'erase', primary: true, danger: true },
         { label: 'Cancel', value: 'cancel' }
       ]
     });
     if (choice !== 'erase') return;
+    backupDuty('Start Fresh');
     suspendPersist();
     try {
       [STORAGE_KEYS.ACTIVE_FLIGHT, STORAGE_KEYS.DUTY_DAY, STORAGE_KEYS.TAB].forEach((k) => localStorage.removeItem(k));
@@ -5949,6 +6214,7 @@
         ]
       });
       if (choice !== 'go') return;
+      backupDuty(sameDuty ? 'Roster duty reloaded' : 'Replaced by roster duty');
     }
     const n = payload.days.length;
     dutyDay = {
@@ -6169,7 +6435,9 @@
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `btn btn-lg choice-day-option ${idx === 0 ? 'btn-primary' : ''}`;
-      btn.innerHTML = `<strong class="choice-day-title">Day ${idx + 1}: ${escapeHtml(fmtDate(d.date) || 'Duty Day')} (${d.sectors.length} sectors)</strong><small class="choice-day-route">${escapeHtml(flts)}</small>`;
+      const doneN = d.sectors.filter((x) => historyRecords.some((r) => r.date === d.date && canonFltNo(r.flightNumber) === canonFltNo(x.flight || x.flightNumber))).length;
+      const doneTag = doneN ? ` \u2022 ${doneN === d.sectors.length ? 'closed' : `${doneN}/${d.sectors.length} closed`} in History` : '';
+      btn.innerHTML = `<strong class="choice-day-title">Day ${idx + 1}: ${escapeHtml(fmtDate(d.date) || 'Duty Day')} (${d.sectors.length} sectors${doneTag})</strong><small class="choice-day-route">${escapeHtml(flts)}</small>`;
       btn.addEventListener('click', () => {
         closeCrewDayPicker();
         applyCrewReportToDutyDay(parsed, idx);
@@ -6192,8 +6460,21 @@
     pendingCrewReport = null;
   }
 
-  function applyCrewReportToDutyDay(parsed, dayIndex) {
+  async function applyCrewReportToDutyDay(parsed, dayIndex) {
     const safeDayIdx = Math.max(0, Math.min(dayIndex || 0, parsed.days.length - 1));
+    // Protect the open duty: same trip re-uploaded keeps its entries; a different one asks first. Both are backed up.
+    syncStateIntoDutyDay();
+    const prevDuty = dutyDay;
+    const sameTrip = !!(prevDuty && parsed.pairing && prevDuty.pairing === parsed.pairing);
+    if (prevDuty) {
+      if (sameTrip) backupDuty('Crew Trip Report re-loaded');
+      else if (!(await confirmReplaceDuty('Loading this Crew Trip Report', 'Replaced by a new Crew Trip Report'))) return;
+    } else if (state && !state.isClosed && hasEntries(state)) {
+      backupDuty('Replaced by a new Crew Trip Report');
+    }
+    const prevSectors = prevDuty
+      ? prevDuty.days.reduce((a, d) => a.concat((d.sectors || []).map((x) => ({ gid: d.dutyGroupId, sec: x }))), [])
+      : [];
     dutyDay = {
       pairing: parsed.pairing || '',
       pilotName: parsed.pilotName || '',
@@ -6216,21 +6497,30 @@
           dutyGroupId,
           dutyLabel,
           dutySource: 'crew_report',
-          sectors: d.sectors.map((s) =>
-            Object.assign(buildFlightStateFromCrewSector(s), {
+          sectors: d.sectors.map((s) => {
+            const fresh = Object.assign(buildFlightStateFromCrewSector(s), {
               dutyGroupId,
               dutyLabel,
               dutySource: 'crew_report'
-            })
-          )
+            });
+            // Same trip loaded again: keep what was already entered on that sector
+            const kept = prevSectors.find(
+              (p) => p.gid === dutyGroupId && hasEntries(p.sec) && canonFltNo(p.sec.flightNumber) === canonFltNo(fresh.flightNumber)
+            );
+            return kept ? Object.assign(createBlankFlightState(), deepClone(kept.sec)) : fresh;
+          })
         };
       })
     };
+    const fromHistory = markClosedFromHistory(dutyDay);
 
     const activeDay = dutyDay.days[dutyDay.activeDayIndex];
     if (activeDay && activeDay.sectors.length > 0) {
-      state = Object.assign(createBlankFlightState(), activeDay.sectors[0]);
+      const firstOpen = activeDay.sectors.findIndex((x) => !x.isClosed);
+      dutyDay.activeSectorIndex = firstOpen >= 0 ? firstOpen : 0;
+      state = Object.assign(createBlankFlightState(), activeDay.sectors[dutyDay.activeSectorIndex]);
     }
+    if (fromHistory) setTimeout(() => showToast(`${fromHistory} sector${fromHistory > 1 ? 's' : ''} already closed — restored from History.`), 1800);
 
     summaryMode = 'sector';
     clearValidationHighlights();
@@ -6571,9 +6861,10 @@
 
   function clearDutyDay() {
     if (!dutyDay) return;
-    if (!window.confirm('Exit Duty Day mode? Your current active sector stays open, and closed flights remain in History.')) {
+    if (!window.confirm('Exit Duty Day mode? Closed flights remain in History, and a copy of this duty is saved (History › Restore Duty).')) {
       return;
     }
+    backupDuty('Exit Day');
     dutyDay = null;
     summaryMode = 'sector';
     saveDutyDay();
@@ -8725,7 +9016,7 @@
       }
     });
 
-    dom.historyList.addEventListener('click', (e) => {
+    dom.historyList.addEventListener('click', async (e) => {
       const btn = e.target.closest('[data-history-action]');
       if (!btn) return;
       const action = btn.getAttribute('data-history-action');
@@ -8761,6 +9052,13 @@
       if (!targetRec) return;
 
       if (action === 'load') {
+        if (!(await confirmReplaceDuty(`Loading ${targetRec.flightNumber || 'this flight'}`, `Replaced by History flight ${targetRec.flightNumber || ''}`))) return;
+        // A single closed flight is viewed on its own: leave Duty Day mode so it cannot overwrite a duty sector
+        if (dutyDay) {
+          dutyDay = null;
+          saveDutyDay();
+          renderDutyDayStrip();
+        }
         clearValidationHighlights();
         state = Object.assign(createBlankFlightState(), JSON.parse(JSON.stringify(targetRec)));
         saveActiveFlight();
@@ -9597,6 +9895,7 @@
     bindFtl();
     bindRangeSummary();
     bindHistoryShare();
+    bindDutyRestore();
     if (window.RosterApp) {
       try {
         window.RosterApp.init({
