@@ -4149,7 +4149,7 @@
         activeDay.dutyGroupId = `duty_cr_${Date.now()}_d${dutyDay.activeDayIndex + 1}`;
       }
       if (!activeDay.dutyLabel) {
-        activeDay.dutyLabel = `Day ${dutyDay.activeDayIndex + 1}${activeDay.date ? ` \u2022 ${fmtDate(activeDay.date)}` : ''}${dutyDay.pairing ? ` \u2022 ${dutyDay.pairing}` : ''}`;
+        activeDay.dutyLabel = `Day ${dutyDay.activeDayIndex + 1}${activeDay.date ? ` \u2022 ${fmtDate(activeDay.date)}` : ''}`;
       }
       state.dutyGroupId = activeDay.dutyGroupId;
       state.dutyLabel = activeDay.dutyLabel;
@@ -4842,7 +4842,8 @@
       }
       const chain = recs.map((r) => r.depIcao || '----').concat(recs[recs.length - 1].arrIcao || '----');
       const compactChain = chain.filter((c, i) => i === 0 || c !== chain[i - 1]).join('\u2192');
-      const dutyTitle = bucket.dutyLabel || `Duty \u2022 ${fmtDate(recs[0].date)}`;
+      const rawDutyTitle = bucket.dutyLabel || `Duty \u2022 ${fmtDate(recs[0].date)}`;
+      const dutyTitle = rawDutyTitle.replace(/\s*\u2022\s*[A-Z0-9]+[-\u2013]\d+\/\d+\/[A-Z0-9]+\s*$/i, '').trim();
       const allChecked = recs.every((r) => selectedHistoryIds.has(r.recordId));
 
       const dutyCheckboxHtml = historyEditMode
@@ -4897,7 +4898,7 @@
           </div>
           <div class="history-meta-row mono">
             <span>${escapeHtml(compactChain)}</span>
-            <span>TOT BLK ${formatMinutesHHMM(totalBlockMins)}</span>
+            <span class="history-tot-blk">TOT BLK ${formatMinutesHHMM(totalBlockMins)}</span>
             <span class="history-duty-total" title="Report to last on-chocks + post-flight${dutyEst ? ' (report time estimated from first STD)' : ''}">TOT DUTY ${escapeHtml(dutyStr)}${dutyEst ? ' est' : ''}</span>
           </div>
           <div class="history-duty-sectors">${sectorRowsHtml}</div>
@@ -6322,7 +6323,7 @@
         // Day on the crew report that the roster pairing did not have
         const idx = dutyDay.days.length;
         const gid = `duty_cr_${(parsed.pairing || '').replace(/[^A-Za-z0-9_-]/g, '') || 'x'}_d${idx + 1}_${pd.date || ''}`;
-        const label = `Day ${idx + 1}${pd.date ? ` \u2022 ${fmtDate(pd.date)}` : ''}${parsed.pairing ? ` \u2022 ${parsed.pairing}` : ''}`;
+        const label = `Day ${idx + 1}${pd.date ? ` \u2022 ${fmtDate(pd.date)}` : ''}`;
         dutyDay.days.push({
           date: pd.date || '',
           reportLocal: pd.reportLocal || '',
@@ -6509,7 +6510,7 @@
       days: parsed.days.map((d, idx) => {
         const pairingTag = (parsed.pairing || '').replace(/[^A-Za-z0-9_-]/g, '') || String(Date.now());
         const dutyGroupId = `duty_cr_${pairingTag}_d${idx + 1}_${d.date || ''}`;
-        const dutyLabel = `Day ${idx + 1}${d.date ? ` • ${fmtDate(d.date)}` : ''}${parsed.pairing ? ` • ${parsed.pairing}` : ''}`;
+        const dutyLabel = `Day ${idx + 1}${d.date ? ` • ${fmtDate(d.date)}` : ''}`;
         return {
           date: d.date || '',
           reportLocal: d.reportLocal || '',

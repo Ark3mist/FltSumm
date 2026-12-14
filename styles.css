@@ -2920,10 +2920,15 @@ body {
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  background-color: var(--color-status-advisory-bg);
-  color: var(--color-status-advisory);
-  border: 1px solid var(--color-status-advisory);
+  background-color: var(--color-status-nominal-bg);
+  color: var(--color-status-nominal);
+  border: 1px solid var(--color-status-nominal-border);
   margin-right: 0.4rem;
+}
+
+.history-tot-blk {
+  color: var(--color-status-purple, #c084fc);
+  font-weight: 700;
 }
 
 .history-duty-sectors {
