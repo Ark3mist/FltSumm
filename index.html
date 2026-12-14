@@ -246,7 +246,6 @@
               <span class="section-tag mono">1</span>
               <h2 class="panel-title" id="heading-ofp">Parse OFP or Crew Trip Report</h2>
             </div>
-            <span class="field-hint" id="ofp-summary-hint">Upload iFlightNEO Crew Report PDF (all sectors), monthly roster PDF, or per-sector OFP PDF / text / screenshot</span>
           </div>
 
           <div class="panel-body">
@@ -1746,7 +1745,15 @@
         <label class="field-label" for="crew-role-pic">PIC</label>
         <select id="crew-role-pic" class="input-control"></select>
         <label class="field-label" for="crew-role-fo">FO</label>
-        <select id="crew-role-fo" class="input-control"></select>
+        <div class="crew-role-other-row">
+          <select id="crew-role-fo" class="input-control"></select>
+          <select id="crew-role-fo-role" class="input-control" aria-label="FO role">
+            <option value="SO">SO</option>
+            <option value="FO" selected>FO</option>
+            <option value="RHS">RHS</option>
+            <option value="CMD Training">CMD Training</option>
+          </select>
+        </div>
         <label class="field-label" for="crew-role-other">Other Crew</label>
         <div class="crew-role-other-row">
           <select id="crew-role-other" class="input-control"></select>

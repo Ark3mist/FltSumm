@@ -4096,6 +4096,12 @@ body {
   gap: 0.5rem;
 }
 
+@media (max-width: 560px) {
+  .crew-role-other-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .crew-role-error {
   margin: 0;
   font-size: 0.85rem;
@@ -4203,12 +4209,14 @@ body {
 }
 
 .btn-clear-history {
-  color: var(--color-text-secondary);
+  color: var(--color-status-warning);
+  background-color: var(--color-status-warning-bg);
+  border-color: var(--color-status-warning-border);
+  font-weight: 700;
 }
 
 .btn-clear-history:hover:not(:disabled) {
-  color: var(--color-status-warning);
-  border-color: var(--color-status-warning-border);
+  filter: brightness(1.1);
 }
 
 .btn-erase-all {

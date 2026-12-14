@@ -100,6 +100,10 @@
       /\bREG\/([A-Z0-9-]{4,8})\b/i,
       // Unlabeled reg on the header line before "DEP:" (e.g., "9MMLR   DEP:   DEST:")
       /^[^\S\n]*([A-Z0-9]{4,6})[^\S\n]+DEP\s*:/m,
+      // Same, with screenshot OCR noise before it (e.g., iPad sidebar "General 9MMXO   DEP:")
+      /\b(\d[A-Z][A-Z]{3,4})[^\S\n]+DEP\s*:/,
+      // Lido mBriefing top bar: "MAS2635/13  9MMXO  MAS2635  WBKL (10:00) - WMKK (12:30)"
+      /\b[A-Z]{3}\s?\d{1,4}[A-Z]?\/\d{1,2}[^\S\n]+([A-Z0-9]{5,6})[^\S\n]+[A-Z]{3}\s?\d{1,4}\b/,
       // Column-flow copy: callsign line, reg line, ICAO type line (e.g., "MAS 180\n9MMLR\nB738")
       /^[^\S\n]*[A-Z]{3}[^\S\n]?\d{1,4}[A-Z]?[^\S\n]*\n[^\S\n]*([A-Z0-9]{4,6})[^\S\n]*\n[^\S\n]*[A-Z]\d{2,3}[A-Z0-9]?[^\S\n]*$/m,
       /\b([A-Z]{1,2}-[A-Z]{3,5}|N[1-9]\d{2,4}[A-Z]{1,2})\b/

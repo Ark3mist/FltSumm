@@ -6601,9 +6601,12 @@
       selFo.innerHTML = optHtml(fo ? keyOf(fo) : '', true);
       selOther.innerHTML = optHtml(other ? keyOf(other) : '', true);
       selRole.value = opCapt ? 'OBS' : other ? otherCrewRole(other.rank) : 'SNY';
+      const selFoRole = document.getElementById('crew-role-fo-role');
+      const curFoRole = (allSecs.find((sc) => sc.foRole) || {}).foRole;
+      if (selFoRole) selFoRole.value = curFoRole || (fo && String(fo.rank).toUpperCase() === 'SO' ? 'SO' : 'FO');
       errEl.hidden = true;
       document.getElementById('crew-role-msg').textContent =
-        `${crew.length} flight-deck crew found in the Crew Trip Report. Select who is PIC, FO and Other Crew, then Confirm. Each person is applied to the sectors they operate.`;
+        `${crew.length} flight-deck crew found in the Crew Trip Report. Select PIC, FO with role, and Other Crew with role, then Confirm. Each person is applied to the sectors they operate.`;
 
       const close = () => {
         modal.hidden = true;
@@ -6626,6 +6629,7 @@
         const foM = byKey(foK);
         const othM = byKey(othK);
         const role = selRole.value;
+        const foRole = (selFoRole && selFoRole.value) || 'FO';
         const activeOn = (m, sec) => {
           if (!m) return false;
           if (keyOf(m) === ownerKey) return true;
@@ -6638,6 +6642,7 @@
             sec.picStaffNo = activeOn(pic, sec) ? pic.id : '';
             sec.foName = activeOn(foM, sec) ? foM.name : '';
             sec.foStaffNo = activeOn(foM, sec) ? foM.id : '';
+            sec.foRole = foRole;
             if (activeOn(othM, sec)) {
               sec.thirdCrewName = othM.name;
               sec.thirdCrewStaffNo = othM.id;
@@ -6654,7 +6659,7 @@
         );
         const cur = dutyDay.days[dutyDay.activeDayIndex].sectors[dutyDay.activeSectorIndex];
         if (cur) {
-          ['picName', 'picStaffNo', 'foName', 'foStaffNo', 'thirdCrewName', 'thirdCrewStaffNo', 'thirdCrewRank', 'thirdCrewShown'].forEach((k) => {
+          ['picName', 'picStaffNo', 'foName', 'foStaffNo', 'foRole', 'thirdCrewName', 'thirdCrewStaffNo', 'thirdCrewRank', 'thirdCrewShown'].forEach((k) => {
             state[k] = cur[k];
           });
         }
@@ -7826,11 +7831,9 @@
         </table>
       </div>
       <div class="icc-fuel-saved-banner ${t.savedSign > 0 ? 'is-saved' : t.savedSign < 0 ? 'is-over' : ''}">
-        <span class="icc-meta-label">Fuel saved this duty (OFP trip fuel &minus; actual trip burn)</span>
+        <span class="icc-meta-label">Fuel Saved</span>
         <strong class="mono">${escapeHtml(t.saved)}</strong>
-        <span class="field-hint">${t.nSaved ? `${t.nSaved} of ${t.count} sectors with OFP trip fuel and actual burn` : 'Needs OFP trip fuel and actual takeoff / landing fuel'}</span>
       </div>
-      <div class="icc-footnote">Fuel saved: + = burned less than OFP trip fuel, &minus; = burned more. Totals include only sectors with times / fuel entered${t.partial ? ' \u2014 some sectors are still incomplete' : ''}.${t.mixedUnits ? ' Fuel totals converted to KG (sectors logged in mixed units).' : ''}</div>
     `;
   }
 
