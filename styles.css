@@ -2931,6 +2931,48 @@ body {
   font-weight: 700;
 }
 
+.history-duty-head {
+  cursor: pointer;
+}
+
+.history-duty-toggle {
+  margin-left: auto;
+  flex-shrink: 0;
+  min-width: 28px;
+  height: 28px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-subtle);
+  color: var(--color-text-secondary);
+  font-size: 0.78rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: transform 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.history-duty-toggle:hover {
+  color: var(--color-text-primary);
+  border-color: var(--color-border-strong);
+}
+
+.history-duty-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.history-duty-card.is-collapsed .history-duty-body {
+  display: none;
+}
+
+.history-duty-card:not(.is-collapsed) .history-duty-toggle {
+  transform: rotate(180deg);
+}
+
 .history-duty-sectors {
   display: flex;
   flex-direction: column;
