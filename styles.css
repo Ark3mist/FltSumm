@@ -6875,3 +6875,11 @@ input.ms-time.is-invalid {
 .cf-pob .pob-value {
   color: var(--color-text-primary);
 }
+
+/* History drawer: load older cards on demand */
+.history-show-more {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 0.25rem;
+}

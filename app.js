@@ -1855,11 +1855,31 @@
     return null;
   }
 
+  // Intl.DateTimeFormat construction is slow on iPad (ms each); the offset for a zone on a given
+  // date never changes, so cache formatters per zone and results per zone + date (or hour, for "now").
+  const TZ_FMT_CACHE = new Map();
+  const TZ_OFFSET_CACHE = new Map();
+
   function getUtcOffsetMinsForTz(tz, dateIso) {
     if (!tz) return null;
+    const hasDate = dateIso && /^\d{4}-\d{2}-\d{2}$/.test(dateIso);
+    const key = `${tz}|${hasDate ? dateIso : new Date().toISOString().slice(0, 13)}`;
+    if (TZ_OFFSET_CACHE.has(key)) return TZ_OFFSET_CACHE.get(key);
+    const val = computeUtcOffsetMinsForTz(tz, hasDate ? dateIso : null);
+    if (TZ_OFFSET_CACHE.size > 2000) TZ_OFFSET_CACHE.clear();
+    TZ_OFFSET_CACHE.set(key, val);
+    return val;
+  }
+
+  function computeUtcOffsetMinsForTz(tz, dateIso) {
     try {
-      const refDate = dateIso && /^\d{4}-\d{2}-\d{2}$/.test(dateIso) ? new Date(`${dateIso}T12:00:00Z`) : new Date();
-      const parts = new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'shortOffset' }).formatToParts(refDate);
+      const refDate = dateIso ? new Date(`${dateIso}T12:00:00Z`) : new Date();
+      let fmt = TZ_FMT_CACHE.get(tz);
+      if (!fmt) {
+        fmt = new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'shortOffset' });
+        TZ_FMT_CACHE.set(tz, fmt);
+      }
+      const parts = fmt.formatToParts(refDate);
       const tzPart = parts.find((p) => p.type === 'timeZoneName');
       if (!tzPart) return null;
       const val = tzPart.value.trim();
@@ -4251,6 +4271,8 @@
   }
 
   let historyEditMode = false;
+  const HISTORY_PAGE_SIZE = 40;
+  let historyShownCount = HISTORY_PAGE_SIZE;
   const selectedHistoryIds = new Set();
 
   function parseHHMMToMinsSafe(hhmm) {
@@ -4636,9 +4658,8 @@
     return true;
   }
 
-  function buildDutyDayFromHistory(gid) {
-    const members = historyRecords
-      .filter((r) => r.dutyGroupId === gid)
+  function buildDutyDayFromHistory(gid, groupedMembers) {
+    const members = (groupedMembers ? groupedMembers.slice() : historyRecords.filter((r) => r.dutyGroupId === gid))
       .sort((a, b) => {
         const ka = `${a.date || ''}_${a.std || a.out || ''}_${a.closedAt || ''}`;
         const kb = `${b.date || ''}_${b.std || b.out || ''}_${b.closedAt || ''}`;
@@ -4810,7 +4831,7 @@
       let dutyStr = '--:--';
       let dutyEst = false;
       try {
-        const dd = buildDutyDayFromHistory(gid);
+        const dd = buildDutyDayFromHistory(gid, recs);
         const du = dd ? computeDutyTime(dd.days[0], 'FC') : null;
         if (du && du.duration) {
           dutyStr = du.duration;
@@ -4890,12 +4911,18 @@
       `;
     };
 
-    dom.historyList.innerHTML = entries
-      .map((entry) => (entry.type === 'duty' ? renderDutyCard(entry) : renderSingleCard(entry.record)))
-      .join('');
+    // Build only the newest cards; a year of History laid out at once costs ~150 ms on iPad.
+    const shown = entries.slice(0, historyShownCount);
+    const remaining = entries.length - shown.length;
+    dom.historyList.innerHTML =
+      shown.map((entry) => (entry.type === 'duty' ? renderDutyCard(entry) : renderSingleCard(entry.record))).join('') +
+      (remaining > 0
+        ? `<button type="button" class="btn history-show-more" data-history-action="show-more">Show older (${remaining} more)</button>`
+        : '');
   }
 
   function openHistoryDrawer() {
+    historyShownCount = HISTORY_PAGE_SIZE;
     renderHistoryDrawerList();
     dom.drawerBackdrop.classList.add('is-open');
     dom.historyDrawer.classList.add('is-open');
@@ -9018,6 +9045,11 @@
     dom.historyList.addEventListener('click', async (e) => {
       const btn = e.target.closest('[data-history-action]');
       if (!btn) return;
+      if (btn.getAttribute('data-history-action') === 'show-more') {
+        historyShownCount += HISTORY_PAGE_SIZE;
+        renderHistoryDrawerList();
+        return;
+      }
       const action = btn.getAttribute('data-history-action');
       const dutyId = btn.getAttribute('data-duty-id');
       const recId = btn.getAttribute('data-id');
