@@ -6911,8 +6911,24 @@
     const actualMins =
       hasActualIn && hasActualOut ? forwardDuration(hhmmToMinutes(prevSec.in), hhmmToMinutes(nextSec.out)) : null;
 
-    const hasSched = isValidHHMM(prevSec.sta) && isValidHHMM(nextSec.std);
-    const schedMins = hasSched ? forwardDuration(hhmmToMinutes(prevSec.sta), hhmmToMinutes(nextSec.std)) : null;
+    // Resolve scheduled STA (prev) and STD (next) in UTC, falling back to Crew Report / Roster local times
+    const prevOff = typeof sectorTzOffsets === 'function' ? sectorTzOffsets(prevSec) : { arrOff: null };
+    const nextOff = typeof sectorTzOffsets === 'function' ? sectorTzOffsets(nextSec) : { depOff: null };
+    const toZ = (utc, local, o) =>
+      isValidHHMM(utc) ? utc : isValidHHMM(local) && o !== null ? minutesToHHMMWrap(hhmmToMinutes(local) - o) : '';
+    const prevStaZ = toZ(prevSec.sta, prevSec.staLocal, prevOff.arrOff);
+    const nextStdZ = toZ(nextSec.std, nextSec.stdLocal, nextOff.depOff);
+
+    let schedMins = null;
+    let schedRange = '';
+    if (isValidHHMM(prevStaZ) && isValidHHMM(nextStdZ)) {
+      schedMins = forwardDuration(hhmmToMinutes(prevStaZ), hhmmToMinutes(nextStdZ));
+      schedRange = `${prevStaZ}Z \u2192 ${nextStdZ}Z`;
+    } else if (isValidHHMM(prevSec.staLocal) && isValidHHMM(nextSec.stdLocal)) {
+      // Same transit station: local-to-local difference equals exact turnaround
+      schedMins = forwardDuration(hhmmToMinutes(prevSec.staLocal), hhmmToMinutes(nextSec.stdLocal));
+      schedRange = `${prevSec.staLocal} \u2192 ${nextSec.stdLocal} LT`;
+    }
 
     const apt = prevSec.arrIata || prevSec.arrIcao || nextSec.depIata || nextSec.depIcao || '';
     const aptPrefix = apt ? `Transit at ${apt}` : 'Transit';
@@ -6936,7 +6952,7 @@
       return {
         label: schStr,
         isActual: false,
-        tooltip: `${aptPrefix} (scheduled): ${schStr} (${prevSec.sta}Z \u2192 ${nextSec.std}Z)`
+        tooltip: `${aptPrefix} (scheduled): ${schStr} (${schedRange})`
       };
     }
     return {
