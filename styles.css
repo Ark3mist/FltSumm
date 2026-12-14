@@ -6773,6 +6773,24 @@ input.ms-time.is-invalid {
   color: var(--color-text-secondary);
 }
 
+/* Sector pill: big sector number, status dot, flight/times stack, route on the flight line */
+.sector-pill-num {
+  font-size: 1.2rem;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--color-text-primary);
+}
+
+.sector-pill:not(.sector-pill-add) .sector-pill-status {
+  font-size: 0.6rem;
+  margin-left: -0.15rem;
+}
+
+.sector-pill:not(.sector-pill-add) .sector-pill-route {
+  align-self: flex-start;
+  padding-top: 0.32rem;
+}
+
 /* History: Restore Duty */
 #duty-restore-modal .restore-panel {
   width: min(640px, 100%);
@@ -6834,4 +6852,26 @@ input.ms-time.is-invalid {
 .history-duty-total {
   color: var(--color-status-nominal);
   font-weight: 700;
+}
+
+/* 2A: Pax carries the highlight (was POB); POB is a plain read-out like the other fields */
+.cf-pax .input-control {
+  border-color: var(--color-data-external);
+  background-color: var(--color-data-external-bg);
+  color: var(--color-data-external);
+  font-weight: 800;
+}
+
+.cf-pax .input-control::placeholder {
+  color: var(--color-text-muted);
+  font-weight: 500;
+}
+
+.cf-pob .pob-tile {
+  border-color: var(--color-border);
+  background-color: var(--color-surface-input);
+}
+
+.cf-pob .pob-value {
+  color: var(--color-text-primary);
 }

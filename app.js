@@ -6957,9 +6957,10 @@
         }
         if (needsReassign) badges.push('<span class="sector-pill-badge is-warn">CREW</span>');
         return `<button type="button" role="tab" aria-selected="${isActive}" class="sector-pill${isActive ? ' is-active' : ''}${sec.isClosed ? ' is-closed' : ''}" data-sector-idx="${idx}">
+          <span class="sector-pill-num mono">${idx + 1}</span>
           <span class="sector-pill-status mono">${statusIcon}</span>
           <span class="sector-pill-stack">
-            <span class="sector-pill-flt mono">${idx + 1}. ${escapeHtml(sec.flightNumber || 'SECTOR')}</span>
+            <span class="sector-pill-flt mono">${escapeHtml(sec.flightNumber || 'SECTOR')}</span>
             ${sectorPillTimes(sec)}
           </span>
           <span class="sector-pill-route mono">${escapeHtml(routeLbl)}</span>
