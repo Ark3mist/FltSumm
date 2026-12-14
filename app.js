@@ -6901,6 +6901,51 @@
     return `<span class="sector-pill-times mono" title="STD ${dep || '--:--'}Z \u2013 STA ${arr || '--:--'}Z">${c(dep)}-${c(arr)}Z</span>`;
   }
 
+  /** Compute turnaround transit time from prev sector IN -> next sector OUT (with 00:00Z rollover). */
+  function computeSectorTransit(prevSec, nextSec) {
+    if (!prevSec || !nextSec) return { label: '--:--', isActual: false, tooltip: 'Transit time' };
+    const prevPf = prevSec.planFilled || {};
+    const nextPf = nextSec.planFilled || {};
+    const hasActualIn = isValidHHMM(prevSec.in) && !prevPf.in;
+    const hasActualOut = isValidHHMM(nextSec.out) && !nextPf.out;
+    const actualMins =
+      hasActualIn && hasActualOut ? forwardDuration(hhmmToMinutes(prevSec.in), hhmmToMinutes(nextSec.out)) : null;
+
+    const hasSched = isValidHHMM(prevSec.sta) && isValidHHMM(nextSec.std);
+    const schedMins = hasSched ? forwardDuration(hhmmToMinutes(prevSec.sta), hhmmToMinutes(nextSec.std)) : null;
+
+    const apt = prevSec.arrIata || prevSec.arrIcao || nextSec.depIata || nextSec.depIcao || '';
+    const aptPrefix = apt ? `Transit at ${apt}` : 'Transit';
+
+    if (actualMins !== null) {
+      const actStr = formatMinutesHHMM(actualMins);
+      let detail = `${prevSec.in}Z \u2192 ${nextSec.out}Z`;
+      if (schedMins !== null) {
+        const delta = actualMins - schedMins;
+        const deltaTxt = delta === 0 ? '\u00B10m' : `${delta > 0 ? '+' : '-'}${Math.abs(delta)}m`;
+        detail += ` \u2022 Sched ${formatMinutesHHMM(schedMins)} (${deltaTxt})`;
+      }
+      return {
+        label: `\u23F1 ${actStr}`,
+        isActual: true,
+        tooltip: `${aptPrefix}: ${actStr} (${detail})`
+      };
+    }
+    if (schedMins !== null) {
+      const schStr = formatMinutesHHMM(schedMins);
+      return {
+        label: schStr,
+        isActual: false,
+        tooltip: `${aptPrefix} (scheduled): ${schStr} (${prevSec.sta}Z \u2192 ${nextSec.std}Z)`
+      };
+    }
+    return {
+      label: '--:--',
+      isActual: false,
+      tooltip: `${aptPrefix}: enter Sector IN & next Sector OUT`
+    };
+  }
+
   function renderDutyDayStrip() {
     if (!dom.dutyDayStrip) return;
     if (!dutyDay || !Array.isArray(dutyDay.days) || !dutyDay.days[dutyDay.activeDayIndex]) {
@@ -6930,12 +6975,11 @@
       dom.dutyDaySwitcher.innerHTML = '';
     }
 
-    // Sector pills
+    // Sector capsules (Option A: docked × inside active capsule + slim transit connector between sectors)
     const pillsHtml = day.sectors
       .map((sec, idx) => {
         const isActive = idx === dutyDay.activeSectorIndex;
         const m = computeDerivedMetrics(sec);
-        const isDelayed = m.isDepDelayed || m.isArrDelayed;
         const needsReassign = Array.isArray(sec.cabinPositionsReassign) && sec.cabinPositionsReassign.length > 0;
         const routeLbl = `${sec.depIata || sec.depIcao || '---'}\u2192${sec.arrIata || sec.arrIcao || '---'}`;
         const statusIcon = sec.isClosed ? '\u2713' : isActive ? '\u25CF' : '\u25CB';
@@ -6956,16 +7000,34 @@
           badges.push('<span class="sector-pill-badge is-ofp">OFP</span>');
         }
         if (needsReassign) badges.push('<span class="sector-pill-badge is-warn">CREW</span>');
-        return `<button type="button" role="tab" aria-selected="${isActive}" class="sector-pill${isActive ? ' is-active' : ''}${sec.isClosed ? ' is-closed' : ''}" data-sector-idx="${idx}">
-          <span class="sector-pill-num mono">${idx + 1}</span>
-          <span class="sector-pill-status mono">${statusIcon}</span>
-          <span class="sector-pill-stack">
-            <span class="sector-pill-flt mono">${escapeHtml(sec.flightNumber || 'SECTOR')}</span>
-            ${sectorPillTimes(sec)}
-          </span>
-          <span class="sector-pill-route mono">${escapeHtml(routeLbl)}</span>
-          ${badges.join('')}
-        </button>${isActive && day.sectors.length > 1 ? `<button type="button" class="sector-pill-del" data-del-sector-idx="${idx}" title="Delete this sector" aria-label="Delete sector ${idx + 1} ${escapeHtml(sec.flightNumber || '')}">&times;</button>` : ''}`;
+
+        let connectorHtml = '';
+        if (idx > 0) {
+          const trn = computeSectorTransit(day.sectors[idx - 1], sec);
+          connectorHtml = `<span class="sector-transit-conn mono${trn.isActual ? ' is-actual' : ''}" title="${escapeHtml(trn.tooltip)}" aria-label="${escapeHtml(trn.tooltip)}">
+            <span class="sector-transit-line" aria-hidden="true"></span>
+            <span class="sector-transit-chip">${escapeHtml(trn.label)}</span>
+            <span class="sector-transit-line" aria-hidden="true"></span>
+          </span>`;
+        }
+
+        const delBtn =
+          isActive && day.sectors.length > 1
+            ? `<button type="button" class="sector-pill-del" data-del-sector-idx="${idx}" title="Delete this sector" aria-label="Delete sector ${idx + 1} ${escapeHtml(sec.flightNumber || '')}">&times;</button>`
+            : '';
+
+        return `${connectorHtml}<div class="sector-unit${isActive ? ' is-active' : ''}${sec.isClosed ? ' is-closed' : ''}">
+          <button type="button" role="tab" aria-selected="${isActive}" class="sector-pill${isActive ? ' is-active' : ''}${sec.isClosed ? ' is-closed' : ''}" data-sector-idx="${idx}">
+            <span class="sector-pill-num mono">${idx + 1}</span>
+            <span class="sector-pill-status mono">${statusIcon}</span>
+            <span class="sector-pill-stack">
+              <span class="sector-pill-flt mono">${escapeHtml(sec.flightNumber || 'SECTOR')}</span>
+              ${sectorPillTimes(sec)}
+            </span>
+            <span class="sector-pill-route mono">${escapeHtml(routeLbl)}</span>
+            ${badges.join('')}
+          </button>${delBtn}
+        </div>`;
       })
       .join('');
 
