@@ -3466,26 +3466,89 @@ body {
   color: var(--color-text-muted);
 }
 
-.sector-pill-del {
-  align-self: center;
-  width: 34px;
-  height: 34px;
-  margin-left: -0.3rem;
-  border-radius: 50%;
+.sector-unit {
+  display: inline-flex;
+  align-items: stretch;
+  flex: 0 0 auto;
+  border-radius: 9px;
   border: 1px solid var(--color-border);
-  background: var(--color-surface-elevated);
+  background: var(--color-surface-input);
+  overflow: hidden;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.sector-unit:hover {
+  border-color: var(--color-border-strong);
+}
+
+.sector-unit.is-active {
+  background: var(--color-status-advisory-bg);
+  border-color: var(--color-status-advisory);
+}
+
+.sector-unit > .sector-pill {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+
+.sector-pill-del {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  padding: 0;
+  margin: 0;
+  border: none;
+  border-left: 1px solid var(--color-border);
+  border-radius: 0;
+  background: transparent;
   color: var(--color-text-muted);
-  font-size: 1.15rem;
+  font-size: 1.05rem;
   font-weight: 700;
   line-height: 1;
   cursor: pointer;
   flex: 0 0 auto;
+  transition: color 0.15s ease, background-color 0.15s ease;
 }
 
 .sector-pill-del:hover,
 .sector-pill-del:focus-visible {
-  color: var(--color-status-warning);
-  border-color: var(--color-status-warning-border);
+  color: var(--highlight-delay);
+  background-color: var(--highlight-delay-bg);
+}
+
+.sector-transit-conn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.18rem;
+  flex: 0 0 auto;
+  user-select: none;
+  pointer-events: auto;
+}
+
+.sector-transit-line {
+  width: 8px;
+  height: 1px;
+  background: var(--color-border-strong);
+}
+
+.sector-transit-chip {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.16rem 0.45rem;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-elevated);
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.sector-transit-conn.is-actual .sector-transit-chip {
+  border-color: var(--color-status-advisory);
+  background: var(--color-status-advisory-bg);
+  color: var(--color-status-advisory);
+  font-weight: 700;
 }
 
 /* ==========================================================================
