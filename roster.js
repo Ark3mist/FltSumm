@@ -258,6 +258,14 @@
         if (!days[rowDate]) days[rowDate] = { date: rowDate, codes: [] };
       }
       if (!rowDate) return;
+      // E/N/L column (Early start / Night duty / Late finish) sits before Duty Start, e.g.
+      // "16-DEC-2026 Wed E 06:40 MH1384 KUL 07:55 KBR 09:00 ..." or "N 23:30 MH199 > dep next day".
+      // Without this the flag was read as the item and the whole line (first sector) was lost.
+      let flag = '';
+      if (tok.length > 1 && /^[ENL]$/i.test(tok[0]) && (isTime(tok[1]) || /^[A-Z0-9]{2}\d{1,4}[A-Z]?$/i.test(tok[1]))) {
+        flag = tok[0].toUpperCase();
+        tok = tok.slice(1);
+      }
       if (tok[0] && isTime(tok[0])) {
         report = tok[0];
         tok = tok.slice(1);
@@ -324,7 +332,7 @@
       if (startNew) {
         closeDuty();
         const rep = report ? { date: rowDate, time: report } : pending ? { date: pending.date, time: pending.time } : null;
-        cur = { report: rep, items: [], end: null, dutyHrs: null, ground };
+        cur = { report: rep, items: [], end: null, dutyHrs: null, ground, flag };
         pending = null;
         if (!rep) audit.push({ level: 'caution', text: `${item} on ${fmtDay(rowDate)}: no report time on the roster (duty may start in the previous month).` });
       }
