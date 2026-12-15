@@ -4149,7 +4149,7 @@
         activeDay.dutyGroupId = `duty_cr_${Date.now()}_d${dutyDay.activeDayIndex + 1}`;
       }
       if (!activeDay.dutyLabel) {
-        activeDay.dutyLabel = `Day ${dutyDay.activeDayIndex + 1}${activeDay.date ? ` \u2022 ${fmtDate(activeDay.date)}` : ''}${dutyDay.pairing ? ` \u2022 ${dutyDay.pairing}` : ''}`;
+        activeDay.dutyLabel = `Day ${dutyDay.activeDayIndex + 1}${activeDay.date ? ` \u2022 ${fmtDate(activeDay.date)}` : ''}`;
       }
       state.dutyGroupId = activeDay.dutyGroupId;
       state.dutyLabel = activeDay.dutyLabel;
@@ -4274,6 +4274,7 @@
   const HISTORY_PAGE_SIZE = 40;
   let historyShownCount = HISTORY_PAGE_SIZE;
   const selectedHistoryIds = new Set();
+  const expandedHistoryDutyIds = new Set();
 
   function parseHHMMToMinsSafe(hhmm) {
     return isValidHHMM(hhmm) ? hhmmToMinutes(hhmm) : 0;
@@ -4840,10 +4841,18 @@
       } catch (err) {
         /* duty time unavailable */
       }
-      const chain = recs.map((r) => r.depIcao || '----').concat(recs[recs.length - 1].arrIcao || '----');
-      const compactChain = chain.filter((c, i) => i === 0 || c !== chain[i - 1]).join('\u2192');
-      const dutyTitle = bucket.dutyLabel || `Duty \u2022 ${fmtDate(recs[0].date)}`;
+      const toIata = (iata, icao) => {
+        if (iata && /^[A-Z]{3}$/i.test(String(iata).trim())) return String(iata).trim().toUpperCase();
+        const info = airportInfo(icao);
+        if (info && info.iata) return info.iata.toUpperCase();
+        return icao ? String(icao).toUpperCase() : '---';
+      };
+      const chain = recs.map((r) => toIata(r.depIata, r.depIcao)).concat(toIata(recs[recs.length - 1].arrIata, recs[recs.length - 1].arrIcao));
+      const compactChain = chain.filter((c, i) => i === 0 || c !== chain[i - 1]).join('-');
+      const rawDutyTitle = bucket.dutyLabel || `Duty \u2022 ${fmtDate(recs[0].date)}`;
+      const dutyTitle = rawDutyTitle.replace(/\s*\u2022\s*[A-Z0-9]+[-\u2013]\d+\/\d+\/[A-Z0-9]+\s*$/i, '').trim();
       const allChecked = recs.every((r) => selectedHistoryIds.has(r.recordId));
+      const isExpanded = historyEditMode || expandedHistoryDutyIds.has(gid);
 
       const dutyCheckboxHtml = historyEditMode
         ? `<input type="checkbox" class="history-select-check" data-history-select-duty="${escapeHtml(gid)}" ${allChecked ? 'checked' : ''} aria-label="Select entire duty">`
@@ -4854,6 +4863,8 @@
           const isCur = r.recordId === state.recordId;
           const bStr = r.summary ? r.summary.blockTime : '--:--';
           const fStr = r.summary ? r.summary.flightTime : '--:--';
+          const depLbl = toIata(r.depIata, r.depIcao);
+          const arrLbl = toIata(r.arrIata, r.arrIcao);
           const secCheck = historyEditMode
             ? `<input type="checkbox" class="history-select-check" data-history-select-id="${escapeHtml(r.recordId)}" ${selectedHistoryIds.has(r.recordId) ? 'checked' : ''}>`
             : '';
@@ -4865,7 +4876,7 @@
               <div class="history-duty-sector-top mono">
                 <label class="history-select-label">
                   ${secCheck}
-                  <span>S${idx + 1}: ${escapeHtml(r.flightNumber || 'FLT')} &bull; ${escapeHtml(r.depIcao || '----')}&rarr;${escapeHtml(r.arrIcao || '----')}</span>
+                  <span>S${idx + 1}: ${escapeHtml(r.flightNumber || 'FLT')} &bull; ${escapeHtml(depLbl)}&rarr;${escapeHtml(arrLbl)}</span>
                 </label>
                 <span class="history-date">BLK ${escapeHtml(bStr)} &bull; FLT ${escapeHtml(fStr)}</span>
               </div>
@@ -4885,27 +4896,32 @@
         : '';
 
       return `
-        <article class="history-item history-duty-card" data-duty-id="${escapeHtml(gid)}">
-          <div class="history-item-top">
-            <label class="history-select-label">
-              ${dutyCheckboxHtml}
-              <span>
-                <span class="history-duty-badge mono">1 Duty &bull; ${recs.length} Sec</span>
-                <span class="history-flt-title mono">${escapeHtml(dutyTitle)}</span>
-              </span>
-            </label>
+        <article class="history-item history-duty-card${isExpanded ? '' : ' is-collapsed'}" data-duty-id="${escapeHtml(gid)}">
+          <div class="history-duty-head" data-history-duty-head="${escapeHtml(gid)}">
+            <div class="history-item-top">
+              <label class="history-select-label">
+                ${dutyCheckboxHtml}
+                <span>
+                  <span class="history-duty-badge mono">1 Duty &bull; ${recs.length} Sec</span>
+                  <span class="history-flt-title mono">${escapeHtml(dutyTitle)}</span>
+                </span>
+              </label>
+              <button type="button" class="history-duty-toggle" data-history-action="toggle-duty" data-duty-id="${escapeHtml(gid)}" aria-expanded="${isExpanded}" aria-label="${isExpanded ? 'Collapse' : 'Expand'} ${escapeHtml(dutyTitle)}" title="${isExpanded ? 'Collapse' : 'Expand'}">&#9662;</button>
+            </div>
+            <div class="history-meta-row mono">
+              <span>${escapeHtml(compactChain)}</span>
+              <span class="history-tot-blk">TOT BLK ${formatMinutesHHMM(totalBlockMins)}</span>
+              <span class="history-duty-total" title="Report to last on-chocks + post-flight${dutyEst ? ' (report time estimated from first STD)' : ''}">TOT DUTY ${escapeHtml(dutyStr)}${dutyEst ? ' est' : ''}</span>
+            </div>
           </div>
-          <div class="history-meta-row mono">
-            <span>${escapeHtml(compactChain)}</span>
-            <span>TOT BLK ${formatMinutesHHMM(totalBlockMins)}</span>
-            <span class="history-duty-total" title="Report to last on-chocks + post-flight${dutyEst ? ' (report time estimated from first STD)' : ''}">TOT DUTY ${escapeHtml(dutyStr)}${dutyEst ? ' est' : ''}</span>
-          </div>
-          <div class="history-duty-sectors">${sectorRowsHtml}</div>
-          <div class="history-actions">
-            <button type="button" class="btn btn-sm" data-history-action="load-duty" data-duty-id="${escapeHtml(gid)}">Load Duty</button>
-            <button type="button" class="btn btn-sm btn-primary" data-history-action="pdf-duty" data-duty-id="${escapeHtml(gid)}">Duty PDF</button>
-            ${editDutyBtns}
-            <button type="button" class="btn btn-sm btn-danger-ghost" data-history-action="delete-duty" data-duty-id="${escapeHtml(gid)}" style="margin-left:auto;">Delete</button>
+          <div class="history-duty-body">
+            <div class="history-duty-sectors">${sectorRowsHtml}</div>
+            <div class="history-actions">
+              <button type="button" class="btn btn-sm" data-history-action="load-duty" data-duty-id="${escapeHtml(gid)}">Load Duty</button>
+              <button type="button" class="btn btn-sm btn-primary" data-history-action="pdf-duty" data-duty-id="${escapeHtml(gid)}">Duty PDF</button>
+              ${editDutyBtns}
+              <button type="button" class="btn btn-sm btn-danger-ghost" data-history-action="delete-duty" data-duty-id="${escapeHtml(gid)}" style="margin-left:auto;">Delete</button>
+            </div>
           </div>
         </article>
       `;
@@ -6322,7 +6338,7 @@
         // Day on the crew report that the roster pairing did not have
         const idx = dutyDay.days.length;
         const gid = `duty_cr_${(parsed.pairing || '').replace(/[^A-Za-z0-9_-]/g, '') || 'x'}_d${idx + 1}_${pd.date || ''}`;
-        const label = `Day ${idx + 1}${pd.date ? ` \u2022 ${fmtDate(pd.date)}` : ''}${parsed.pairing ? ` \u2022 ${parsed.pairing}` : ''}`;
+        const label = `Day ${idx + 1}${pd.date ? ` \u2022 ${fmtDate(pd.date)}` : ''}`;
         dutyDay.days.push({
           date: pd.date || '',
           reportLocal: pd.reportLocal || '',
@@ -6509,7 +6525,7 @@
       days: parsed.days.map((d, idx) => {
         const pairingTag = (parsed.pairing || '').replace(/[^A-Za-z0-9_-]/g, '') || String(Date.now());
         const dutyGroupId = `duty_cr_${pairingTag}_d${idx + 1}_${d.date || ''}`;
-        const dutyLabel = `Day ${idx + 1}${d.date ? ` • ${fmtDate(d.date)}` : ''}${parsed.pairing ? ` • ${parsed.pairing}` : ''}`;
+        const dutyLabel = `Day ${idx + 1}${d.date ? ` • ${fmtDate(d.date)}` : ''}`;
         return {
           date: d.date || '',
           reportLocal: d.reportLocal || '',
@@ -9121,8 +9137,28 @@
     });
 
     dom.historyList.addEventListener('click', async (e) => {
+      if (e.target.closest('input[type="checkbox"]')) return;
+      const toggleDutyCard = (gid) => {
+        if (!gid) return;
+        const card = dom.historyList.querySelector(`.history-duty-card[data-duty-id="${CSS.escape(gid)}"]`);
+        if (expandedHistoryDutyIds.has(gid)) expandedHistoryDutyIds.delete(gid);
+        else expandedHistoryDutyIds.add(gid);
+        const isOpen = expandedHistoryDutyIds.has(gid);
+        if (card) {
+          card.classList.toggle('is-collapsed', !isOpen);
+          const tBtn = card.querySelector('.history-duty-toggle');
+          if (tBtn) tBtn.setAttribute('aria-expanded', String(isOpen));
+        }
+      };
+
       const btn = e.target.closest('[data-history-action]');
-      if (!btn) return;
+      if (!btn) {
+        const head = e.target.closest('[data-history-duty-head]');
+        if (head && !historyEditMode) {
+          toggleDutyCard(head.getAttribute('data-history-duty-head'));
+        }
+        return;
+      }
       if (btn.getAttribute('data-history-action') === 'show-more') {
         historyShownCount += HISTORY_PAGE_SIZE;
         renderHistoryDrawerList();
@@ -9131,6 +9167,11 @@
       const action = btn.getAttribute('data-history-action');
       const dutyId = btn.getAttribute('data-duty-id');
       const recId = btn.getAttribute('data-id');
+
+      if (action === 'toggle-duty' && dutyId) {
+        toggleDutyCard(dutyId);
+        return;
+      }
 
       if (action === 'load-duty' && dutyId) {
         loadHistoryDuty(dutyId, { exportPdf: false });
