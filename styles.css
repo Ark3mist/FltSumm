@@ -2927,7 +2927,7 @@ body {
 }
 
 .history-tot-blk {
-  color: var(--color-status-purple, #c084fc);
+  color: var(--color-status-purple);
   font-weight: 700;
 }
 
