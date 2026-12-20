@@ -183,8 +183,66 @@
    * Handles both clean single-column lines and pdf.js two-column interleaved text
    * (where Inbound and Outbound columns are merged on the same horizontal line).
    */
+  /**
+   * Long names wrap over 4+ lines in the PDF, vertically centred on the crew row. pdf.js merges the
+   * name lines nearest the row into it, but the outer ones come out as lines of their own, e.g.
+   *   KHAIREN
+   *   MH1438 2361823 HAMEZAN BIN KHAIRUL FO OP KUL SIGNING ON
+   *   ANNUWAR
+   * Fold those orphan lines back into their row before the text is flattened. A centred name has as
+   * many orphan lines below its row as above, so each row claims below it as many as it had above;
+   * a name still ending in BIN / BINTI / AP / AL always takes the next line. Only applies to lines
+   * that are a single crew row or a pure name fragment; interleaved two-column text is left as is.
+   */
+  function foldWrappedNameLines(sectionText) {
+    const ROW = /^([A-Z]{2}\d{2,4}[A-Z]?\s+\d{5,8}\s+)([A-Z'.\-\s]*?)\s*\b((?:CAPT|CPT|FO|SFO|SO|LS|FS|CSS|IFS|ICC|IFM|CC|FA|CA|SS|CS|PUR|SCC|TRI|TRE)\s+[A-Z]{2,4}\s+[A-Z]{3}\s+SIGNING\s+(?:ON|OFF))\s*$/i;
+    const NAME_ONLY = /^[A-Z][A-Z'.\-]*(?:\s+[A-Z][A-Z'.\-]*){0,4}$/;
+    const NOT_NAME = /\b(?:Inbound|Outbound|Item|Name|Rank|Report|SIGNING|Arrives|Departs)\b/i;
+    const OPEN_END = /\b(?:BIN|BINTI|BT|AP|AL|A\/P|A\/L|VAN|DE|DA)$/i;
+    const lines = String(sectionText).replace(/\r\n/g, '\n').split('\n');
+    const out = [];
+    let prev = null; // { idx, claim }
+    let pending = [];
+    const build = (r) => `${r.lead}${[...r.prefix, r.name, ...r.suffix].filter(Boolean).join(' ')} ${r.tail}`;
+    const flushPending = () => {
+      if (!pending.length) return;
+      if (prev) {
+        prev.row.suffix.push(...pending.map((x) => x.text));
+        out[prev.idx] = build(prev.row);
+      } else out.push(...pending.map((x) => x.raw));
+      pending = [];
+    };
+    lines.forEach((raw) => {
+      const t = raw.replace(/\s+/g, ' ').trim();
+      const m = t.match(ROW);
+      if (m) {
+        const row = { lead: m[1], name: m[2].trim(), tail: m[3], prefix: pending.map((x) => x.text), suffix: [] };
+        pending = [];
+        out.push(build(row));
+        prev = { idx: out.length - 1, row, claim: row.prefix.length };
+        return;
+      }
+      if (t && NAME_ONLY.test(t) && !NOT_NAME.test(t)) {
+        const curName = prev ? [...prev.row.prefix, prev.row.name, ...prev.row.suffix].join(' ') : '';
+        if (prev && (prev.claim > 0 || (OPEN_END.test(curName) && !pending.length))) {
+          prev.claim = Math.max(0, prev.claim - 1);
+          prev.row.suffix.push(t);
+          out[prev.idx] = build(prev.row);
+        } else pending.push({ text: t, raw });
+        return;
+      }
+      // Header, footer or anything else ends the block: leftover fragments finish the last row
+      flushPending();
+      prev = null;
+      out.push(raw);
+    });
+    flushPending();
+    return out.join('\n');
+  }
+
   function parseCrewRosterSection(sectionText) {
     if (!sectionText || !sectionText.trim()) return [];
+    sectionText = foldWrappedNameLines(sectionText);
 
     // Strip header line(s) and footer
     let body = sectionText
