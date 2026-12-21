@@ -41,7 +41,7 @@
     { key: 'A2', label: 'A2', door: 'Addl 2', required: false }
   ];
 
-  const DECK_RANKS = new Set(['CAPT', 'CPT', 'PIC', 'FO', 'SFO', 'SO', 'CMD', 'TRI', 'TRE', 'LTC']);
+  const DECK_RANKS = new Set(['CAPT', 'CPT', 'PIC', 'FO', 'SFO', 'SO', 'CMD', 'TRI', 'TRE', 'LTC', 'CDT']);
   const ICC_RANKS = new Set(['LS', 'CSS', 'IFS', 'ICC', 'IFM', 'PUR', 'SCC', 'CS']);
   const CABIN_RANKS = new Set(['LS', 'FS', 'CSS', 'IFS', 'ICC', 'IFM', 'CC', 'FA', 'CA', 'SS', 'CS', 'PUR', 'SCC']);
 
@@ -183,6 +183,9 @@
    * Handles both clean single-column lines and pdf.js two-column interleaved text
    * (where Inbound and Outbound columns are merged on the same horizontal line).
    */
+  /** "Crew On My Pairing" row: <STAFF_ID> <NAME> <RANK> <BASE> (no flight, no SIGNING ON/OFF). */
+  const PAIRING_ROW = /^(\d{5,8}\s+)([A-Z'.\/\-\s]*?)\s*\b([A-Z]{2,5}\s+[A-Z]{3})$/i;
+
   /**
    * Long names wrap over 4+ lines in the PDF, vertically centred on the crew row. pdf.js merges the
    * name lines nearest the row into it, but the outer ones come out as lines of their own, e.g.
@@ -195,8 +198,8 @@
    * that are a single crew row or a pure name fragment; interleaved two-column text is left as is.
    */
   function foldWrappedNameLines(sectionText) {
-    const ROW = /^([A-Z]{2}\d{2,4}[A-Z]?\s+\d{5,8}\s+)([A-Z'.\-\s]*?)\s*\b((?:CAPT|CPT|FO|SFO|SO|LS|FS|CSS|IFS|ICC|IFM|CC|FA|CA|SS|CS|PUR|SCC|TRI|TRE)\s+[A-Z]{2,4}\s+[A-Z]{3}\s+SIGNING\s+(?:ON|OFF))\s*$/i;
-    const NAME_ONLY = /^[A-Z][A-Z'.\-]*(?:\s+[A-Z][A-Z'.\-]*){0,4}$/;
+    const ROW = /^([A-Z]{2}\d{2,4}[A-Z]?\s+\d{5,8}\s+)([A-Z'.\/\-\s]*?)\s*\b([A-Z]{2,5}\s+[A-Z]{2,4}\s+[A-Z]{3}\s+SIGNING\s+(?:ON|OFF))\s*$/i;
+    const NAME_ONLY = /^[A-Z][A-Z'.\/\-]*(?:\s+[A-Z][A-Z'.\/\-]*){0,4}$/;
     const NOT_NAME = /\b(?:Inbound|Outbound|Item|Name|Rank|Report|SIGNING|Arrives|Departs)\b/i;
     const OPEN_END = /\b(?:BIN|BINTI|BT|AP|AL|A\/P|A\/L|VAN|DE|DA)$/i;
     const lines = String(sectionText).replace(/\r\n/g, '\n').split('\n');
@@ -214,7 +217,7 @@
     };
     lines.forEach((raw) => {
       const t = raw.replace(/\s+/g, ' ').trim();
-      const m = t.match(ROW);
+      const m = t.match(ROW) || t.match(PAIRING_ROW);
       if (m) {
         const row = { lead: m[1], name: m[2].trim(), tail: m[3], prefix: pending.map((x) => x.text), suffix: [] };
         pending = [];
@@ -240,9 +243,47 @@
     return out.join('\n');
   }
 
-  function parseCrewRosterSection(sectionText) {
+  /**
+   * Full crew list: the Inbound / Outbound tables plus "Crew On My Pairing" (crew who stay with the
+   * report owner for the whole pairing, often the FO, are listed only there).
+   */
+  function parseCrewRosterSection(sectionText, ownerStaffNo) {
     if (!sectionText || !sectionText.trim()) return [];
-    sectionText = foldWrappedNameLines(sectionText);
+    const pairingCrew = [];
+    const signingText = foldWrappedNameLines(sectionText)
+      .split('\n')
+      .filter((line) => {
+        const t = line.replace(/\s+/g, ' ').trim();
+        const m = t.match(PAIRING_ROW);
+        if (m) {
+          const [rank, base] = m[3].toUpperCase().split(' ');
+          pairingCrew.push({ id: m[1].trim(), name: cleanCrewName(m[2]), rank, base });
+          return false;
+        }
+        return !/^#*\s*Crew On My Pairing\b/i.test(t) && !/^ID Name Rank Base$/i.test(t);
+      })
+      .join('\n');
+    const roster = parseSigningCrew(signingText);
+    pairingCrew.forEach((c) => {
+      if (c.id === ownerStaffNo || roster.some((r) => r.id === c.id)) return;
+      roster.push({
+        id: c.id,
+        name: c.name || `CREW ${c.id}`,
+        rank: c.rank,
+        wt: '',
+        base: c.base,
+        signOnFlight: '',
+        signOffFlight: '',
+        role: DECK_RANKS.has(c.rank) ? 'deck' : 'cabin',
+        isIcc: ICC_RANKS.has(c.rank)
+      });
+    });
+    return roster;
+  }
+
+  /** Crew in the Inbound (SIGNING ON) / Outbound (SIGNING OFF) tables; names already folded. */
+  function parseSigningCrew(sectionText) {
+    if (!sectionText.trim()) return [];
 
     // Strip header line(s) and footer
     let body = sectionText
@@ -258,7 +299,8 @@
 
     // Match each structured crew record anchor:
     //   <FLIGHT> <STAFF_ID (5-8 digits)> <OPTIONAL MIDDLE NAME TOKENS> <RANK> <WT> <BASE> SIGNING (ON|OFF)
-    const entryRegex = /\b([A-Z]{2}\d{2,4}[A-Z]?)\s+(\d{5,8})\s+([A-Z'.\-\s]{0,60}?)\b(CAPT|CPT|FO|SFO|SO|LS|FS|CSS|IFS|ICC|IFM|CC|FA|CA|SS|CS|PUR|SCC|TRI|TRE)\s+([A-Z]{2,4})\s+([A-Z]{3})\s+SIGNING\s+(ON|OFF)\b/gi;
+    // The rank is taken by position, not from a list: an unlisted rank (e.g. CDT) used to drop the person.
+    const entryRegex = /\b([A-Z]{2}\d{2,4}[A-Z]?)\s+(\d{5,8})\s+([A-Z'.\/\-\s]{0,80}?)\b([A-Z]{2,5})\s+([A-Z]{2,4})\s+([A-Z]{3})\s+SIGNING\s+(ON|OFF)\b/gi;
 
     const matches = [];
     let m;
@@ -641,7 +683,7 @@
     }
 
     // 4. Parse Inbound / Outbound Crew Roster
-    const roster = parseCrewRosterSection(crewSectionText);
+    const roster = parseCrewRosterSection(crewSectionText, pilotStaffNo);
 
     // 5. Assign per-sector active Flight Deck & Cabin Crew (handling mid-day step-downs)
     const flightIndexMap = {};
@@ -681,6 +723,7 @@
               id: member.id,
               name: member.name,
               rank: member.rank,
+              wt: member.wt,
               isIcc: member.isIcc,
               signOnFlight: member.signOnFlight,
               signOffFlight: member.signOffFlight,
@@ -696,7 +739,7 @@
         }
 
         // Determine FO & ICC for this sector
-        const fo = activeDeck.find((c) => c.rank === 'FO' || c.rank === 'SFO') || activeDeck[0] || null;
+        const fo = activeDeck.find((c) => c.rank === 'FO' || c.rank === 'SFO') || activeDeck.find((c) => c.rank !== 'CDT' && c.wt !== 'OBS') || null;
         const icc = activeCabin.find((c) => c.isIcc) || activeCabin[0] || null;
 
         // Total crew on board = PIC (1) + other active deck crew + active cabin crew

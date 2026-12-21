@@ -6622,7 +6622,7 @@
         : null;
       const picDefaultKey = opCapt ? keyOf(opCapt) : ownerKey;
       const taken = new Set([picDefaultKey]);
-      const fo = crew.find((c) => !taken.has(keyOf(c)) && ['FO', 'SFO'].includes(String(c.rank).toUpperCase())) || crew.find((c) => !taken.has(keyOf(c)));
+      const fo = crew.find((c) => !taken.has(keyOf(c)) && ['FO', 'SFO'].includes(String(c.rank).toUpperCase())) || crew.find((c) => !taken.has(keyOf(c)) && String(c.rank).toUpperCase() !== 'CDT');
       if (fo) taken.add(keyOf(fo));
       const other = opCapt ? crew.find((c) => keyOf(c) === ownerKey) : crew.find((c) => !taken.has(keyOf(c)));
 
