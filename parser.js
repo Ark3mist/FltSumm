@@ -94,18 +94,18 @@
     // ICAO ATS Flight Plan strip: -(DEP)(EOBT) ... -(ARR)(EET)
     fplStrip: /\(FPL-[A-Z0-9]+-[A-Z]+[\s\S]{0,160}?-\s*([A-Z]{4})(\d{4})\b[\s\S]{0,600}?-\s*([A-Z]{4})(\d{4})\b/i,
 
-    // 4. Aircraft Registration (e.g., G-STBC, N789UA, D-AIMA, VH-OQA, REG/GSTBC)
+    // 4. Aircraft Registration (e.g., G-STBC, N789UA, D-AIMA, VH-OQA, REG/GSTBC, 9MMXW)
     registration: [
       /(?:A\/C\s*REG|ACFT\s*REG|REG(?:ISTRATION)?|TAIL(?:\s*NO)?|FIN\/REG)\s*[:./-]?\s*(?:\d+\s*\/\s*)?([A-Z0-9]{1,3}-[A-Z0-9]{2,5}|N[1-9]\d{0,4}[A-Z]{0,2}|JA\d{2,4}[A-Z0-9]{0,2}|HL\d{4})\b/i,
       /\bREG\/([A-Z0-9-]{4,8})\b/i,
-      // Unlabeled reg on the header line before "DEP:" (e.g., "9MMLR   DEP:   DEST:")
-      /^[^\S\n]*([A-Z0-9]{4,6})[^\S\n]+DEP\s*:/m,
+      // Lido mBriefing top bar: "MAS786/22  9MMXW  MAS786  WMKK (01:10) - VTSP (02:50)"
+      /\b[A-Z]{3}\s?\d{1,4}[A-Z]?\/\d{1,2}[^\S\n|]*\|?[^\S\n]*([A-Z0-9]{5,6})[^\S\n|]*\|?[^\S\n]*[A-Z]{3}\s?\d{1,4}\b/,
+      // Unlabeled reg on the header line before "DEP:" (e.g., "9MMLR   DEP:   DEST:", tolerating OCR box border "|")
+      /^[^\S\n]*[|[\]()]*[^\S\n]*([A-Z0-9]{4,6})[^\S\n]+DEP\s*:/m,
       // Same, with screenshot OCR noise before it (e.g., iPad sidebar "General 9MMXO   DEP:")
-      /\b(\d[A-Z][A-Z]{3,4})[^\S\n]+DEP\s*:/,
-      // Lido mBriefing top bar: "MAS2635/13  9MMXO  MAS2635  WBKL (10:00) - WMKK (12:30)"
-      /\b[A-Z]{3}\s?\d{1,4}[A-Z]?\/\d{1,2}[^\S\n]+([A-Z0-9]{5,6})[^\S\n]+[A-Z]{3}\s?\d{1,4}\b/,
+      /\b([0-9I1LGQSB][A-Z][A-Z]{3,4})[^\S\n]+DEP\s*:/,
       // Column-flow copy: callsign line, reg line, ICAO type line (e.g., "MAS 180\n9MMLR\nB738")
-      /^[^\S\n]*[A-Z]{3}[^\S\n]?\d{1,4}[A-Z]?[^\S\n]*\n[^\S\n]*([A-Z0-9]{4,6})[^\S\n]*\n[^\S\n]*[A-Z]\d{2,3}[A-Z0-9]?[^\S\n]*$/m,
+      /^[^\S\n]*[A-Z]{3}[^\S\n]?\d{1,4}[A-Z]?[^\S\n]*\n[^\S\n]*[|[\]()]*[^\S\n]*([A-Z0-9]{4,6})[^\S\n]*\n[^\S\n]*[A-Z]\d{2,3}[A-Z0-9]?[^\S\n]*$/m,
       /\b([A-Z]{1,2}-[A-Z]{3,5}|N[1-9]\d{2,4}[A-Z]{1,2})\b/
     ],
 
@@ -261,10 +261,27 @@
     'ZK', 'CC', 'LV', 'PR', 'PP', 'PT', 'XA', 'HK', 'OB', 'YV', 'TF', 'UK', 'EX', 'EK', 'UP'
   ]);
 
-  function normalizeRegistration(reg) {
-    const r = String(reg || '').toUpperCase().trim();
+  function normalizeRegistration(reg, opts) {
+    const r = String(reg || '').toUpperCase().trim().replace(/^[|[\]()]+|[|[\]()]+$/g, '');
+    if (!r) return '';
+    // On Malaysia Airlines OFPs (MH/MAS), OCR sometimes reads leading '9' as '0' or 'O' (e.g. 0MMXW, OMMXW -> 9M-MXW)
+    if (opts && opts.isMalaysia) {
+      const zeroO = r.match(/^[0O]M-?([A-Z]{3})$/);
+      if (zeroO) return `9M-${zeroO[1]}`;
+    }
+    // Standard unhyphenated 5-6 char registration with known 2-char ICAO prefix (e.g. 9MMXW -> 9M-MXW)
     if (/^[A-Z0-9]{5,6}$/.test(r) && REG_PREFIXES_2.has(r.slice(0, 2)) && /^[A-Z]{3,4}$/.test(r.slice(2))) {
       return `${r.slice(0, 2)}-${r.slice(2)}`;
+    }
+    // OCR box-border vertical bar merged as I/1/L before a valid 2-char prefix reg (e.g. I9MMXW -> 9M-MXW)
+    const borderMerged = r.match(/^[I1L]([A-Z0-9]{2})([A-Z]{3})$/);
+    if (borderMerged && REG_PREFIXES_2.has(borderMerged[1])) {
+      return `${borderMerged[1]}-${borderMerged[2]}`;
+    }
+    // OCR digit-'9' confusions on 9M registrations (IM, 1M, LM, GM, QM, SM, BM, 0M are not valid ICAO 2-char prefixes)
+    const nineM = r.match(/^[I1LGQSB0]M-?([A-Z]{3})$/);
+    if (nineM) {
+      return `9M-${nineM[1]}`;
     }
     return r;
   }
@@ -387,10 +404,17 @@
     }
 
     // 4. Aircraft Registration
+    const isMalaysiaFlight = /^(?:MH|MAS)\d/i.test(extracted.flightNumber || '');
+    const isRecognizedReg = (r) =>
+      /^[A-Z0-9]{1,3}-[A-Z0-9]{2,5}$/.test(r) ||
+      /^N[1-9]\d{0,4}[A-Z]{0,2}$/.test(r) ||
+      /^JA\d{2,4}[A-Z0-9]{0,2}$/.test(r) ||
+      /^HL\d{4}$/.test(r);
+    let fallbackReg = '';
     for (const pattern of OFP_PATTERNS.registration) {
       const m = text.match(pattern);
       if (m && m[1]) {
-        const reg = normalizeRegistration(m[1]);
+        const reg = normalizeRegistration(m[1], { isMalaysia: isMalaysiaFlight });
         // Avoid accidentally matching flight numbers, airports or airport pairs
         if (
           /[A-Z]/.test(reg) &&
@@ -400,10 +424,16 @@
           reg !== extracted.arrIcao &&
           reg !== `${extracted.depIcao}-${extracted.arrIcao}`
         ) {
-          extracted.registration = reg;
-          break;
+          if (isRecognizedReg(reg)) {
+            extracted.registration = reg;
+            break;
+          }
+          if (!fallbackReg) fallbackReg = reg;
         }
       }
+    }
+    if (!extracted.registration && fallbackReg) {
+      extracted.registration = fallbackReg;
     }
 
     // 5. STD (Scheduled Off-Chocks)
