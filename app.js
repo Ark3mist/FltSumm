@@ -3843,6 +3843,8 @@
     }
 
     // 3. Departure Schedule Variance & Dynamic Delay Card
+    const depTransit = activeSectorTransit();
+    const extraDepDelay = transitAddlMins(depTransit, m.depVariance, m.isDepDelayed);
     dom.tileDepVariance.classList.toggle('is-delayed', m.isDepDelayed);
     if (m.depVariance === null) {
       dom.calcDepVariance.textContent = '--';
@@ -3850,6 +3852,10 @@
     } else if (m.depVariance > 0) {
       dom.calcDepVariance.textContent = `+${String(m.depVariance).padStart(2, '0')}m`;
       dom.calcDepSub.textContent = `Delayed vs STD ${state.std}Z`;
+      if (extraDepDelay > 0) {
+        dom.calcDepVariance.innerHTML += `<span class="delay-extra-badge">+${extraDepDelay}m addl</span>`;
+        dom.calcDepSub.textContent = `+${extraDepDelay}m in transit (plan ${formatMinutesHHMM(depTransit.schedMins)}) \u2022 STD ${state.std}Z`;
+      }
     } else if (m.depVariance === 0) {
       dom.calcDepVariance.textContent = 'ON TIME';
       dom.calcDepSub.textContent = `Exact STD ${state.std}Z`;
@@ -3860,9 +3866,11 @@
 
     if (isPlan('out') && m.depVariance !== null) dom.calcDepSub.textContent = 'OUT is planned (grey)';
     if (m.isDepDelayed) {
-      dom.depDelayPill.textContent = formatDelayDuration(m.depVariance);
+      dom.depDelayPill.innerHTML =
+        escapeHtml(formatDelayDuration(m.depVariance)) +
+        (extraDepDelay > 0 ? ` <span class="delay-addl-text">(+${extraDepDelay}m addl)</span>` : '');
     }
-    renderDelayChip(dom.depDelayChip, dom.groupOut, m.isDepDelayed, m.depVariance, state.depDelayRemarks);
+    renderDelayChip(dom.depDelayChip, dom.groupOut, m.isDepDelayed, m.depVariance, state.depDelayRemarks, extraDepDelay);
     const depOnTime = m.depVariance !== null && m.depVariance <= 0 && !isPlan('out');
     dom.groupOut.classList.toggle('is-ontime', depOnTime);
     dom.tileDepVariance.classList.toggle('is-ontime', depOnTime);
@@ -6987,6 +6995,8 @@
       return {
         label: `\u23F1 ${actStr}`,
         isActual: true,
+        schedMins,
+        overMins: schedMins !== null ? actualMins - schedMins : null,
         tooltip: `${aptPrefix}: ${actStr} (${detail})`
       };
     }
@@ -7003,6 +7013,23 @@
       isActual: false,
       tooltip: `${aptPrefix}: enter Sector IN & next Sector OUT`
     };
+  }
+
+  /**
+   * Minutes of departure delay added by the transit itself: actual transit over planned transit,
+   * capped at the delay vs STD. An early arrival with an on-time departure is a longer transit but
+   * no delay, so it counts as 0.
+   */
+  function transitAddlMins(trn, depVariance, depDelayed) {
+    if (!trn || !trn.isActual || trn.overMins === null || trn.overMins === undefined || !depDelayed) return 0;
+    return trn.overMins > 0 && trn.overMins < 720 ? Math.min(trn.overMins, depVariance) : 0;
+  }
+
+  /** Transit from the previous sector of the open duty into the sector being edited (null for the first). */
+  function activeSectorTransit() {
+    const day = dutyDay && Array.isArray(dutyDay.days) ? dutyDay.days[dutyDay.activeDayIndex] : null;
+    const idx = dutyDay ? dutyDay.activeSectorIndex : 0;
+    return day && idx > 0 && day.sectors[idx - 1] ? computeSectorTransit(day.sectors[idx - 1], state) : null;
   }
 
   function renderDutyDayStrip() {
@@ -7063,7 +7090,14 @@
         let connectorHtml = '';
         if (idx > 0) {
           const trn = computeSectorTransit(day.sectors[idx - 1], sec);
-          connectorHtml = `<span class="sector-transit-conn mono${trn.isActual ? ' is-actual' : ''}" title="${escapeHtml(trn.tooltip)}" aria-label="${escapeHtml(trn.tooltip)}">
+          const trnCls = !trn.isActual
+            ? ''
+            : trn.overMins === null
+            ? ' is-actual'
+            : transitAddlMins(trn, m.depVariance, m.isDepDelayed) > 0
+            ? ' is-actual is-late'
+            : ' is-actual is-within';
+          connectorHtml = `<span class="sector-transit-conn mono${trnCls}" title="${escapeHtml(trn.tooltip)}" aria-label="${escapeHtml(trn.tooltip)}">
             <span class="sector-transit-line" aria-hidden="true"></span>
             <span class="sector-transit-chip">${escapeHtml(trn.label)}</span>
             <span class="sector-transit-line" aria-hidden="true"></span>

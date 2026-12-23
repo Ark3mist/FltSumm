@@ -51,6 +51,9 @@
   --color-status-caution: #F59E0B;
   --color-status-caution-bg: rgba(245, 158, 11, 0.12);
   --color-status-caution-border: rgba(245, 158, 11, 0.5);
+  --color-transit-late: #FACC15;
+  --color-transit-late-bg: rgba(250, 204, 21, 0.16);
+  --color-transit-late-border: rgba(250, 204, 21, 0.6);
   --color-text-on-caution: #1A1002;
 
   /* FTL limits (Max FDP / Latest On-Chock) */
@@ -108,6 +111,9 @@
   --color-status-caution: #92400E;
   --color-status-caution-bg: rgba(180, 83, 9, 0.1);
   --color-status-caution-border: rgba(180, 83, 9, 0.5);
+  --color-transit-late: #713F12;
+  --color-transit-late-bg: #FEF08A;
+  --color-transit-late-border: #CA8A04;
   --color-text-on-caution: #FFFBEB;
 
   --color-status-fdp: #9D174D;
@@ -3596,6 +3602,19 @@ body {
   background: var(--color-status-advisory-bg);
   color: var(--color-status-advisory);
   font-weight: 700;
+}
+
+/* Actual transit vs planned: green = no delay added, yellow = transit added to the departure delay */
+.sector-transit-conn.is-within .sector-transit-chip {
+  border-color: var(--color-status-nominal-border);
+  background: var(--color-status-nominal-bg);
+  color: var(--color-status-nominal);
+}
+
+.sector-transit-conn.is-late .sector-transit-chip {
+  border-color: var(--color-transit-late-border);
+  background: var(--color-transit-late-bg);
+  color: var(--color-transit-late);
 }
 
 /* ==========================================================================
