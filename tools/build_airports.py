@@ -35,6 +35,11 @@ with open(src, newline='', encoding='utf-8') as f:
             keep[code] = (rank, entry)
         counts[t] = counts.get(t, 0) + 1
 data = {k: v[1] for k, v in sorted(keep.items())}
+# City as announced to passengers, where OurAirports lists the local municipality instead
+CITY_OVERRIDES = {'WMKK': 'Kuala Lumpur'}  # OurAirports: Sepang
+for code, city in CITY_OVERRIDES.items():
+    if code in data:
+        data[code][1] = city
 js = ("/**\n * FltSumm — ICAO airport name & coordinate lookup (offline).\n"
       " * Source: OurAirports open data (https://ourairports.com/data/), public domain.\n"
       " * Scope: large & medium airports, plus small airports with scheduled service, that have a 4-letter ICAO code.\n"
