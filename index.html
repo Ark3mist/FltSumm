@@ -499,13 +499,13 @@
         <div class="pa-airports">
           <div class="pa-apt">
             <span class="pa-fact-label">From</span>
-            <span class="pa-apt-name" id="pa-dep-name">--</span>
+            <button type="button" class="pa-apt-edit" id="pa-dep-edit" title="Edit departure airport name"><span class="pa-apt-name" id="pa-dep-name">--</span><svg class="pa-apt-pen" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
             <span class="pa-apt-code mono" id="pa-dep-code"></span>
           </div>
           <span class="pa-apt-arrow" aria-hidden="true">&rarr;</span>
           <div class="pa-apt">
             <span class="pa-fact-label">To</span>
-            <span class="pa-apt-name" id="pa-arr-name">--</span>
+            <button type="button" class="pa-apt-edit" id="pa-arr-edit" title="Edit destination airport name"><span class="pa-apt-name" id="pa-arr-name">--</span><svg class="pa-apt-pen" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
             <span class="pa-apt-code mono" id="pa-arr-code"></span>
           </div>
         </div>
@@ -1718,6 +1718,27 @@
         <button type="button" class="btn btn-lg" data-sync-close>Cancel</button>
       </div>
     </div>
+  </div>
+
+  <!-- Edit airport name (flight card From / To) -->
+  <div class="choice-modal" id="airport-edit-modal" hidden>
+    <div class="choice-modal-backdrop" data-airport-close></div>
+    <form class="choice-modal-panel" id="airport-edit-form" role="dialog" aria-modal="true" aria-labelledby="airport-edit-title" novalidate>
+      <h3 class="choice-modal-title" id="airport-edit-title">Edit Airport Name</h3>
+      <div class="field-group">
+        <label class="field-label" for="airport-edit-name">Airport name</label>
+        <input type="text" id="airport-edit-name" class="input-control" maxlength="60" autocomplete="off" autocapitalize="words" spellcheck="false">
+      </div>
+      <div class="field-group">
+        <label class="field-label" for="airport-edit-city">City (used in announcements)</label>
+        <input type="text" id="airport-edit-city" class="input-control" maxlength="40" autocomplete="off" autocapitalize="words" spellcheck="false">
+      </div>
+      <div class="choice-modal-actions">
+        <button type="submit" class="btn btn-lg btn-primary" id="btn-airport-save">Save</button>
+        <button type="button" class="btn btn-lg" id="btn-airport-reset" hidden>Use Original</button>
+        <button type="button" class="btn btn-lg" data-airport-close>Cancel</button>
+      </div>
+    </form>
   </div>
 
   <!-- New Sector dialog: keep or clear crew names -->

@@ -7012,3 +7012,46 @@ input.ms-time.is-invalid {
   min-height: 44px;
   margin-top: 0.25rem;
 }
+
+/* Flight card: tap the airport name to edit it (44px touch area without growing the card) */
+.pa-apt-edit {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  align-self: flex-start;
+}
+
+.pa-apt-edit::after {
+  content: '';
+  position: absolute;
+  inset: 50% -6px auto -6px;
+  height: 44px;
+  transform: translateY(-50%);
+}
+
+.pa-apt-edit .pa-apt-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.pa-apt-pen {
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+  color: var(--color-text-muted);
+}
+
+#airport-edit-form .input-control {
+  font-size: 16px;
+  min-height: 44px;
+}

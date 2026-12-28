@@ -1780,8 +1780,105 @@
 
   /** ICAO -> { name, city, iata, country, lat, lon } from the bundled OurAirports table (airports.js). */
   function airportInfo(icao) {
-    const a = icao && window.AIRPORTS ? window.AIRPORTS[String(icao).toUpperCase()] : null;
-    return a ? { name: a[0], city: a[1], iata: a[2], country: a[3], lat: a[4], lon: a[5] } : null;
+    const code = String(icao || '').toUpperCase();
+    const a = code && window.AIRPORTS ? window.AIRPORTS[code] : null;
+    const own = Object.prototype.hasOwnProperty.call(airportNames, code) ? airportNames[code] : null;
+    if (!a && !own) return null;
+    const info = a
+      ? { name: a[0], city: a[1], iata: a[2], country: a[3], lat: a[4], lon: a[5] }
+      : { name: '', city: '', iata: '', country: '', lat: null, lon: null };
+    if (own && own.name) info.name = own.name;
+    if (own && own.city) info.city = own.city;
+    return info;
+  }
+
+  /* User's own airport / city names: { ICAO: { name?, city? } }. Only differences from the database are kept. */
+  const AIRPORT_NAMES_KEY = 'fltsumm_airport_names_v1';
+  let airportNames = {};
+  let airportEditIcao = '';
+
+  function loadAirportNames() {
+    const saved = readJsonKey(AIRPORT_NAMES_KEY);
+    airportNames = {};
+    if (!saved || typeof saved !== 'object') return;
+    Object.keys(saved).forEach((k) => {
+      const v = saved[k];
+      if (!/^[A-Z]{4}$/.test(k) || !v || typeof v !== 'object') return;
+      const rec = {};
+      if (typeof v.name === 'string' && v.name.trim()) rec.name = v.name.trim();
+      if (typeof v.city === 'string' && v.city.trim()) rec.city = v.city.trim();
+      if (rec.name || rec.city) airportNames[k] = rec;
+    });
+  }
+
+  function openAirportEdit(icao) {
+    const code = String(icao || '').toUpperCase();
+    if (!/^[A-Z]{4}$/.test(code)) {
+      showToast('Enter the route (ICAO) first.');
+      return;
+    }
+    airportEditIcao = code;
+    const info = airportInfo(code) || {};
+    const db = (window.AIRPORTS && window.AIRPORTS[code]) || null;
+    document.getElementById('airport-edit-title').textContent = `Edit Airport Name \u2022 ${[code, info.iata].filter(Boolean).join(' / ')}`;
+    const nameEl = document.getElementById('airport-edit-name');
+    const cityEl = document.getElementById('airport-edit-city');
+    nameEl.value = info.name || '';
+    cityEl.value = info.city || '';
+    nameEl.placeholder = (db && db[0]) || 'Airport name';
+    cityEl.placeholder = (db && db[1]) || 'City';
+    document.getElementById('btn-airport-reset').hidden = !airportNames[code];
+    document.getElementById('airport-edit-modal').hidden = false;
+    setTimeout(() => nameEl.focus(), 0);
+  }
+
+  function saveAirportEdit(reset) {
+    const code = airportEditIcao;
+    const db = (window.AIRPORTS && window.AIRPORTS[code]) || ['', ''];
+    const val = (id) => document.getElementById(id).value.replace(/\s+/g, ' ').trim();
+    const rec = {};
+    if (!reset) {
+      const name = val('airport-edit-name');
+      const city = val('airport-edit-city');
+      if (name && name !== db[0]) rec.name = name;
+      if (city && city !== db[1]) rec.city = city;
+    }
+    const next = Object.assign({}, airportNames);
+    if (rec.name || rec.city) next[code] = rec;
+    else delete next[code];
+    try {
+      localStorage.setItem(AIRPORT_NAMES_KEY, JSON.stringify(next));
+    } catch (err) {
+      showToast('Could not save the airport name (storage full?).');
+      return;
+    }
+    airportNames = next;
+    document.getElementById('airport-edit-modal').hidden = true;
+    renderPACard();
+    showToast(next[code] ? `${code} name saved for every flight.` : `${code} uses the original name.`);
+  }
+
+  function bindAirportEdit() {
+    const modal = document.getElementById('airport-edit-modal');
+    const dep = document.getElementById('pa-dep-edit');
+    const arr = document.getElementById('pa-arr-edit');
+    if (!modal || !dep || !arr) return;
+    dep.addEventListener('click', () => openAirportEdit(state.depIcao));
+    arr.addEventListener('click', () => openAirportEdit(state.arrIcao));
+    modal.addEventListener('click', (e) => {
+      if (e.target.closest('[data-airport-close]')) modal.hidden = true;
+      else if (e.target.closest('#btn-airport-reset')) saveAirportEdit(true);
+    });
+    document.getElementById('airport-edit-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      saveAirportEdit(false);
+    });
+    modal.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        modal.hidden = true;
+      }
+    });
   }
 
   /** Great Circle direct distance in NM between two ICAO airports using Haversine formula. */
@@ -1930,7 +2027,7 @@
       nameEl.classList.add('is-unknown');
       codeEl.textContent = '';
     } else if (info) {
-      nameEl.textContent = info.name;
+      nameEl.textContent = info.name || info.city;
       nameEl.classList.remove('is-unknown');
       const codeStr = [icao, info.iata].filter(Boolean).join(' / ');
       const offsetMins = resolveAirportUtcOffsetMins(icao, explicitOffsetMins, state.date);
@@ -10058,6 +10155,7 @@
     initTheme();
     populateDelaySelects();
     loadPAPrefs();
+    loadAirportNames();
     populatePAAnnouncementControls();
     loadSettings();
     syncSettingsUI();
@@ -10080,6 +10178,7 @@
     bindRangeSummary();
     bindHistoryShare();
     bindDutyRestore();
+    bindAirportEdit();
     if (window.RosterApp) {
       try {
         window.RosterApp.init({
