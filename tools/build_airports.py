@@ -36,7 +36,21 @@ with open(src, newline='', encoding='utf-8') as f:
         counts[t] = counts.get(t, 0) + 1
 data = {k: v[1] for k, v in sorted(keep.items())}
 # City as announced to passengers, where OurAirports lists the local municipality instead
-CITY_OVERRIDES = {'WMKK': 'Kuala Lumpur'}  # OurAirports: Sepang
+CITY_OVERRIDES = {
+    'WMKK': 'Kuala Lumpur',
+    'WADD': 'Denpasar, Bali',
+    'WIMM': 'Medan',
+    'VVNB': 'Hanoi',
+    'VDPP': 'Phnom Penh',
+    'VDTI': 'Phnom Penh',
+    'RPLL': 'Manila',
+    'ZGGG': 'Guangzhou',
+    'ZSPD': 'Shanghai',
+    'RCTP': 'Taipei',
+    'RJAA': 'Tokyo',
+    'YSSY': 'Sydney',
+    'LFPG': 'Paris',
+}
 for code, city in CITY_OVERRIDES.items():
     if code in data:
         data[code][1] = city
