@@ -686,7 +686,7 @@
             best.h.used = true;
             out.histIdx.add(best.h.hi);
             const hs = best.h.s;
-            sec.mine = { outMs: hs.outMs, inMs: hs.inMs, blockMins: hs.blockMins, arr: toIata(hs.arr) };
+            sec.mine = { outMs: hs.outMs, inMs: hs.inMs, blockMins: hs.blockMins, arr: toIata(hs.arr), ref: hs.ref };
             sec.status = 'logged';
             sec.crew = hs.crew || [];
             if (sec.mine.arr && sec.mine.arr !== s.arr) sec.flags.push({ level: 'caution', text: `diverted to ${sec.mine.arr}` });
@@ -726,7 +726,7 @@
         dep: toIata(h.s.dep),
         arr: toIata(h.s.arr),
         date: h.hd.date,
-        mine: { outMs: h.s.outMs, inMs: h.s.inMs, blockMins: h.s.blockMins, arr: toIata(h.s.arr) },
+        mine: { outMs: h.s.outMs, inMs: h.s.inMs, blockMins: h.s.blockMins, arr: toIata(h.s.arr), ref: h.s.ref },
         status: 'unrostered',
         crew: h.s.crew || [],
         flags: [{ level: 'caution', text: 'not on the roster' }]
@@ -753,7 +753,7 @@
           arr: toIata(s.arr),
           date: hd.date,
           wt: s.wt || '',
-          mine: { outMs: s.outMs, inMs: s.inMs, blockMins: s.blockMins, arr: toIata(s.arr) },
+          mine: { outMs: s.outMs, inMs: s.inMs, blockMins: s.blockMins, arr: toIata(s.arr), ref: s.ref },
           status: 'logged',
           crew: s.crew || [],
           flags: []

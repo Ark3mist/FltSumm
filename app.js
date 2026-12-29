@@ -3497,6 +3497,7 @@
         const parsed = JSON.parse(idbHistRaw);
         if (Array.isArray(parsed) && parsed.length > historyRecords.length) {
           historyRecords = parsed;
+          normaliseHistoryDates();
           changed = true;
         }
       }
@@ -3686,6 +3687,7 @@
     } catch (err) {
       historyRecords = [];
     }
+    normaliseHistoryDates(); // in memory; saved with the next History change
   }
 
   /** History keeps the logged figures, not the raw OFP / crew report text (largest field, never re-read). */
@@ -3697,7 +3699,64 @@
     return out;
   }
 
+  /**
+   * Crew Trip Report sectors carry the LOCAL duty date, but a record's date is the UTC date of
+   * departure: MH1384 on 11 Dec at 07:55 LT leaves at 23:55Z on 10 Dec. Left as is, that sector sorts
+   * last in its duty and stretches it by a day. For each crew-report duty, pick the UTC dates that
+   * make one continuous duty; if that does not decide it, the first sector leaves on the duty's local date.
+   */
+  function normaliseHistoryDates() {
+    const groups = new Map();
+    historyRecords.forEach((r) => {
+      if (!r || r.dutySource !== 'crew_report' || !r.dutyGroupId || !/^\d{4}-\d{2}-\d{2}$/.test(r.date || '')) return;
+      if (!isValidHHMM(r.out || r.std)) return;
+      if (!groups.has(r.dutyGroupId)) groups.set(r.dutyGroupId, []);
+      groups.get(r.dutyGroupId).push(r);
+    });
+    let changed = 0;
+    groups.forEach((recs) => {
+      if (recs.length > 10) return;
+      const items = recs.map((r) => {
+        const out = hhmmToMinutes(r.out || r.std);
+        const inn = hhmmToMinutes(r.in || r.sta);
+        const off = resolveAirportUtcOffsetMins(r.depIcao, r.depTzOffsetMins, r.date);
+        const local = out + (Number.isFinite(off) ? off : 0);
+        const shift = local >= 1440 ? 1 : local < 0 ? -1 : 0; // local date minus UTC date
+        const base = Date.parse(`${r.date}T00:00:00Z`) / 60000;
+        return { r, out, len: inn === null ? 0 : (inn - out + 1440) % 1440, shift, base };
+      });
+      const amb = items.filter((x) => x.shift !== 0);
+      if (!amb.length) return;
+      const lbl = String(recs[0].dutyLabel || '').match(/(\d{2})\/(\d{2})\/(\d{4})/);
+      const dutyDate = (recs.find((r) => r.dutyDate) || {}).dutyDate || (lbl ? `${lbl[3]}-${lbl[2]}-${lbl[1]}` : '');
+      let best = null;
+      for (let mask = 0; mask < 1 << amb.length; mask++) {
+        const pos = items
+          .map((x) => {
+            const k = amb.indexOf(x);
+            const day = k >= 0 && mask & (1 << k) ? -x.shift : 0;
+            const start = x.base + day * 1440 + x.out;
+            return { x, day, start, end: start + x.len };
+          })
+          .sort((a, b) => a.start - b.start);
+        const overlap = pos.some((p, i) => i > 0 && p.start < pos[i - 1].end);
+        const span = Math.max(...pos.map((p) => p.end)) - pos[0].start;
+        const firstLocal = new Date((pos[0].start + (pos[0].x.shift ? pos[0].x.shift * 1440 : 0)) * 60000).toISOString().slice(0, 10);
+        const score = [overlap ? 1 : 0, span, dutyDate && firstLocal !== dutyDate ? 1 : 0, pos.filter((p) => p.day).length];
+        const cmp = best ? score.map((v, i) => v - best.score[i]).find((v) => v !== 0) || 0 : -1;
+        if (cmp < 0) best = { score, pos };
+      }
+      best.pos.forEach((p) => {
+        if (!p.day) return;
+        p.x.r.date = new Date((p.x.base + p.day * 1440) * 60000).toISOString().slice(0, 10);
+        changed++;
+      });
+    });
+    return changed;
+  }
+
   function saveHistory() {
+    normaliseHistoryDates();
     const serialized = JSON.stringify(historyRecords);
     const estBytes = serialized.length * 2;
     if (estBytes > STORAGE_LIMIT_BYTES) {
@@ -4346,6 +4405,7 @@
       state.dutyFleet = dutyDay.fleet || '';
       state.dutyBase = dutyDay.base || '';
       state.dutyPairing = dutyDay.pairing || '';
+      state.dutyDate = activeDay.date || '';
     }
 
     // Save snapshot into Flight History (update existing recordId if edited, else unshift)
@@ -8784,7 +8844,8 @@
         const m = computeDerivedMetrics(sec);
         return {
           flt: sec.flightNumber,
-          wt: sec.ownerDuty === 'OBS' ? 'OBS' : '',
+          ref: sec.recordId,
+          wt: sec.ownerDuty || '',
           dep: sec.depIata || sec.depIcao,
           arr: sec.arrIata || sec.arrIcao,
           stdMs,
@@ -9010,6 +9071,379 @@
     if (rsShare) rsShare.addEventListener('click', () => rangeSummaryCurrent && shareHistory(rangeSummaryCurrent.fromIso, rangeSummaryCurrent.toIso));
     const rsFtl = document.getElementById('btn-rs-ftl');
     if (rsFtl) rsFtl.addEventListener('click', rangeLoadIntoFtl);
+  }
+
+  /* ========================================================================
+     Pilot logbook export (month): PDF + CSV. A personal copy to check the company eLOGBOOK against.
+     Hours logged = block time. Capacity is never guessed for LT (line training) sectors: the user
+     says once what LT means for them, and can change any sector.
+     ======================================================================== */
+  const LOGBOOK_KEY = 'fltsumm_logbook_v1';
+  const LB_CAPS = ['P1', 'P1US', 'P2', 'OBS'];
+  let lbPrefs = { basis: 'local', lt: '', crew: true, roster: false, caps: {} };
+  let lbCurrent = null;
+
+  function loadLogbookPrefs() {
+    const p = readJsonKey(LOGBOOK_KEY);
+    if (!p || typeof p !== 'object') return;
+    lbPrefs = {
+      basis: p.basis === 'utc' ? 'utc' : 'local',
+      lt: LB_CAPS.includes(p.lt) ? p.lt : '',
+      crew: p.crew !== false,
+      roster: !!p.roster,
+      caps: p.caps && typeof p.caps === 'object' ? p.caps : {}
+    };
+  }
+
+  function saveLogbookPrefs() {
+    try {
+      localStorage.setItem(LOGBOOK_KEY, JSON.stringify(lbPrefs));
+    } catch (err) {
+      showToast('Could not save logbook choices (storage full?).');
+    }
+  }
+
+  function lbAircraftType(code) {
+    const c = String(code || '').toUpperCase().replace(/T$/, '');
+    if (/^(738|73H|B738|B737|737)$/.test(c)) return 'B738';
+    if (/^(7M8|B38M|38M)$/.test(c)) return 'B38M';
+    const wide = c.match(/^A?(332|333|339|359)$/);
+    return wide ? `A${wide[1]}` : c;
+  }
+
+  /** Every sector up to now: closed flights from History, plus rostered ones not closed here. */
+  function logbookSectors() {
+    const E = window.RosterEngine;
+    const now = Date.now();
+    let timeline = [];
+    let owner = null;
+    try {
+      const store = E.loadStore();
+      timeline = E.buildTimeline(now);
+      const months = Object.keys(store.rosters || {}).sort();
+      owner = months.length ? store.rosters[months[months.length - 1]].owner : null;
+    } catch (err) {
+      console.warn('Logbook: roster unavailable', err);
+    }
+    const ownIds = new Set(rosterOwnerStaffNos());
+    if (owner && owner.staffNo) ownIds.add(String(owner.staffNo));
+    const byRef = new Map();
+    timeline.forEach((d) => d.sectors.forEach((s) => s.mine && s.mine.ref && byRef.set(s.mine.ref, { d, s })));
+    const icaoOf = (iata) => (window.CrewReportParser ? window.CrewReportParser.resolveIcaoFromIata(iata) : '') || '';
+    const iataOf = (icao) => (airportInfo(icao) || {}).iata || icao || '';
+    const localDate = (ms, icao) => {
+      const off = resolveAirportUtcOffsetMins(icao, null, new Date(ms).toISOString().slice(0, 10));
+      return new Date(ms + (Number.isFinite(off) ? off : 0) * 60000).toISOString().slice(0, 10);
+    };
+    const rows = [];
+    const cap = (row) => {
+      const set = lbPrefs.caps[row.key];
+      if (LB_CAPS.includes(set)) return set;
+      if (row.wt === 'OBS') return 'OBS';
+      if (row.wt === 'LT') return lbPrefs.lt;
+      if (row.own === 'other') return 'OBS';
+      if (row.own === 'fo') return 'P2';
+      if (row.own === 'pic') return 'P1';
+      if (row.wt === 'OP' && owner && /^(CAPT|CPT)$/.test(owner.rank || '')) return 'P1';
+      if (row.wt === 'OP' && owner && /^(FO|SFO|SO)$/.test(owner.rank || '')) return 'P2';
+      return '';
+    };
+    const finish = (row) => {
+      row.dateUtc = new Date(row.depMs).toISOString().slice(0, 10);
+      row.dateLocal = localDate(row.depMs, row.depIcao);
+      row.cap = cap(row);
+      rows.push(row);
+    };
+    historyRecords.forEach((r) => {
+      if (!r) return;
+      const depMs = utcMsNear(r.date, r.out || r.std, null);
+      if (!Number.isFinite(depMs)) return;
+      const hit = byRef.get(r.recordId);
+      const m = computeDerivedMetrics(r);
+      const mine = (id) => id && ownIds.has(String(id));
+      const own = mine(r.picStaffNo) ? 'pic' : mine(r.foStaffNo) ? 'fo' : mine(r.thirdCrewStaffNo) ? 'other' : '';
+      const crew = [[r.picStaffNo, r.picName], [r.foStaffNo, r.foName], [r.thirdCrewStaffNo, r.thirdCrewName]].filter(([id, n]) => n && !mine(id)).map(([, n]) => n);
+      const issues = [];
+      if (!r.registration) issues.push('no registration');
+      if (!isValidHHMM(r.out) || !isValidHHMM(r.in)) issues.push('OUT / IN missing');
+      if (!isValidHHMM(r.off) || !isValidHHMM(r.on)) issues.push('OFF / ON missing');
+      if (hit) hit.s.flags.filter((f) => /vs company|diverted/.test(f.text)).forEach((f) => issues.push(f.text));
+      finish({
+        key: r.recordId, src: 'closed', depMs, flt: r.flightNumber || '', reg: r.registration || '',
+        type: lbAircraftType((hit && hit.s.ac) || r.dutyFleet), depIcao: r.depIcao || '', dep: r.depIata || iataOf(r.depIcao), arr: r.arrIata || iataOf(r.arrIcao),
+        out: r.out || '', off: r.off || '', on: r.on || '', in: r.in || '',
+        block: isValidHHMM(r.out) && isValidHHMM(r.in) ? m.blockMins : null, flight: isValidHHMM(r.off) && isValidHHMM(r.on) ? m.flightMins : null,
+        wt: (hit && hit.s.wt) || r.ownerDuty || '', own, crew, issues
+      });
+    });
+    timeline.forEach((d) => {
+      if (d.kind !== 'flight' || d.historyOnly) return;
+      d.sectors.forEach((s) => {
+        if (s.mine || s.status === 'cancelled') return;
+        const t = s.companyTimes || { depMs: s.rosterDepMs, arrMs: s.rosterArrMs };
+        if (!Number.isFinite(t.depMs) || !Number.isFinite(t.arrMs) || t.arrMs > now) return;
+        const hh = (ms) => new Date(ms).toISOString().slice(11, 16);
+        const depIcao = icaoOf(s.dep);
+        finish({
+          key: s.key, src: s.companyTimes ? 'roster actual' : 'roster plan', depMs: t.depMs, flt: s.flt, reg: '', type: lbAircraftType(s.ac),
+          depIcao, dep: s.dep, arr: s.arr, out: hh(t.depMs), off: '', on: '', in: hh(t.arrMs), block: Math.round((t.arrMs - t.depMs) / 60000), flight: null,
+          wt: s.wt || '', own: '', crew: [], issues: ['not closed in the app']
+        });
+      });
+    });
+    rows.sort((a, b) => a.depMs - b.depMs);
+    return { rows, owner };
+  }
+
+  function buildLogbook(month) {
+    const { rows, owner } = logbookSectors();
+    const dateOf = (r) => (lbPrefs.basis === 'utc' ? r.dateUtc : r.dateLocal);
+    rows.forEach((r) => (r.date = dateOf(r)));
+    const months = [...new Set(rows.map((r) => r.date.slice(0, 7)))].sort().reverse();
+    const mk = months.includes(month) ? month : months[0] || '';
+    const inMonth = rows.filter((r) => r.date.slice(0, 7) === mk);
+    const open = inMonth.filter((r) => r.src !== 'closed');
+    const list = inMonth.filter((r) => lbPrefs.roster || r.src === 'closed');
+    const seen = new Map();
+    list.forEach((r) => {
+      const k = `${r.flt}|${r.dep}|${r.dateUtc}`;
+      if (seen.has(k)) r.issues.push('duplicate');
+      seen.set(k, true);
+    });
+    const tot = { sectors: list.length, block: 0, flight: 0, P1: 0, P1US: 0, P2: 0, unset: 0, unsetMins: 0, obs: 0 };
+    list.forEach((r) => {
+      if (r.cap === 'OBS') {
+        tot.obs++;
+        return;
+      }
+      const b = Number.isFinite(r.block) ? r.block : 0;
+      tot.block += b;
+      tot.flight += Number.isFinite(r.flight) ? r.flight : 0;
+      if (r.cap) tot[r.cap] += b;
+      else {
+        tot.unset++;
+        tot.unsetMins += b;
+      }
+    });
+    const holder = owner && owner.name ? owner : { name: '', staffNo: '' };
+    return { month: mk, months, list, open, tot, holder, issues: list.filter((r) => r.issues.some((x) => x !== 'not closed in the app')) };
+  }
+
+  const lbMonthLabel = (mk) => (mk ? `${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][+mk.slice(5) - 1]} ${mk.slice(0, 4)}` : '');
+  /** Short list of the rostered flights still to close, by date. */
+  const lbOpenList = (open) => {
+    const names = open.slice(0, 6).map((r) => `${r.flt} (${+r.date.slice(8)}/${+r.date.slice(5, 7)})`);
+    return names.join(', ') + (open.length > 6 ? ` and ${open.length - 6} more` : '');
+  };
+  const lbHM = (m) => (Number.isFinite(m) ? formatMinutesHHMM(m) : '');
+
+  function renderLogbook() {
+    const box = document.getElementById('lb-body');
+    const sel = document.getElementById('lb-month');
+    if (!box || !sel) return;
+    const L = buildLogbook(sel.value);
+    lbCurrent = L;
+    sel.innerHTML = L.months.map((m) => `<option value="${m}"${m === L.month ? ' selected' : ''}>${lbMonthLabel(m)}</option>`).join('') || '<option value="">No flights yet</option>';
+    document.getElementById('lb-basis').value = lbPrefs.basis;
+    document.getElementById('lb-lt').value = lbPrefs.lt;
+    document.getElementById('lb-crew').checked = lbPrefs.crew;
+    document.getElementById('lb-roster').checked = lbPrefs.roster;
+    ['btn-lb-pdf', 'btn-lb-csv'].forEach((id) => (document.getElementById(id).disabled = !L.list.length));
+    const t = L.tot;
+    const warn = [];
+    if (t.unset) warn.push(`${t.unset} sector${t.unset === 1 ? ' has' : 's have'} no capacity (${lbHM(t.unsetMins)}). ${L.list.some((r) => !r.cap && r.wt === 'LT') ? 'Choose what LT means for you above, or set each sector.' : 'Set each one below.'}`);
+    if (L.open.length) warn.push(`${L.open.length} rostered sector${L.open.length === 1 ? ' is' : 's are'} not closed in the app: ${lbOpenList(L.open)}. ${lbPrefs.roster ? 'Included below with roster times; the flight-time total covers closed flights only.' : 'Left out of the export.'}`);
+    if (L.issues.length) warn.push(`${L.issues.length} sector${L.issues.length === 1 ? ' needs' : 's need'} checking (marked below).`);
+    const tile = (l, v, c) => `<div class="rs-tile ${c || ''}"><span class="icc-meta-label">${l}</span><strong class="mono">${v}</strong></div>`;
+    box.innerHTML = `${warn.length ? `<ul class="lb-warn">${warn.map((w) => `<li>${escapeHtml(w)}</li>`).join('')}</ul>` : L.list.length ? '<p class="lb-ok">Nothing missing for this month.</p>' : ''}
+      <div class="rs-tiles">${tile('Sectors', `${t.sectors}${t.obs ? ` (${t.obs} OBS)` : ''}`)}${tile('Block', lbHM(t.block), 'is-block')}${tile('P1', lbHM(t.P1))}${tile('P1US', lbHM(t.P1US))}${tile('P2', lbHM(t.P2))}${tile('Flight', lbHM(t.flight))}</div>
+      ${
+        L.list.length
+          ? `<div class="icc-table-wrap"><table class="icc-table lb-table"><thead><tr><th>Date</th><th>Flight</th><th>Route</th><th>Aircraft</th><th>OUT–IN (UTC)</th><th class="num">Block</th><th>Capacity</th></tr></thead><tbody>${L.list
+              .map(
+                (r) => `<tr><td class="mono">${fmtDate(r.date)}</td><td class="mono">${escapeHtml(r.flt)}${r.wt ? `<span class="lb-sub">${escapeHtml(r.wt)}</span>` : ''}</td><td class="mono">${escapeHtml(r.dep)}-${escapeHtml(r.arr)}</td><td class="mono">${escapeHtml(r.reg || '--')}<span class="lb-sub">${escapeHtml(r.type)}</span></td><td class="mono">${r.out || '--:--'}–${r.in || '--:--'}${r.issues.length ? `<span class="lb-sub is-warn">${escapeHtml(r.issues.join(' • '))}</span>` : ''}</td><td class="mono num">${lbHM(r.block) || '--'}</td><td><select class="input-control lb-cap${r.cap ? '' : ' is-unset'}" data-lb-cap="${escapeHtml(r.key)}" aria-label="Capacity ${escapeHtml(r.flt)} ${fmtDate(r.date)}"><option value=""${r.cap ? '' : ' selected'}>?</option>${LB_CAPS.map((c) => `<option${c === r.cap ? ' selected' : ''}>${c}</option>`).join('')}</select></td></tr>`
+              )
+              .join('')}</tbody></table></div>`
+          : '<p class="field-hint">No closed flights in this month. Close flights in the app, or tick the box above to use roster times.</p>'
+      }`;
+  }
+
+  function logbookCells(r) {
+    const c = (k) => (r.cap === k ? lbHM(r.block) : '');
+    const remarks = [r.src === 'closed' ? '' : r.src === 'roster actual' ? 'ROSTER ACT' : 'ROSTER PLAN', r.cap === 'OBS' ? 'OBS' : r.wt === 'LT' ? 'LT' : '', r.cap ? '' : 'CAPACITY?'].filter(Boolean).join(' ');
+    return [r.flt, r.type, r.reg, r.dep, r.arr, r.out, r.off, r.on, r.in, r.cap === 'OBS' ? '' : lbHM(r.block), r.cap === 'OBS' ? '' : lbHM(r.flight), c('P1'), c('P1US'), c('P2'), lbPrefs.crew ? r.crew.join(' / ') : '', remarks];
+  }
+
+  const lbDateHead = () => (lbPrefs.basis === 'utc' ? 'Date (UTC)' : 'Date (local dep)');
+  const lbFileName = (ext) => `FltSumm_Logbook_${lbCurrent.month}.${ext}`;
+
+  function logbookCsv() {
+    const L = lbCurrent;
+    const q = (v) => {
+      let s = String(v === null || v === undefined ? '' : v);
+      if (/^[=+\-@\t]/.test(s)) s = `'${s}`;
+      return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const head = [lbDateHead(), 'Flight', 'Type', 'Registration', 'From', 'To', 'OUT UTC', 'OFF UTC', 'ON UTC', 'IN UTC', 'Block', 'Flight time', 'P1', 'P1US', 'P2', 'Crew', 'Remarks'];
+    const t = L.tot;
+    const rows = L.list.map((r) => [r.date, ...logbookCells(r)]);
+    rows.push(['TOTAL', `${t.sectors} sectors`, '', '', '', '', '', '', '', '', lbHM(t.block), lbHM(t.flight), lbHM(t.P1), lbHM(t.P1US), lbHM(t.P2), '', t.unset ? `${lbHM(t.unsetMins)} without capacity` : '']);
+    return `\ufeff${[head, ...rows].map((r) => r.map(q).join(',')).join('\r\n')}\r\n`;
+  }
+
+  async function exportLogbookCsv() {
+    if (!lbCurrent || !lbCurrent.list.length) return;
+    const name = lbFileName('csv');
+    const blob = new Blob([logbookCsv()], { type: 'text/csv' });
+    let file = null;
+    try {
+      file = new File([blob], name, { type: 'text/csv' });
+    } catch (err) {
+      file = null;
+    }
+    if (file && navigator.canShare && navigator.canShare({ files: [file] }) && navigator.share) {
+      try {
+        await navigator.share({ files: [file], title: name });
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    showToast(`Saved ${name}.`);
+  }
+
+  function exportLogbookPdf(_loaded) {
+    if (!lbCurrent || !lbCurrent.list.length) return;
+    if (_loaded !== true && !(window.jspdf && window.jspdf.jsPDF) && window.OFPParser && window.OFPParser.loadLib) {
+      window.OFPParser.loadLib('jspdf').then(() => exportLogbookPdf(true), () => showToast('PDF library unavailable offline. Use the spreadsheet.'));
+      return;
+    }
+    if (!window.jspdf || !window.jspdf.jsPDF) {
+      showToast('PDF library unavailable offline. Use the spreadsheet.');
+      return;
+    }
+    const L = lbCurrent;
+    const doc = new window.jspdf.jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+    const W = doc.internal.pageSize.getWidth();
+    const H = doc.internal.pageSize.getHeight();
+    const X = 12;
+    const widths = [21, 16, 12, 18, 11, 11, 13, 13, 13, 13, 14, 14, 14, 14, 14, 40, 22];
+    const heads = ['Date', 'Flight', 'Type', 'Reg', 'From', 'To', 'OUT', 'OFF', 'ON', 'IN', 'Block', 'Flight', 'P1', 'P1US', 'P2', 'Crew', 'Remarks'];
+    const rowH = 6;
+    let y = 0;
+    const draw = (vals, o = {}) => {
+      if (o.fill) {
+        doc.setFillColor(...o.fill);
+        doc.rect(X, y, W - X * 2, rowH, 'F');
+      }
+      doc.setDrawColor(203, 213, 225);
+      doc.rect(X, y, W - X * 2, rowH);
+      doc.setFont('helvetica', o.bold ? 'bold' : 'normal');
+      doc.setTextColor(...(o.color || [15, 23, 42]));
+      let x = X;
+      widths.forEach((w, i) => {
+        const v = String(vals[i] || '');
+        let size = 7.8;
+        doc.setFontSize(size);
+        if (heads[i] === 'Crew' && v.includes(' / ')) {
+          doc.setFontSize(5.6);
+          v.split(' / ').slice(0, 2).forEach((n, k) => doc.text(doc.splitTextToSize(n, w - 2)[0], x + 1.2, y + 2.5 + k * 2.4));
+          x += w;
+          return;
+        }
+        while (size > 5 && doc.getTextWidth(v) > w - 2) doc.setFontSize((size -= 0.4));
+        doc.text(doc.getTextWidth(v) > w - 2 ? doc.splitTextToSize(v, w - 2)[0] : v, x + 1.2, y + 4.1);
+        x += w;
+      });
+      y += rowH;
+    };
+    const header = () => {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(14);
+      doc.setTextColor(15, 23, 42);
+      doc.text(`PILOT FLYING RECORD - ${lbMonthLabel(L.month).toUpperCase()}`, X, 14);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9);
+      doc.setTextColor(71, 85, 105);
+      doc.text(`${[L.holder.name, L.holder.staffNo].filter(Boolean).join('  |  ')}${L.holder.name ? '  |  ' : ''}${lbDateHead()}, times UTC, hours logged = block time`, X, 19.5);
+      y = 23;
+      draw(heads, { fill: [15, 23, 42], color: [255, 255, 255], bold: true });
+    };
+    const totals = (label, rows) => {
+      const s = { n: rows.length, block: 0, flight: 0, P1: 0, P1US: 0, P2: 0 };
+      rows.forEach((r) => {
+        if (r.cap === 'OBS') return;
+        s.block += r.block || 0;
+        s.flight += r.flight || 0;
+        if (r.cap) s[r.cap] += r.block || 0;
+      });
+      draw([label, `${s.n} sect`, '', '', '', '', '', '', '', '', lbHM(s.block), lbHM(s.flight), lbHM(s.P1), lbHM(s.P1US), lbHM(s.P2)], { fill: [226, 232, 240], bold: true });
+    };
+    const perPage = Math.floor((H - 29 - 20 - rowH * 2) / rowH);
+    const pages = [];
+    for (let i = 0; i < L.list.length; i += perPage) pages.push(L.list.slice(i, i + perPage));
+    pages.forEach((rows, pi) => {
+      if (pi) doc.addPage();
+      header();
+      rows.forEach((r, i) => draw([fmtDate(r.date), ...logbookCells(r)], { fill: i % 2 ? [241, 245, 249] : null, color: r.cap ? null : [185, 28, 28] }));
+      if (pages.length > 1) totals(`PAGE ${pi + 1}`, rows);
+      if (pi === pages.length - 1) totals('MONTH', L.list);
+      const notes = [];
+      if (L.tot.unset) notes.push(`${L.tot.unset} sectors (${lbHM(L.tot.unsetMins)}) have no capacity set.`);
+      if (L.open.length) notes.push(lbPrefs.roster ? `${L.open.length} sectors use roster times (see Remarks); the flight-time total covers closed flights only.` : `${L.open.length} rostered sectors not closed in the app are left out: ${lbOpenList(L.open)}.`);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(185, 28, 28);
+      if (notes.length) doc.text(doc.splitTextToSize(notes.join(' '), W - X * 2).slice(0, 2), X, H - 14);
+      doc.setTextColor(71, 85, 105);
+      doc.text(`Personal copy. Not the certified logbook (OM-A 5.1.7: company Pilot eLOGBOOK).     Page ${pi + 1} of ${pages.length}`, X, H - 6);
+    });
+    doc.save(lbFileName('pdf'));
+    showToast(`Logbook PDF exported (${L.list.length} sectors).`);
+  }
+
+  function bindLogbook() {
+    const modal = document.getElementById('logbook-modal');
+    const btn = document.getElementById('btn-history-logbook');
+    if (!modal || !btn) return;
+    btn.addEventListener('click', () => {
+      renderLogbook();
+      modal.hidden = false;
+    });
+    modal.addEventListener('click', (e) => {
+      if (e.target.closest('[data-lb-close]')) modal.hidden = true;
+    });
+    modal.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        modal.hidden = true;
+      }
+    });
+    modal.addEventListener('change', (e) => {
+      const el = e.target;
+      const key = el.getAttribute('data-lb-cap');
+      if (key) {
+        if (el.value) lbPrefs.caps[key] = el.value;
+        else delete lbPrefs.caps[key];
+      } else if (el.id === 'lb-basis') lbPrefs.basis = el.value;
+      else if (el.id === 'lb-lt') lbPrefs.lt = el.value;
+      else if (el.id === 'lb-crew') lbPrefs.crew = el.checked;
+      else if (el.id === 'lb-roster') lbPrefs.roster = el.checked;
+      saveLogbookPrefs();
+      const top = modal.querySelector('.rs-panel').scrollTop;
+      renderLogbook();
+      modal.querySelector('.rs-panel').scrollTop = top;
+    });
+    document.getElementById('btn-lb-pdf').addEventListener('click', () => exportLogbookPdf());
+    document.getElementById('btn-lb-csv').addEventListener('click', exportLogbookCsv);
   }
 
   function bindRangeSummary() {
@@ -10237,6 +10671,7 @@
     populateDelaySelects();
     loadPAPrefs();
     loadAirportNames();
+    loadLogbookPrefs();
     populatePAAnnouncementControls();
     loadSettings();
     syncSettingsUI();
@@ -10257,6 +10692,7 @@
     renderSopSettings();
     bindFtl();
     bindRangeSummary();
+    bindLogbook();
     bindHistoryShare();
     bindDutyRestore();
     bindAirportEdit();
