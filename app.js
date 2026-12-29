@@ -4564,7 +4564,7 @@
   function updateHistoryEditUI() {
     if (!dom.historyEditBar || !dom.btnHistoryCombine || !dom.btnHistoryEditMode) return;
     dom.historyEditBar.hidden = !historyEditMode;
-    dom.btnHistoryEditMode.textContent = historyEditMode ? 'Editing...' : 'Edit / Combine';
+    dom.btnHistoryEditMode.textContent = historyEditMode ? 'Editing...' : 'Edit';
     dom.btnHistoryEditMode.classList.toggle('btn-primary', historyEditMode);
 
     // Prune any stale IDs no longer in historyRecords
@@ -4681,7 +4681,7 @@
 
   /* ========================================================================
      Duty safety net: every action that replaces the open Duty Day / sector
-     first saves it here (last 5). History › Restore Duty puts it back.
+     first saves it here (last 5). History › Restore puts it back.
      ======================================================================== */
   const DUTY_BACKUP_KEY = 'fltsumm_duty_backups_v1';
   const DUTY_BACKUP_MAX = 5;
@@ -4892,7 +4892,7 @@
         message:
           `${actionLabel} replaces ${what}.` +
           (open.length ? `\n\n${open.length} open sector${open.length > 1 ? 's have' : ' has'} entries not yet closed.` : '') +
-          '\n\nA copy is saved: History › Restore Duty brings it back. Closed flights stay in History.',
+          '\n\nA copy is saved: History › Restore brings it back. Closed flights stay in History.',
         buttons: [
           { label: 'Replace', value: 'go', primary: true, danger: open.length > 0 },
           { label: 'Cancel', value: 'cancel' }
@@ -5208,7 +5208,7 @@
         '\u2022 The sector you are working on (times, fuel, crew)\n' +
         '\u2022 The loaded Crew Trip Report / duty day\n\n' +
         'Kept: Flight History, custom announcements, settings and saved PIC licences.\n\n' +
-        'A copy of the open duty is saved first: History › Restore Duty brings it back.',
+        'A copy of the open duty is saved first: History › Restore brings it back.',
       buttons: [
         { label: 'Clear & Start Fresh', value: 'erase', primary: true, danger: true },
         { label: 'Cancel', value: 'cancel' }
@@ -7149,7 +7149,7 @@
 
   function clearDutyDay() {
     if (!dutyDay) return;
-    if (!window.confirm('Exit Duty Day mode? Closed flights remain in History, and a copy of this duty is saved (History › Restore Duty).')) {
+    if (!window.confirm('Exit Duty Day mode? Closed flights remain in History, and a copy of this duty is saved (History › Restore).')) {
       return;
     }
     backupDuty('Exit Day');
