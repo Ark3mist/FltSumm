@@ -752,6 +752,7 @@
           dep: toIata(s.dep),
           arr: toIata(s.arr),
           date: hd.date,
+          wt: s.wt || '',
           mine: { outMs: s.outMs, inMs: s.inMs, blockMins: s.blockMins, arr: toIata(s.arr) },
           status: 'logged',
           crew: s.crew || [],
@@ -891,19 +892,113 @@
     return localToUtc(r.period.from, '00:00', zoneFor((r.owner && r.owner.base) || 'KUL'));
   }
 
+  /** True when every base-local date from..to (inclusive) falls inside a loaded roster. */
+  function datesCovered(fromIso, toIso) {
+    const periods = Object.values(store.rosters).map((r) => r.period).filter((p) => p && p.from && p.to);
+    if (!periods.length) return false;
+    let iso = fromIso;
+    while (iso <= toIso) {
+      const p = periods.find((x) => x.from <= iso && x.to >= iso);
+      if (!p) return false;
+      iso = addDaysIso(p.to, 1);
+    }
+    return true;
+  }
+
+  function baseZone() {
+    const months = Object.keys(store.rosters).sort();
+    const r = months.length ? store.rosters[months[months.length - 1]] : null;
+    return zoneFor((r && r.owner && r.owner.base) || 'KUL');
+  }
+
+  /** The 12 calendar months ending with the month before `iso` (OM-A 7.5.16 b). */
+  function twelveMonthsBefore(iso) {
+    const [y, m] = iso.split('-').map(Number);
+    const d = (yy, mm, dd) => new Date(Date.UTC(yy, mm, dd)).toISOString().slice(0, 10);
+    return { from: d(y - 1, m - 1, 1), to: d(y, m - 1, 0) };
+  }
+
+  /**
+   * Live cumulative limits (OM-A 7.5.16 / 7.5.17, flight crew).
+   * now    = duty done so far: closed flights, plus rostered duties already past. A duty in progress
+   *          counts from report to the last closed on-chocks only.
+   * ahead  = highest total on any day from today to the end of the loaded rosters, as planned.
+   * Windows are whole base-local days ending today, as in ROST 0C.
+   */
+  function limitStatus(nowMs) {
+    const F = global.FTL && global.FTL.LIMITS;
+    if (!F) return null;
+    const clock = Number.isFinite(nowMs) ? nowMs : Date.now();
+    const list = buildTimeline(clock);
+    if (!list.length) return null;
+    const live = (d) => d.sectors.filter((s) => s.status !== 'cancelled');
+    const lastLoggedIn = (d) => Math.max(-Infinity, ...d.sectors.map((s) => (s.mine && Number.isFinite(s.mine.inMs) ? s.mine.inMs : -Infinity)));
+    let ref = clock;
+    const done = [];
+    let assumed = 0;
+    list.forEach((d) => {
+      const logged = d.kind === 'flight' ? lastLoggedIn(d) : -Infinity;
+      const secs = live(d);
+      let cut = null;
+      if (Number.isFinite(logged)) {
+        const all = secs.every((s) => s.mine && Number.isFinite(s.mine.inMs));
+        cut = all && Number.isFinite(d.endMs) ? d.endMs : logged;
+        if (Number.isFinite(d.endMs) && d.endMs <= clock) cut = Math.max(cut, d.endMs);
+      } else if (Number.isFinite(d.endMs) && d.endMs <= clock) cut = d.endMs;
+      if (cut === null) return;
+      if (cut > ref) ref = cut;
+      done.push({ d, cut });
+    });
+    const zone = baseZone();
+    const today = utcToLocalParts(ref, zone).date;
+    const hiOf = (iso) => localToUtc(addDaysIso(iso, 1), '00:00', zone);
+    const flown = done.map(({ d, cut }) => Object.assign({}, d, { endMs: cut, sectors: d.sectors.filter((s) => effDep(s) < cut) }));
+    const lo28 = hiOf(today) - 28 * DAY;
+    done.forEach(({ d, cut }) => {
+      if (d.kind === 'flight' && cut > lo28) assumed += live(d).filter((s) => !s.mine && s.status !== 'company' && effDep(s) < cut).length;
+    });
+    const total = (src, iso, n) => sumWindow(src, hiOf(iso) - n * DAY, hiOf(iso));
+    const lastIso = Object.values(store.rosters).reduce((m, r) => (r.period && r.period.to > m ? r.period.to : m), '');
+    const defs = [
+      { key: 'd7', short: '7D', label: 'Duty 7 days', n: 7, f: 'duty', limit: F.cumulative.FC.d7 },
+      { key: 'd14', short: '14D', label: 'Duty 14 days', n: 14, f: 'duty', limit: F.cumulative.FC.d14 },
+      { key: 'd28', short: '28D', label: 'Duty 28 days', n: 28, f: 'duty', limit: F.cumulative.FC.d28 },
+      { key: 'fh28', short: 'FLY 28D', label: 'Flying 28 days', n: 28, f: 'fly', limit: F.flyingHours.d28 }
+    ];
+    const rows = defs.map((x) => {
+      const now = total(flown, today, x.n)[x.f];
+      let ahead = null;
+      for (let iso = today; lastIso && iso <= lastIso; iso = addDaysIso(iso, 1)) {
+        const mins = total(list, iso, x.n)[x.f];
+        if (!ahead || mins > ahead.mins) ahead = { mins, date: iso };
+      }
+      const complete = datesCovered(addDaysIso(today, -(x.n - 1)), today);
+      const level = now > x.limit ? 'over' : now > 0.9 * x.limit || (ahead && ahead.mins > 0.9 * x.limit) ? 'near' : complete ? 'ok' : 'unknown';
+      return Object.assign({}, x, { now, left: x.limit - now, ahead, aheadOver: !!(ahead && ahead.mins > x.limit), complete, level });
+    });
+    const m12 = twelveMonthsBefore(today);
+    const fly12 = sumWindow(list, localToUtc(m12.from, '00:00', zone), hiOf(m12.to)).fly;
+    const c12 = datesCovered(m12.from, m12.to);
+    rows.push({ key: 'fh12', short: 'FLY 12M', label: 'Flying 12 months', limit: F.flyingHours.m12, now: fly12, left: F.flyingHours.m12 - fly12, ahead: null, aheadOver: false, complete: c12, level: fly12 > F.flyingHours.m12 ? 'over' : fly12 > 0.9 * F.flyingHours.m12 ? 'near' : c12 ? 'ok' : 'unknown', to: m12.to });
+    return { rows, today, assumed, hasRoster: !!lastIso };
+  }
+
   /** Totals before a given moment (for SETT 5A "before this duty"). */
   function cumulativeBefore(ms, list) {
     list = list || buildTimeline();
     const w = (n) => sumWindow(list, ms - n * DAY, ms);
-    const cov = coverageStartMs();
+    const zone = baseZone();
+    const iso = utcToLocalParts(ms, zone).date;
+    const m12 = twelveMonthsBefore(iso);
+    const cov = (n) => datesCovered(utcToLocalParts(ms - n * DAY, zone).date, iso);
     return {
       d7: w(7).duty,
       d14: w(14).duty,
       d28: w(28).duty,
       fh28: w(28).fly,
-      fh12: w(365).fly,
-      complete: { d7: cov !== null && ms - 7 * DAY >= cov, d14: cov !== null && ms - 14 * DAY >= cov, d28: cov !== null && ms - 28 * DAY >= cov },
-      coverageMs: cov
+      fh12: sumWindow(list, localToUtc(m12.from, '00:00', zone), localToUtc(addDaysIso(m12.to, 1), '00:00', zone)).fly,
+      complete: { d7: cov(7), d14: cov(14), d28: cov(28), fh12: datesCovered(m12.from, m12.to) },
+      coverageMs: coverageStartMs()
     };
   }
 
@@ -913,14 +1008,13 @@
     if (!r) return [];
     list = list || buildTimeline();
     const zb = zoneFor((r.owner && r.owner.base) || 'KUL');
-    const cov = coverageStartMs();
     const out = [];
     for (let iso = r.period.from; iso <= r.period.to; iso = addDaysIso(iso, 1)) {
       const hi = localToUtc(addDaysIso(iso, 1), '00:00', zb);
       const row = { date: iso };
       [7, 14, 28].forEach((n) => {
         row[`d${n}`] = sumWindow(list, hi - n * DAY, hi).duty;
-        row[`c${n}`] = cov !== null && hi - n * DAY >= cov;
+        row[`c${n}`] = datesCovered(addDaysIso(iso, -(n - 1)), iso);
       });
       row.fh28 = sumWindow(list, hi - 28 * DAY, hi).fly;
       out.push(row);
@@ -2177,6 +2271,7 @@
     buildTimeline,
     buildCrewLog,
     cumulativeBefore,
+    limitStatus,
     rollingForMonth,
     pairingFor,
     nextPairing,

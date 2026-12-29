@@ -1398,6 +1398,7 @@
       }
       if (pane) pane.hidden = !on;
     });
+    if (activeTab === 'roster' && name !== 'roster') renderLimitChip(); // roster or its settings may have changed
     activeTab = name;
     if (name === 'summary' && typeof renderDaySummary === 'function') renderDaySummary();
     if (name === 'settings' && typeof renderStorageUsage === 'function') renderStorageUsage();
@@ -1567,7 +1568,7 @@
   }
 
   /** Generic prompt dialog; resolves with the chosen button value, or 'cancel'. */
-  function askChoice({ title, message, buttons }) {
+  function askChoice({ title, message, buttons, extraHtml }) {
     return new Promise((resolve) => {
       if (!dom.askModal) {
         resolve('cancel');
@@ -1575,6 +1576,11 @@
       }
       dom.askTitle.textContent = title || '';
       dom.askMsg.textContent = message || '';
+      const extraEl = document.getElementById('ask-extra');
+      if (extraEl) {
+        extraEl.innerHTML = extraHtml || '';
+        extraEl.hidden = !extraHtml;
+      }
       dom.askActions.innerHTML = '';
       const done = (value) => {
         dom.askModal.hidden = true;
@@ -1614,13 +1620,84 @@
   }
 
   /** After Close Flight: offer to move to the next sector / day / summary. */
+  /* ---- Live cumulative limits (OM-A 7.5.16 / 7.5.17): refreshed every time a flight is closed ---- */
+  function currentLimits() {
+    try {
+      const E = window.RosterEngine;
+      if (!E || !E.limitStatus) return null;
+      E.loadStore();
+      return E.limitStatus(Date.now());
+    } catch (err) {
+      console.warn('Cumulative limits unavailable:', err);
+      return null;
+    }
+  }
+
+  const limitDay = (iso) => {
+    const [, m, d] = iso.split('-').map(Number);
+    return `${d} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][m - 1]}`;
+  };
+
+  function limitsHtml(L) {
+    if (!L) return '';
+    const hm = formatMinutesHHMM;
+    const signed = (mins) => (mins < 0 ? `\u2212${hm(-mins)}` : hm(mins));
+    const word = { over: 'OVER', near: 'NEAR', ok: 'OK', unknown: 'INCOMPLETE' };
+    const rows = L.rows
+      .map(
+        (r) => `<tr class="is-${r.level}">
+          <th scope="row">${escapeHtml(r.label)}<span class="limit-state">${r.aheadOver && r.level !== 'over' ? 'OVER AHEAD' : word[r.level]}${r.complete || r.level === 'unknown' ? '' : ' \u2022 INCOMPLETE'}</span></th>
+          <td class="mono">${hm(r.now)}<span class="limit-of">/ ${hm(r.limit)}</span></td>
+          <td class="mono">${r.complete || r.left < 0 ? signed(r.left) : '--'}</td>
+          <td class="mono">${r.ahead ? `<span${r.aheadOver ? ' class="limit-ahead-over"' : ''}>${hm(r.ahead.mins)}</span><span class="limit-of">${limitDay(r.ahead.date)}</span>` : '--'}</td>
+        </tr>`
+      )
+      .join('');
+    const notes = [];
+    if (L.rows.some((r) => !r.complete)) notes.push('INCOMPLETE: a roster month is not loaded, so the real total may be higher. Load it in ROST.');
+    if (L.assumed) notes.push(`${L.assumed} past sector${L.assumed === 1 ? '' : 's'} not closed here: roster times used.`);
+    if (L.rows[0].now > L.rows[0].limit) notes.push('Duty 7 days may reach 60:00 only for unforeseen delays once the rostered series has begun.');
+    return `<div class="limit-box"><table class="limit-table"><thead><tr><th>Limits to ${limitDay(L.today)}</th><th>Now</th><th>Left</th><th>Peak ahead</th></tr></thead><tbody>${rows}</tbody></table>${notes
+      .map((n) => `<p class="limit-note">${escapeHtml(n)}</p>`)
+      .join('')}</div>`;
+  }
+
+  /** Strip chip: the one limit that matters most now (over > near > smallest share left). */
+  function renderLimitChip() {
+    const chip = document.getElementById('limit-chip');
+    if (!chip) return null;
+    const L = currentLimits();
+    chip.hidden = !L;
+    if (!L) return null;
+    const rank = { over: 3, near: 2, ok: 1, unknown: 1 };
+    const share = (r) => Math.max(r.now, r.ahead ? r.ahead.mins : 0) / r.limit;
+    const list = L.rows.filter((r) => r.key !== 'fh12' || r.complete || r.level === 'over' || r.level === 'near');
+    const top = list.slice().sort((a, b) => rank[b.level] - rank[a.level] || share(b) - share(a))[0];
+    const incomplete = !top.complete;
+    const level = top.aheadOver ? 'over' : top.level;
+    chip.className = `limit-chip mono is-${level}`;
+    const useAhead = top.aheadOver && top.level !== 'over';
+    chip.textContent = `${top.short} ${formatMinutesHHMM(useAhead ? top.ahead.mins : top.now)}/${Math.round(top.limit / 60)}${useAhead ? ` ${limitDay(top.ahead.date)}` : ''}${incomplete ? ' ?' : ''}`;
+    chip.title = 'Cumulative duty and flying limits: tap for all';
+    chip.setAttribute('aria-label', `${top.label} ${formatMinutesHHMM(top.now)} of ${formatMinutesHHMM(top.limit)}${incomplete ? ', incomplete data' : ''}. Show all limits`);
+    return L;
+  }
+
+  function openLimits() {
+    const L = renderLimitChip();
+    if (!L) return;
+    askChoice({ title: 'Cumulative Limits', message: 'Closed flights plus roster. Updates each time you close a flight.', extraHtml: limitsHtml(L), buttons: [{ label: 'Close', value: 'cancel', primary: true }] });
+  }
+
   async function promptAfterClose() {
+    const limits = limitsHtml(renderLimitChip());
     const closedLbl = `${state.flightNumber || 'Sector'} ${sectorRouteLabel(state)}`;
     const day = dutyDay && dutyDay.days ? dutyDay.days[dutyDay.activeDayIndex] : null;
 
     if (!day) {
       const choice = await askChoice({
         title: 'Flight Closed',
+        extraHtml: limits,
         message: `${closedLbl} closed & saved to Flight History.\n\nStart the next sector now?`,
         buttons: [
           { label: 'Start Next Sector', value: 'new', primary: true },
@@ -1640,6 +1717,7 @@
       const stdTxt = nx.stdLocal ? ` \u2022 STD ${nx.stdLocal} LT` : nx.std ? ` \u2022 STD ${nx.std}Z` : '';
       const choice = await askChoice({
         title: 'Sector Closed',
+        extraHtml: limits,
         message: `${closedLbl} closed & saved.\n\nMove to the next sector?\n${nextIdx + 1}. ${nx.flightNumber || 'Sector'} ${sectorRouteLabel(nx)}${stdTxt}`,
         buttons: [
           { label: `Go to ${nx.flightNumber || `Sector ${nextIdx + 1}`}`, value: 'next', primary: true },
@@ -1663,6 +1741,7 @@
     buttons.push({ label: 'Stay', value: 'stay' });
     const choice = await askChoice({
       title: `Day ${dutyDay.activeDayIndex + 1} Complete`,
+      extraHtml: limits,
       message: `${closedLbl} closed & saved.\n\nAll ${day.sectors.length} sectors of Day ${dutyDay.activeDayIndex + 1} are closed.`,
       buttons
     });
@@ -3635,6 +3714,7 @@
     renderHistoryDrawer();
     if (activeTab === 'settings') renderCacheInfo();
     if (window.RosterApp) window.RosterApp.refresh();
+    renderLimitChip();
     return true;
   }
 
@@ -8704,6 +8784,7 @@
         const m = computeDerivedMetrics(sec);
         return {
           flt: sec.flightNumber,
+          wt: sec.ownerDuty === 'OBS' ? 'OBS' : '',
           dep: sec.depIata || sec.depIcao,
           arr: sec.arrIata || sec.arrIcao,
           stdMs,
@@ -10193,9 +10274,13 @@
         console.warn('Roster init failed:', err);
       }
     }
+    renderLimitChip();
+    const limitChip = document.getElementById('limit-chip');
+    if (limitChip) limitChip.addEventListener('click', openLimits);
     // Write any pending (debounced) changes before the app is hidden, closed or reloaded
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') flushPersist();
+      else renderLimitChip(); // totals move on as days pass
     });
     window.addEventListener('pagehide', flushPersist);
     window.addEventListener('beforeprint', () => renderPrintSheet());

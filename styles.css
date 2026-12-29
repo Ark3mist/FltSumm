@@ -7055,3 +7055,127 @@ input.ms-time.is-invalid {
   font-size: 16px;
   min-height: 44px;
 }
+
+/* Live cumulative limits: strip chip and table in the close dialog */
+.limit-chip {
+  position: relative;
+  padding: 0.15rem 0.5rem;
+  border-radius: 6px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-input);
+  color: var(--color-text-secondary);
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1.5;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.limit-chip[hidden] {
+  display: none;
+}
+
+.limit-chip::after {
+  content: '';
+  position: absolute;
+  inset: 50% 0 auto 0;
+  height: 44px;
+  transform: translateY(-50%);
+}
+
+.limit-chip.is-ok {
+  color: var(--color-status-nominal);
+  background: var(--color-status-nominal-bg);
+  border-color: var(--color-status-nominal-border);
+}
+
+.limit-chip.is-near {
+  color: var(--color-transit-late);
+  background: var(--color-transit-late-bg);
+  border-color: var(--color-transit-late-border);
+}
+
+.limit-chip.is-over {
+  color: var(--color-status-warning);
+  background: var(--color-status-warning-bg);
+  border-color: var(--color-status-warning-border);
+}
+
+.limit-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.limit-table th,
+.limit-table td {
+  padding: 0.35rem 0.3rem;
+  text-align: right;
+  vertical-align: top;
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.limit-table thead th {
+  border-top: 0;
+  font-size: 0.7rem;
+  color: var(--color-text-secondary);
+}
+
+.limit-table th:first-child {
+  text-align: left;
+}
+
+.limit-table td {
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+
+.limit-state,
+.limit-of {
+  display: block;
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.limit-table .is-ok .limit-state {
+  color: var(--color-status-nominal);
+}
+
+.limit-table .is-near .limit-state {
+  color: var(--color-status-caution);
+}
+
+.limit-table .is-over .limit-state,
+.limit-table .is-over td:nth-child(3),
+.limit-table .limit-ahead-over {
+  color: var(--color-status-warning);
+}
+
+.limit-note {
+  margin: 0.4rem 0 0;
+  font-size: 0.78rem;
+  color: var(--color-text-secondary);
+}
+
+/* iPad portrait: keep all chips and the strip buttons on one row */
+@media (min-width: 740px) and (max-width: 940px) {
+  .duty-strip-meta {
+    gap: 0.35rem;
+  }
+
+  .duty-strip-sub {
+    gap: 0.25rem;
+    font-size: 0.7rem;
+  }
+
+  .limit-chip {
+    font-size: 0.7rem;
+  }
+
+  .duty-strip-sub .duty-strip-chip,
+  .limit-chip {
+    padding-left: 0.3rem;
+    padding-right: 0.3rem;
+  }
+}
