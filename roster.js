@@ -974,12 +974,12 @@
       }
       const complete = datesCovered(addDaysIso(today, -(x.n - 1)), today);
       const level = now > x.limit ? 'over' : now > 0.9 * x.limit || (ahead && ahead.mins > 0.9 * x.limit) ? 'near' : complete ? 'ok' : 'unknown';
-      return Object.assign({}, x, { now, left: x.limit - now, ahead, aheadOver: !!(ahead && ahead.mins > x.limit), complete, level });
+      return Object.assign({}, x, { from: addDaysIso(today, -(x.n - 1)), to: today, now, left: x.limit - now, ahead, aheadOver: !!(ahead && ahead.mins > x.limit), complete, level });
     });
     const m12 = twelveMonthsBefore(today);
     const fly12 = sumWindow(list, localToUtc(m12.from, '00:00', zone), hiOf(m12.to)).fly;
     const c12 = datesCovered(m12.from, m12.to);
-    rows.push({ key: 'fh12', short: 'FLY 12M', label: 'Flying 12 months', limit: F.flyingHours.m12, now: fly12, left: F.flyingHours.m12 - fly12, ahead: null, aheadOver: false, complete: c12, level: fly12 > F.flyingHours.m12 ? 'over' : fly12 > 0.9 * F.flyingHours.m12 ? 'near' : c12 ? 'ok' : 'unknown', to: m12.to });
+    rows.push({ key: 'fh12', short: 'FLY 12M', label: 'Flying 12 months', limit: F.flyingHours.m12, now: fly12, left: F.flyingHours.m12 - fly12, ahead: null, aheadOver: false, complete: c12, level: fly12 > F.flyingHours.m12 ? 'over' : fly12 > 0.9 * F.flyingHours.m12 ? 'near' : c12 ? 'ok' : 'unknown', from: m12.from, to: m12.to });
     return { rows, today, assumed, hasRoster: !!lastIso };
   }
 

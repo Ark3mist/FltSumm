@@ -7259,3 +7259,34 @@ input.ms-time.is-invalid {
     grid-template-columns: repeat(6, minmax(0, 1fr));
   }
 }
+
+.limit-period {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: var(--color-text-secondary);
+}
+
+/* Yellow label (not yellow text, which is unreadable on the light theme) */
+.limit-peak-date {
+  display: block;
+  width: fit-content;
+  margin: 0.1rem 0 0 auto;
+  padding: 0 0.35rem;
+  border-radius: 4px;
+  border: 1px solid var(--color-transit-late-border);
+  background: var(--color-transit-late-bg);
+  color: var(--color-transit-late);
+  font-size: 0.7rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.limit-of {
+  white-space: nowrap;
+}
+
+#ask-modal .choice-modal-panel {
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+}

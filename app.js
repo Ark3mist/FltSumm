@@ -1638,6 +1638,12 @@
     return `${d} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][m - 1]}`;
   };
 
+  /** Window a limit covers, e.g. "16 – 22 Dec", "25 Nov – 22 Dec", "1 Dec 2025 – 30 Nov 2026". */
+  const limitPeriod = (from, to) => {
+    if (from.slice(0, 4) !== to.slice(0, 4)) return `${limitDay(from)} ${from.slice(0, 4)} \u2013 ${limitDay(to)} ${to.slice(0, 4)}`;
+    return from.slice(0, 7) === to.slice(0, 7) ? `${+from.slice(8)} \u2013 ${limitDay(to)}` : `${limitDay(from)} \u2013 ${limitDay(to)}`;
+  };
+
   function limitsHtml(L) {
     if (!L) return '';
     const hm = formatMinutesHHMM;
@@ -1646,10 +1652,10 @@
     const rows = L.rows
       .map(
         (r) => `<tr class="is-${r.level}">
-          <th scope="row">${escapeHtml(r.label)}<span class="limit-state">${r.aheadOver && r.level !== 'over' ? 'OVER AHEAD' : word[r.level]}${r.complete || r.level === 'unknown' ? '' : ' \u2022 INCOMPLETE'}</span></th>
+          <th scope="row">${escapeHtml(r.label)}<span class="limit-period">${limitPeriod(r.from, r.to)}</span><span class="limit-state">${r.aheadOver && r.level !== 'over' ? 'OVER AHEAD' : word[r.level]}${r.complete || r.level === 'unknown' ? '' : ' \u2022 INCOMPLETE'}</span></th>
           <td class="mono">${hm(r.now)}<span class="limit-of">/ ${hm(r.limit)}</span></td>
           <td class="mono">${r.complete || r.left < 0 ? signed(r.left) : '--'}</td>
-          <td class="mono">${r.ahead ? `<span${r.aheadOver ? ' class="limit-ahead-over"' : ''}>${hm(r.ahead.mins)}</span><span class="limit-of">${limitDay(r.ahead.date)}</span>` : '--'}</td>
+          <td class="mono">${r.ahead ? `<span${r.aheadOver ? ' class="limit-ahead-over"' : ''}>${hm(r.ahead.mins)}</span><span class="limit-peak-date">${limitDay(r.ahead.date)}</span>` : '--'}</td>
         </tr>`
       )
       .join('');
