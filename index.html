@@ -1636,7 +1636,7 @@
             </ol>
             <div class="sync-grid">
               <div class="field-group">
-                <label class="field-label" for="sync-repo">Repository</label>
+                <label class="field-label" for="sync-repo">Repository (leave empty to find it)</label>
                 <input type="text" id="sync-repo" class="input-control mono" placeholder="yourname/fltsumm-data" autocomplete="off" autocapitalize="off" spellcheck="false">
               </div>
               <div class="field-group">
@@ -1654,6 +1654,7 @@
             </div>
             <label class="rst-toggle"><input type="checkbox" id="sync-crew-new"> Also sync crew names and staff numbers (first device only)</label>
             <p class="sync-form-msg" id="sync-form-msg" role="alert"></p>
+            <div class="sync-choices" id="sync-choices" hidden></div>
             <div class="settings-actions">
               <span class="field-hint">If you forget the passphrase, the online copy cannot be opened. Your devices keep their own data.</span>
               <button type="button" class="btn btn-primary" id="btn-sync-connect">Connect</button>

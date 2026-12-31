@@ -7365,3 +7365,14 @@ input.ms-time.is-invalid {
   background: var(--color-status-warning-bg);
   border-color: var(--color-status-warning-border);
 }
+
+.sync-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.6rem;
+}
+
+.sync-choices[hidden] {
+  display: none;
+}

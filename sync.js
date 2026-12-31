@@ -513,14 +513,60 @@
     return login;
   }
 
+  function showChoices(names) {
+    const box = $('sync-choices');
+    box.hidden = !names.length;
+    box.innerHTML = '';
+    names.slice(0, 8).forEach((n) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn';
+      b.textContent = `Use ${n}`;
+      b.addEventListener('click', () => {
+        $('sync-repo').value = n;
+        connect();
+      });
+      box.appendChild(b);
+    });
+  }
+
+  /**
+   * GitHub answers "not found" both for a missing repository and for one the key may not open.
+   * Ask which private repositories the key does open, so the user is told which problem it is.
+   */
+  async function findRepo(token, login, repo) {
+    const get = async (path) => {
+      try {
+        return await fetch(`${API}${path}`, { cache: 'no-store', headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}` } });
+      } catch (err) {
+        throw new SyncError('No connection to GitHub.', 'offline');
+      }
+    };
+    if (repo) {
+      const res = await get(`/repos/${repo}`);
+      if (res.status !== 404) return repo;
+    }
+    const res = await get('/user/repos?visibility=private&per_page=100');
+    const list = res.ok ? await res.json() : [];
+    const names = (Array.isArray(list) ? list : []).filter((r) => r && r.private === true).map((r) => r.full_name);
+    if (!repo && names.length === 1) return names[0];
+    if (names.length) {
+      showChoices(names);
+      throw new SyncError(repo ? `This key cannot open ${repo}. It can open the private repositories below.` : 'Choose the private repository to use.', 'auth');
+    }
+    throw new SyncError(`The key works (account: ${login}), but it cannot open any private repository. On GitHub, edit the key: Repository access > Only select repositories > pick your private one > Save. If your list there is empty, create the private repository first.`, 'auth');
+  }
+
   async function connect() {
     const msg = $('sync-form-msg');
     const say = (t) => (msg.textContent = t);
     let repo = parseRepo($('sync-repo').value);
+    const blank = !$('sync-repo').value.trim();
+    showChoices([]);
     const token = $('sync-token').value.trim();
     const pass = $('sync-pass').value;
     const pass2 = $('sync-pass2').value;
-    if (!repo) return say('Type your GitHub username, a slash, then the repository name. Example: yourname/fltsumm-data');
+    if (!repo && !blank) return say('Type your GitHub username, a slash, then the repository name. Example: yourname/fltsumm-data');
     if (/(^|\/)fltsumm$/i.test(repo)) return say('That is the app’s own repository. Create a separate private one for your data.');
     if (!/^github_pat_[A-Za-z0-9_]{20,}$/.test(token)) return say('Use a fine-grained key: it starts with github_pat_. Older ghp_ keys open every repository you have.');
     if (pass.length < 12) return say('The passphrase needs at least 12 characters.');
@@ -529,10 +575,10 @@
     btn.disabled = true;
     say('Checking the repository…');
     try {
-      if (!repo.includes('/')) {
-        repo = `${await ownerOf(token)}/${repo}`; // name only: it is in the key owner's account
-        $('sync-repo').value = repo;
-      }
+      const login = await ownerOf(token); // also proves the key itself is good
+      if (repo && !repo.includes('/')) repo = `${login}/${repo}`; // name only: in the key owner's account
+      repo = await findRepo(token, login, repo);
+      $('sync-repo').value = repo;
       const c = { repo, token };
       await checkRepo(c);
       const got = await pull(c);
