@@ -486,15 +486,42 @@
   /* ---------- connect / disconnect ---------- */
   const $ = (id) => document.getElementById(id);
 
+  /** Accepts "owner/name", "owner / name", a pasted GitHub link, or just "name". '' when unusable. */
+  function parseRepo(text) {
+    const t = String(text || '')
+      .replace(/[\s\u200b-\u200d\ufeff]+/g, '')
+      .replace(/^(?:https?:\/\/)?(?:www\.)?github\.com\//i, '')
+      .replace(/^git@github\.com:/i, '')
+      .replace(/^[@/]+|[?#].*$/g, '');
+    const [a, b] = t.split('/').filter(Boolean);
+    const name = String(b || a || '').replace(/\.git$/i, '');
+    if (!/^[A-Za-z0-9._-]+$/.test(name)) return '';
+    if (b === undefined) return name;
+    return /^[A-Za-z0-9-]+$/.test(a) ? `${a}/${name}` : '';
+  }
+
+  async function ownerOf(token) {
+    let res;
+    try {
+      res = await fetch(`${API}/user`, { cache: 'no-store', headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}` } });
+    } catch (err) {
+      throw new SyncError('No connection to GitHub.', 'offline');
+    }
+    if (res.status === 401) throw new SyncError('GitHub rejected the access key. Check that you copied all of it.', 'auth');
+    const login = res.ok ? (await res.json()).login : '';
+    if (!login) throw new SyncError('Type your GitHub username too, for example: yourname/fltsumm-data', 'auth');
+    return login;
+  }
+
   async function connect() {
     const msg = $('sync-form-msg');
     const say = (t) => (msg.textContent = t);
-    const repo = $('sync-repo').value.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/i, '').replace(/\/+$/, '');
+    let repo = parseRepo($('sync-repo').value);
     const token = $('sync-token').value.trim();
     const pass = $('sync-pass').value;
     const pass2 = $('sync-pass2').value;
-    if (!/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(repo)) return say('Repository should look like: yourname/fltsumm-data');
-    if (/\/fltsumm$/i.test(repo)) return say('That is the app’s own repository. Create a separate private one for your data.');
+    if (!repo) return say('Type your GitHub username, a slash, then the repository name. Example: yourname/fltsumm-data');
+    if (/(^|\/)fltsumm$/i.test(repo)) return say('That is the app’s own repository. Create a separate private one for your data.');
     if (!/^github_pat_[A-Za-z0-9_]{20,}$/.test(token)) return say('Use a fine-grained key: it starts with github_pat_. Older ghp_ keys open every repository you have.');
     if (pass.length < 12) return say('The passphrase needs at least 12 characters.');
     if (!(global.crypto && crypto.subtle)) return say('This browser cannot encrypt. Open the app from its https address.');
@@ -502,6 +529,10 @@
     btn.disabled = true;
     say('Checking the repository…');
     try {
+      if (!repo.includes('/')) {
+        repo = `${await ownerOf(token)}/${repo}`; // name only: it is in the key owner's account
+        $('sync-repo').value = repo;
+      }
       const c = { repo, token };
       await checkRepo(c);
       const got = await pull(c);
@@ -618,5 +649,5 @@
     if (cfg) setTimeout(() => sync(), 1500);
   }
 
-  global.FltSync = { init, changed, sync, summary, connected: () => !!cfg, _test: { merge, hash, seal, unseal, deriveKey, readEnvelope } };
+  global.FltSync = { init, changed, sync, summary, connected: () => !!cfg, _test: { merge, hash, seal, unseal, deriveKey, readEnvelope, parseRepo } };
 })(window);
