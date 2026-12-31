@@ -5938,6 +5938,11 @@ input.ms-time.is-invalid {
   .duty-strip-sub .duty-strip-chip {
     padding: 0.12rem 0.32rem;
   }
+
+  /* The extra "ROSTER unconfirmed" chip does not fit on one line */
+  .duty-strip-sub:has(.is-roster) {
+    flex-wrap: wrap;
+  }
 }
 
 .duty-strip-sub:empty {

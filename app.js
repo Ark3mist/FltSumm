@@ -1708,8 +1708,21 @@
     askChoice({ title: 'Cumulative Limits', message: 'Closed flights plus roster. Updates each time you close a flight.', extraHtml: limitsHtml(L), buttons: [{ label: 'Close', value: 'cancel', primary: true }] });
   }
 
+  /** Day-off warning for the close box (same rules as ROST 0B). */
+  function closeDayOffHtml() {
+    try {
+      const E = window.RosterEngine;
+      if (!E || !E.closeAlertsHtml) return '';
+      E.loadStore();
+      return E.closeAlertsHtml(Date.now());
+    } catch (err) {
+      console.warn('Day-off check unavailable:', err);
+      return '';
+    }
+  }
+
   async function promptAfterClose() {
-    const limits = limitsHtml(renderLimitChip());
+    const limits = closeDayOffHtml() + limitsHtml(renderLimitChip());
     const closedLbl = `${state.flightNumber || 'Sector'} ${sectorRouteLabel(state)}`;
     const day = dutyDay && dutyDay.days ? dutyDay.days[dutyDay.activeDayIndex] : null;
 

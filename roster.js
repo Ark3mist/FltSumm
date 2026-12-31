@@ -1079,14 +1079,14 @@
       const z = zoneFor(home) || zone;
       const planEnd = Number.isFinite(prev.rosterEndMs) ? prev.rosterEndMs : prev.endMs;
       const planned = nightsIn(planEnd, next, home);
+      const night1 = planned.length ? localToUtc(addDaysIso(planned[0], 1), '08:00', z) - 480 * MIN : 0;
       if (planned.length > 1 && prev.endMs > planEnd && nights.length < planned.length) {
-        planned.slice(1).filter((iso) => !off.has(iso)).forEach((iso) => lost.push({ date: iso, end: prev.endMs, planEnd, next }));
+        planned.slice(1).filter((iso) => !off.has(iso)).forEach((iso) => lost.push({ date: iso, end: prev.endMs, planEnd, next, fix: prev.endMs + 34 * 60 * MIN, night1 }));
       }
-      if (nights.length < 2 || next <= now || (prev.flown && prev.endMs <= now)) return;
+      if (nights.length < 2 || next <= now || prev.flown) return;
       // One day off: 34 h before the next report. Any block: 8 h of the first night left before 0800
       const by = Math.min(localToUtc(addDaysIso(nights[0], 1), '08:00', z) - 480 * MIN, nights.length === 2 ? next - 34 * 60 * MIN : Infinity);
       const margin = Math.round((by - prev.endMs) / MIN);
-      const night1 = localToUtc(addDaysIso(nights[0], 1), '08:00', z) - 480 * MIN;
       if (margin < 60) thin.push({ date: nights[1], margin, by, next, end: prev.endMs, night1, flt: prev.sectors.length ? prev.sectors[prev.sectors.length - 1].flt : prev.item || '' });
     };
     let end = lo;
@@ -2438,6 +2438,37 @@
     return out.join('');
   }
 
+  /** Warnings for days off that a late finish has cost, or could cost, with the reason and OM-A paragraph. */
+  function dayOffAlerts(G, showLost, showThin) {
+    const z = baseZone();
+    const clk = (ms) => {
+      const p = utcToLocalParts(ms, z);
+      return `${p.hhmm} on ${shortDay(p.date)}`;
+    };
+    const why = (t, gone) => {
+      const li = [
+        `<li><b>Why:</b> ${esc(clk(t.end))} to ${esc(clk(t.next))} is ${hm(Math.round((t.next - t.end) / MIN))} free. A single day off needs at least 34:00 and 2 local nights (8 h between 2200 and 0800). ${omaRef('7.5.15(2)')}</li>`
+      ];
+      if (t.blocks.length) li.push(`<li><b>8 days off in 4 weeks:</b> ${gone ? 'now' : 'would drop'} below 8 in ${t.blocks.map((e) => `${esc(shortDay(addDaysIso(e, -27)))} to ${esc(shortDay(e))}`).join('; ')}. ${omaRef('7.5.15(3)c')}</li>`);
+      if (t.run.n > 7) li.push(`<li><b>7 days between days off:</b> ${gone ? 'now' : 'would be'} ${t.run.n} days, ${esc(shortDay(t.run.from))} to ${esc(shortDay(t.run.to))}. ${omaRef('7.5.15(3)a')}</li>`);
+      if (t.pairs.length) li.push(`<li><b>2 days off together:</b> ${gone ? 'now' : 'would be'} missing by ${t.pairs.map((l) => esc(shortDay(l.limit))).join('; ')}. ${omaRef('7.5.15(3)b')}</li>`);
+      if (li.length === 1) li.push(`<li>The other days-off limits ${gone ? 'are' : 'would'} still ${gone ? 'met' : 'be met'} on the loaded roster. ${omaRef('7.5.15(3)')}</li>`);
+      return `<ul class="leg-why">${li.join('')}</ul>`;
+    };
+    return [
+      ...G.lost.filter(showLost).map((t) => `<div class="rst-callout is-warning"><b>${esc(shortDay(t.date))} no longer counts as a day off.</b> Duty ended ${esc(clk(t.end))}, rostered ${esc(clk(t.planEnd))}.${why(t, true)}${esc(t.fix <= t.night1 + 34 * 60 * MIN ? `Call crew control. A report at ${clk(t.fix)} or later restores the day off.` : 'Call crew control before the next report. The first local night is lost, so ask for another day off.')}</div>`),
+      ...G.thin.filter(showThin).map((t) => `<div class="rst-callout is-caution"><b>${esc(shortDay(t.date))} day off: ${t.margin ? `only ${t.margin} min margin` : 'no margin'}.</b> ${esc(t.flt)} duty must end by ${esc(clk(t.by))}.${why(t, false)}${t.by < t.night1 ? `If late, ask for a report later than ${esc(clk(t.next))}. After ${esc(clk(t.night1))} the first local night is lost, so ask for another day off instead.` : 'If late, the first local night is lost and a later report may not restore it: ask crew control for another day off.'}</div>`)
+    ].join('');
+  }
+
+  /** For the close-flight box: the day off after the duty being flown (next report still ahead). */
+  function closeAlertsHtml(nowMs) {
+    const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+    const G = dutyLegality(now);
+    if (!G) return '';
+    return dayOffAlerts(G, (t) => t.next > now && t.end < now + DAY, (t) => t.by < now + DAY);
+  }
+
   function render0F(list, now) {
     const el = $('roster-0f-body');
     if (!el) return;
@@ -2466,25 +2497,7 @@
       .join('');
     const tile = (label, value, sub, lv) => `<div class="leg-run ${lv}"><span class="icc-meta-label">${label}</span><strong class="mono">${value}</strong><span class="field-hint">${sub}</span></div>`;
     const late = R.pairDue && pick > R.pairDue;
-    const z = baseZone();
-    const clk = (ms) => {
-      const p = utcToLocalParts(ms, z);
-      return `${p.hhmm} on ${shortDay(p.date)}`;
-    };
-    const why = (t, gone) => {
-      const li = [
-        `<li><b>Why:</b> ${esc(clk(t.end))} to ${esc(clk(t.next))} is ${hm(Math.round((t.next - t.end) / MIN))} free. A single day off needs at least 34:00 and 2 local nights (8 h between 2200 and 0800). ${omaRef('7.5.15(2)')}</li>`
-      ];
-      if (t.blocks.length) li.push(`<li><b>8 days off in 4 weeks:</b> ${gone ? 'now' : 'would drop'} below 8 in ${t.blocks.map((e) => `${esc(shortDay(addDaysIso(e, -27)))} to ${esc(shortDay(e))}`).join('; ')}. ${omaRef('7.5.15(3)c')}</li>`);
-      if (t.run.n > 7) li.push(`<li><b>7 days between days off:</b> ${gone ? 'now' : 'would be'} ${t.run.n} days, ${esc(shortDay(t.run.from))} to ${esc(shortDay(t.run.to))}. ${omaRef('7.5.15(3)a')}</li>`);
-      if (t.pairs.length) li.push(`<li><b>2 days off together:</b> ${gone ? 'now' : 'would be'} missing by ${t.pairs.map((l) => esc(shortDay(l.limit))).join('; ')}. ${omaRef('7.5.15(3)b')}</li>`);
-      if (li.length === 1) li.push(`<li>The other days-off limits ${gone ? 'are' : 'would'} still ${gone ? 'met' : 'be met'} on the loaded roster. ${omaRef('7.5.15(3)')}</li>`);
-      return `<ul class="leg-why">${li.join('')}</ul>`;
-    };
-    const alerts = [
-      ...G.lost.filter((t) => t.date >= first).map((t) => `<div class="rst-callout is-warning"><b>${esc(shortDay(t.date))} no longer counts as a day off.</b> Duty ended ${esc(clk(t.end))}, rostered ${esc(clk(t.planEnd))}.${why(t, true)}Call crew control before the next report.</div>`),
-      ...G.thin.map((t) => `<div class="rst-callout is-caution"><b>${esc(shortDay(t.date))} day off: ${t.margin ? `only ${t.margin} min margin` : 'no margin'}.</b> ${esc(t.flt)} duty must end by ${esc(clk(t.by))}.${why(t, false)}${t.by < t.night1 ? `If late, ask for a report later than ${esc(clk(t.next))}. After ${esc(clk(t.night1))} the first local night is lost, so ask for another day off instead.` : 'If late, the first local night is lost and a later report may not restore it: ask crew control for another day off.'}</div>`)
-    ].join('');
+    const alerts = dayOffAlerts(G, (t) => t.date >= first, () => true);
     const cal = `${alerts}<p class="rs-sub-head">Running to ${esc(fmtDay(pick))}${pick === G.today ? ' (today)' : ''}</p>
       <div class="leg-runs">
         ${tile('Days off, these 4 weeks', `${R.full4 ? '' : '&ge;'}${R.off4} / 8`, `Mon ${esc(shortDay(R.from4))} to Sun ${esc(shortDay(R.to4))}${R.full4 ? '' : '. Part of this is not loaded'}<br>For information, any 28 days to ${esc(shortDay(pick))}: ${R.full28 ? '' : '&ge;'}${R.off28}<br>${omaRef('7.5.15(3)c')}`, R.off4 >= 8 ? 'is-ok' : R.full4 ? 'is-warning' : 'is-neutral')}
@@ -2854,6 +2867,7 @@
     cumulativeBefore,
     limitStatus,
     dutyLegality,
+    closeAlertsHtml,
     whatIf,
     rollingForMonth,
     pairingFor,
