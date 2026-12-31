@@ -1645,6 +1645,13 @@
     return from.slice(0, 7) === to.slice(0, 7) ? `${+from.slice(8)} \u2013 ${limitDay(to)}` : `${limitDay(from)} \u2013 ${limitDay(to)}`;
   };
 
+  const LIMIT_RULES = {
+    d7: ['7.5.17(1)a', '55 h duty in any 7 consecutive days'],
+    d14: ['7.5.17(1)b', '95 h duty in any 14 consecutive days'],
+    d28: ['7.5.17(1)c', '190 h duty in any 28 consecutive days'],
+    fh28: ['7.5.16(1)a', '100 h flying in 28 days, checked at the start of each flight'],
+    fh12: ['7.5.16(1)b', '1000 h flying in 12 months, to the end of last month']
+  };
   function limitsHtml(L) {
     if (!L) return '';
     const hm = formatMinutesHHMM;
@@ -1653,7 +1660,7 @@
     const rows = L.rows
       .map(
         (r) => `<tr class="is-${r.level}">
-          <th scope="row">${escapeHtml(r.label)}<span class="limit-period">${limitPeriod(r.from, r.to)}</span><span class="limit-state">${r.aheadOver && r.level !== 'over' ? 'OVER AHEAD' : word[r.level]}${r.complete || r.level === 'unknown' ? '' : ' \u2022 INCOMPLETE'}</span></th>
+          <th scope="row">${escapeHtml(r.label)}<span class="limit-period">${limitPeriod(r.from, r.to)}</span><span class="limit-period">OM-A ${LIMIT_RULES[r.key][0]}</span><span class="limit-state">${r.aheadOver && r.level !== 'over' ? 'OVER AHEAD' : word[r.level]}${r.complete || r.level === 'unknown' ? '' : ' \u2022 INCOMPLETE'}</span></th>
           <td class="mono">${hm(r.now)}<span class="limit-of">/ ${hm(r.limit)}</span></td>
           <td class="mono">${r.complete || r.left < 0 ? signed(r.left) : '--'}</td>
           <td class="mono">${r.ahead ? `<span${r.aheadOver ? ' class="limit-ahead-over"' : ''}>${hm(r.ahead.mins)}</span><span class="limit-peak-date">${limitDay(r.ahead.date)}</span>` : '--'}</td>
@@ -1661,9 +1668,13 @@
       )
       .join('');
     const notes = [];
+    L.rows.forEach((r) => {
+      const total = r.level === 'over' ? r.now : r.aheadOver ? r.ahead.mins : null;
+      if (total !== null) notes.push(`${r.label} OVER: ${hm(total)}${r.level === 'over' ? '' : ` on ${limitDay(r.ahead.date)}`} against ${LIMIT_RULES[r.key][1]} (OM-A ${LIMIT_RULES[r.key][0]}).`);
+    });
     if (L.rows.some((r) => !r.complete)) notes.push('INCOMPLETE: a roster month is not loaded, so the real total may be higher. Load it in ROST.');
     if (L.assumed) notes.push(`${L.assumed} past sector${L.assumed === 1 ? '' : 's'} not closed here: roster times used.`);
-    if (L.rows[0].now > L.rows[0].limit) notes.push('Duty 7 days may reach 60:00 only for unforeseen delays once the rostered series has begun.');
+    if (L.rows[0].now > L.rows[0].limit) notes.push('Duty 7 days may reach 60:00 only for unforeseen delays once the rostered series has begun (OM-A 7.5.17(1)a).');
     if (window.FltSync && window.FltSync.connected()) notes.push(`${window.FltSync.summary()}. Flights closed on another device count only once synced.`);
     return `<div class="limit-box"><table class="limit-table"><thead><tr><th>Limits to ${limitDay(L.today)}</th><th>Now</th><th>Left</th><th>Peak ahead</th></tr></thead><tbody>${rows}</tbody></table>${notes
       .map((n) => `<p class="limit-note">${escapeHtml(n)}</p>`)
@@ -7241,7 +7252,7 @@
     const f = duty.ftl && duty.ftl.ok ? duty.ftl : null;
     if (f && window.FTL) {
       const over = f.fdpMarginMins < 0 ? ' is-over' : '';
-      html += `<span class="duty-strip-chip is-fdp is-max${over}" title="Max FDP (OM-A Table ${escapeHtml(f.table.table)})">FDP ${escapeHtml(window.FTL.fmt(f.allowableFdpMins))}</span>`;
+      html += `<span class="duty-strip-chip is-fdp is-max${over}" title="Max FDP (OM-A 7.5.8 Table ${escapeHtml(f.table.table)})">FDP ${escapeHtml(window.FTL.fmt(f.allowableFdpMins))}</span>`;
       html += `<span class="duty-strip-chip is-fdp${over}" title="Latest on-chocks (IN) = report + max FDP${duty.latestOnLocal ? ` \u2022 ${duty.latestOnLocal} LT` : ''}">Latest IN ${escapeHtml(duty.latestOnUtc || '--:--')}Z</span>`;
     }
     return html;
@@ -8572,7 +8583,7 @@
     const peak = (k, label, limit) => {
       const p = S.peaks[k];
       const over = limit && p.mins > limit;
-      return `<div class="rs-tile${over ? ' is-over' : ''}"><span class="icc-meta-label">${label}</span><strong class="mono">${fmtHM(p.mins)}</strong><span class="duty-time-sub">${limit ? `limit ${fmtHM(limit)}` : ''}${p.end ? ` • to ${escapeHtml(fmtDate(p.end))}` : ''}</span></div>`;
+      return `<div class="rs-tile${over ? ' is-over' : ''}"><span class="icc-meta-label">${label}</span><strong class="mono">${fmtHM(p.mins)}</strong><span class="duty-time-sub">${limit ? `limit ${fmtHM(limit)}` : ''}${p.end ? ` • to ${escapeHtml(fmtDate(p.end))}` : ''}${over ? `<br>Over: OM-A ${LIMIT_RULES[k][0]}` : ''}</span></div>`;
     };
     const rowsHtml = S.rows
       .map(

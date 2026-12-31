@@ -1080,13 +1080,14 @@
       const planEnd = Number.isFinite(prev.rosterEndMs) ? prev.rosterEndMs : prev.endMs;
       const planned = nightsIn(planEnd, next, home);
       if (planned.length > 1 && prev.endMs > planEnd && nights.length < planned.length) {
-        planned.slice(1).filter((iso) => !off.has(iso)).forEach((iso) => lost.push({ date: iso, end: prev.endMs, planEnd }));
+        planned.slice(1).filter((iso) => !off.has(iso)).forEach((iso) => lost.push({ date: iso, end: prev.endMs, planEnd, next }));
       }
       if (nights.length < 2 || next <= now || (prev.flown && prev.endMs <= now)) return;
       // One day off: 34 h before the next report. Any block: 8 h of the first night left before 0800
       const by = Math.min(localToUtc(addDaysIso(nights[0], 1), '08:00', z) - 480 * MIN, nights.length === 2 ? next - 34 * 60 * MIN : Infinity);
       const margin = Math.round((by - prev.endMs) / MIN);
-      if (margin < 60) thin.push({ date: nights[1], margin, by, next, flt: prev.sectors.length ? prev.sectors[prev.sectors.length - 1].flt : prev.item || '' });
+      const night1 = localToUtc(addDaysIso(nights[0], 1), '08:00', z) - 480 * MIN;
+      if (margin < 60) thin.push({ date: nights[1], margin, by, next, end: prev.endMs, night1, flt: prev.sectors.length ? prev.sectors[prev.sectors.length - 1].flt : prev.item || '' });
     };
     let end = lo;
     let stn = inCover.length ? inCover[0].reportStn || home : home;
@@ -1121,19 +1122,24 @@
       if (cur > run.n) run = { n: cur, from: dates[i - cur + 1], to: iso };
     });
     // (3)b: a pair of days off within 14 days of the previous pair
+    const pairCheck = (has) => {
+      const isPair = (iso) => has(iso) && has(addDaysIso(iso, 1));
+      const late = [];
+      let due = null;
+      dates.forEach((iso) => {
+        if (!isPair(iso) || isPair(addDaysIso(iso, 1))) return; // last pair of each run
+        const last = addDaysIso(iso, 1);
+        const limit = addDaysIso(last, 14);
+        let ok = false;
+        for (let k = addDaysIso(last, 1); addDaysIso(k, 1) <= limit; k = addDaysIso(k, 1)) if (isPair(k)) ok = true;
+        if (ok) return;
+        if (limit <= cover.to) late.push({ last, limit });
+        else due = { last, limit };
+      });
+      return { late, due };
+    };
     const isPair = (iso) => off.has(iso) && off.has(addDaysIso(iso, 1));
-    const late = [];
-    let due = null;
-    dates.forEach((iso) => {
-      if (!isPair(iso) || isPair(addDaysIso(iso, 1))) return; // last pair of each run
-      const last = addDaysIso(iso, 1);
-      const limit = addDaysIso(last, 14);
-      let ok = false;
-      for (let k = addDaysIso(last, 1); addDaysIso(k, 1) <= limit; k = addDaysIso(k, 1)) if (isPair(k)) ok = true;
-      if (ok) return;
-      if (limit <= cover.to) late.push({ last, limit });
-      else due = { last, limit };
-    });
+    const { late, due } = pairCheck((d) => off.has(d));
     // (3)c: 8 days off at base in any 4 weeks
     const n28 = (iso) => {
       let n = 0;
@@ -1152,6 +1158,15 @@
     [...thin, ...lost].forEach((t) => {
       const spare = lost.includes(t) ? 0 : 1;
       t.blocks = dates.filter((iso) => sundayOf(iso) === iso && iso >= t.date && addDaysIso(iso, -27) <= t.date && addDaysIso(iso, -27) >= cover.from && n28(iso) - spare < 8);
+      // Days in a row without a day off, and the pair rule, if that day does not count
+      const has = (d) => d !== t.date && off.has(d);
+      let a = t.date;
+      let b = t.date;
+      while (addDaysIso(a, -1) >= cover.from && !has(addDaysIso(a, -1))) a = addDaysIso(a, -1);
+      while (addDaysIso(b, 1) <= cover.to && !has(addDaysIso(b, 1))) b = addDaysIso(b, 1);
+      t.run = { n: Math.round((Date.parse(b) - Date.parse(a)) / DAY) + 1, from: a, to: b };
+      const other = lost.includes(t) ? pairCheck((d) => d === t.date || off.has(d)).late : late;
+      t.pairs = pairCheck(has).late.filter((l) => !other.some((o) => o.limit === l.limit && o.last === l.last));
     });
     const state = {};
     dates.forEach((iso) => {
@@ -1882,7 +1897,7 @@
           ? `<span class="rst-fdp ${m.fdpMarginMins < 0 ? 'is-warning' : m.fdpMarginMins < 60 ? 'is-caution' : ''}">FDP ${hm(m.fdpMins)} / ${hm(m.maxFdpMins)} · margin ${hm(m.fdpMarginMins)}</span>`
           : '';
         const rest = Number.isFinite(m.restMins)
-          ? `<span class="rst-rest ${m.restMins < m.minRestMins ? 'is-warning' : ''}">rest ${hm(m.restMins)} (min ${hm(m.minRestMins)})</span>`
+          ? `<span class="rst-rest ${m.restMins < m.minRestMins ? 'is-warning' : ''}">rest ${hm(m.restMins)} (min ${hm(m.minRestMins)}${m.restMins < m.minRestMins ? ', OM-A 7.5.12(2)' : ''})</span>`
           : '';
         const title = d.kind === 'ground'
           ? `<b>${esc(d.item)}</b> · ground duty`
@@ -2083,7 +2098,7 @@
       callout = `<div class="rst-callout ${tightest.peak > tightest.limit ? 'is-warning' : tightest.margin < 0.1 * tightest.limit ? 'is-caution' : 'is-ok'}"><b>Tightest point: ${esc(tightest.key === 'fh28' ? 'flying 28 days' : `${n}-day duty`)} ending ${esc(fmtDay(endIso))} = ${hm(tightest.peak)} of ${hm(tightest.limit)} (margin ${hm(tightest.margin)})</b>${parts ? `<div class="rst-callout-sub">Window ${esc(fmtDay(startIso))} – ${esc(fmtDay(endIso))}: ${parts}</div>` : ''}</div>`;
     }
     el.innerHTML = `<div class="rst-minis">${tiles.map((t) => t.html).join('')}</div>${callout}
-      <p class="field-hint">Planned duties from the roster, replaced by flown values as sectors close (your log, then company actual). Ground duties count as duty. Hatched = window reaches into a month that is not loaded, so totals there are understated. Flying excludes OBS sectors. Limits OM-A 7.5.16, flight crew; 7-day duty extendable to ${hm(lim ? lim.cumulative.FC.d7Ext : 3600)} only for unforeseen delays.</p>`;
+      <p class="field-hint">Planned duties from the roster, replaced by flown values as sectors close (your log, then company actual). Ground duties count as duty. Hatched = window reaches into a month that is not loaded, so totals there are understated. Flying excludes OBS sectors. Limits OM-A 7.5.17 (duty) and 7.5.16 (flying), flight crew; 7-day duty extendable to ${hm(lim ? lim.cumulative.FC.d7Ext : 3600)} only for unforeseen delays.</p>`;
   }
 
   function render0D(log) {
@@ -2203,7 +2218,7 @@
         ${S.tightest ? `<span class="rst-chip ${S.tightest.mins < 60 ? 'is-caution' : 'is-neutral'}">tightest FDP margin ${hm(S.tightest.mins)} · ${esc(fmtDay(S.tightest.date))}</span>` : ''}
         ${S.minRest ? `<span class="rst-chip ${S.minRest.mins < S.minRest.min ? 'is-warning' : 'is-neutral'}">shortest rest ${hm(S.minRest.mins)} · ${esc(fmtDay(S.minRest.date))}</span>` : ''}
       </div>
-      <div class="rst-sub">Peak rolling totals (OM-A 7.5.16)</div>
+      <div class="rst-sub">Peak rolling totals (OM-A 7.5.16 / 7.5.17)</div>
       <div class="rst-tiles">${peak('d7', 'Duty 7D')}${peak('d14', 'Duty 14D')}${peak('d28', 'Duty 28D')}${peak('fh28', 'Flying 28D')}</div>
       <div class="rst-table-wrap"><table class="rst-table rst-sum-table">
         <thead><tr><th>Date</th><th>Flights / item</th><th>Rpt LT</th><th>Duty time</th><th>Block</th><th>FDP margin</th><th>Source</th></tr></thead>
@@ -2396,22 +2411,25 @@
      ====================================================================== */
   const shortDay = (iso) => fmtDay(iso).slice(4);
 
+  /** Every flag names the OM-A paragraph it comes from. */
+  const omaRef = (p) => `<span class="oma-ref">OM-A ${p}</span>`;
+
   function legalRows(G) {
     const chip = (lv, t) => `<span class="rst-chip ${lv}">${t}</span>`;
     const row = (title, rule, lv, word, text) => `<div class="leg-row"><div class="leg-head"><b>${title}</b>${chip(lv, word)}</div><div class="leg-text">${text}</div><div class="field-hint">${rule}</div></div>`;
     const out = [];
     out.push(
       G.short.length
-        ? row('Rest between duties', '7.5.12: 12 h, or as long as the duty before if longer', 'is-warning', 'SHORT', G.short.map((r) => `before ${esc(shortDay(r.date))}: ${hm(r.rest)} (min ${hm(r.min)})`).join('; '))
-        : row('Rest between duties', '7.5.12: 12 h, or as long as the duty before if longer', 'is-ok', 'OK', G.tight ? `Tightest before ${esc(shortDay(G.tight.date))}: ${hm(G.tight.rest)}, min ${hm(G.tight.min)}` : 'No duties to check')
+        ? row('Rest between duties', 'OM-A 7.5.12(2): at least 12 h, or as long as the duty before if longer', 'is-warning', 'SHORT', G.short.map((r) => `before ${esc(shortDay(r.date))}: ${hm(r.rest)} (min ${hm(r.min)})`).join('; '))
+        : row('Rest between duties', 'OM-A 7.5.12(2): at least 12 h, or as long as the duty before if longer', 'is-ok', 'OK', G.tight ? `Tightest before ${esc(shortDay(G.tight.date))}: ${hm(G.tight.rest)}, min ${hm(G.tight.min)}` : 'No duties to check')
     );
     out.push(
       G.least
-        ? row('8 days off in 4 weeks', '7.5.15(3)c: at base. A week is Monday to Sunday', G.least.n >= 8 ? 'is-ok' : 'is-warning', G.least.n >= 8 ? 'OK' : 'QUERY', `Fewest: ${G.least.n} from ${esc(shortDay(G.least.from))} to ${esc(shortDay(G.least.to))}`)
-        : row('8 days off in 4 weeks', '7.5.15(3)c: at base. A week is Monday to Sunday', 'is-neutral', 'INCOMPLETE', 'Needs 4 whole weeks, Monday to Sunday, of roster in a row')
+        ? row('8 days off in 4 weeks', 'OM-A 7.5.15(3)c: at least 8 days off in any 4 weeks, at base. A week is Monday to Sunday', G.least.n >= 8 ? 'is-ok' : 'is-warning', G.least.n >= 8 ? 'OK' : 'QUERY', `Fewest: ${G.least.n} from ${esc(shortDay(G.least.from))} to ${esc(shortDay(G.least.to))}`)
+        : row('8 days off in 4 weeks', 'OM-A 7.5.15(3)c: at least 8 days off in any 4 weeks, at base. A week is Monday to Sunday', 'is-neutral', 'INCOMPLETE', 'Needs 4 whole weeks, Monday to Sunday, of roster in a row')
     );
-    out.push(row('7 days between days off', '7.5.15(3)a: may position to base on the 8th day if 2 days off follow', G.run.n <= 7 ? 'is-ok' : 'is-warning', G.run.n <= 7 ? 'OK' : 'QUERY', `Longest: ${G.run.n} day${G.run.n === 1 ? '' : 's'}${G.run.n ? `, ${esc(shortDay(G.run.from))} to ${esc(shortDay(G.run.to))}` : ''}`));
-    const pair = '7.5.15(3)b: 2 days off together in the 14 days after the last pair';
+    out.push(row('7 days between days off', 'OM-A 7.5.15(3)a: no more than 7 days on duty in a row between days off. May position to base on the 8th day if 2 days off follow', G.run.n <= 7 ? 'is-ok' : 'is-warning', G.run.n <= 7 ? 'OK' : 'QUERY', `Longest: ${G.run.n} day${G.run.n === 1 ? '' : 's'}${G.run.n ? `, ${esc(shortDay(G.run.from))} to ${esc(shortDay(G.run.to))}` : ''}`));
+    const pair = 'OM-A 7.5.15(3)b: 2 days off together in the 14 days after the last pair';
     out.push(
       G.late.length
         ? row('2 days off together', pair, 'is-warning', 'QUERY', G.late.map((l) => `after the pair ending ${esc(shortDay(l.last))}, no other pair by ${esc(shortDay(l.limit))}`).join('; '))
@@ -2448,27 +2466,36 @@
       .join('');
     const tile = (label, value, sub, lv) => `<div class="leg-run ${lv}"><span class="icc-meta-label">${label}</span><strong class="mono">${value}</strong><span class="field-hint">${sub}</span></div>`;
     const late = R.pairDue && pick > R.pairDue;
-    const blockText = (t, verb) => (t.blocks.length ? ` ${t.blocks.length === 1 ? '1 block of 4 weeks' : `${t.blocks.length} blocks of 4 weeks`} ${verb} below 8: ${t.blocks.map((e) => `${esc(shortDay(addDaysIso(e, -27)))} to ${esc(shortDay(e))}`).join('; ')}.` : ' Every 4-week block still has 8.');
     const z = baseZone();
     const clk = (ms) => {
       const p = utcToLocalParts(ms, z);
       return `${p.hhmm} on ${shortDay(p.date)}`;
     };
+    const why = (t, gone) => {
+      const li = [
+        `<li><b>Why:</b> ${esc(clk(t.end))} to ${esc(clk(t.next))} is ${hm(Math.round((t.next - t.end) / MIN))} free. A single day off needs at least 34:00 and 2 local nights (8 h between 2200 and 0800). ${omaRef('7.5.15(2)')}</li>`
+      ];
+      if (t.blocks.length) li.push(`<li><b>8 days off in 4 weeks:</b> ${gone ? 'now' : 'would drop'} below 8 in ${t.blocks.map((e) => `${esc(shortDay(addDaysIso(e, -27)))} to ${esc(shortDay(e))}`).join('; ')}. ${omaRef('7.5.15(3)c')}</li>`);
+      if (t.run.n > 7) li.push(`<li><b>7 days between days off:</b> ${gone ? 'now' : 'would be'} ${t.run.n} days, ${esc(shortDay(t.run.from))} to ${esc(shortDay(t.run.to))}. ${omaRef('7.5.15(3)a')}</li>`);
+      if (t.pairs.length) li.push(`<li><b>2 days off together:</b> ${gone ? 'now' : 'would be'} missing by ${t.pairs.map((l) => esc(shortDay(l.limit))).join('; ')}. ${omaRef('7.5.15(3)b')}</li>`);
+      if (li.length === 1) li.push(`<li>The other days-off limits ${gone ? 'are' : 'would'} still ${gone ? 'met' : 'be met'} on the loaded roster. ${omaRef('7.5.15(3)')}</li>`);
+      return `<ul class="leg-why">${li.join('')}</ul>`;
+    };
     const alerts = [
-      ...G.lost.filter((t) => t.date >= first).map((t) => `<div class="rst-callout is-warning"><b>${esc(shortDay(t.date))} no longer counts as a day off.</b> Duty ended ${esc(clk(t.end))}, rostered ${esc(clk(t.planEnd))}.${blockText(t, t.blocks.length === 1 ? 'is now' : 'are now')} Call crew control before the next report.</div>`),
-      ...G.thin.map((t) => `<div class="rst-callout is-caution"><b>${esc(shortDay(t.date))} day off: ${t.margin ? `only ${t.margin} min margin` : 'no margin'}.</b> ${esc(t.flt)} duty must end by ${esc(clk(t.by))}.${blockText(t, 'would drop')} If late, ask for a later report than ${esc(clk(t.next))}.</div>`)
+      ...G.lost.filter((t) => t.date >= first).map((t) => `<div class="rst-callout is-warning"><b>${esc(shortDay(t.date))} no longer counts as a day off.</b> Duty ended ${esc(clk(t.end))}, rostered ${esc(clk(t.planEnd))}.${why(t, true)}Call crew control before the next report.</div>`),
+      ...G.thin.map((t) => `<div class="rst-callout is-caution"><b>${esc(shortDay(t.date))} day off: ${t.margin ? `only ${t.margin} min margin` : 'no margin'}.</b> ${esc(t.flt)} duty must end by ${esc(clk(t.by))}.${why(t, false)}${t.by < t.night1 ? `If late, ask for a report later than ${esc(clk(t.next))}. After ${esc(clk(t.night1))} the first local night is lost, so ask for another day off instead.` : 'If late, the first local night is lost and a later report may not restore it: ask crew control for another day off.'}</div>`)
     ].join('');
     const cal = `${alerts}<p class="rs-sub-head">Running to ${esc(fmtDay(pick))}${pick === G.today ? ' (today)' : ''}</p>
       <div class="leg-runs">
-        ${tile('Days off, these 4 weeks', `${R.full4 ? '' : '&ge;'}${R.off4} / 8`, `Mon ${esc(shortDay(R.from4))} to Sun ${esc(shortDay(R.to4))}${R.full4 ? '' : '. Part of this is not loaded'}<br>For information, any 28 days to ${esc(shortDay(pick))}: ${R.full28 ? '' : '&ge;'}${R.off28}`, R.off4 >= 8 ? 'is-ok' : R.full4 ? 'is-warning' : 'is-neutral')}
-        ${tile('Days since last day off', `${R.streakOpen ? '&ge;' : ''}${R.streak} / 7`, R.lastOff ? `Last day off ${esc(shortDay(R.lastOff))}` : 'None since the first loaded roster', R.streak > 7 ? 'is-warning' : R.streakOpen ? 'is-neutral' : 'is-ok')}
-        ${tile('Last 2 days off together', R.pair ? `${esc(shortDay(addDaysIso(R.pair, -1)))} &ndash; ${esc(shortDay(R.pair))}` : '--', R.pair ? `Next pair due by ${esc(shortDay(R.pairDue))}` : 'None since the first loaded roster', late ? 'is-warning' : R.pair ? 'is-ok' : 'is-neutral')}
+        ${tile('Days off, these 4 weeks', `${R.full4 ? '' : '&ge;'}${R.off4} / 8`, `Mon ${esc(shortDay(R.from4))} to Sun ${esc(shortDay(R.to4))}${R.full4 ? '' : '. Part of this is not loaded'}<br>For information, any 28 days to ${esc(shortDay(pick))}: ${R.full28 ? '' : '&ge;'}${R.off28}<br>${omaRef('7.5.15(3)c')}`, R.off4 >= 8 ? 'is-ok' : R.full4 ? 'is-warning' : 'is-neutral')}
+        ${tile('Days since last day off', `${R.streakOpen ? '&ge;' : ''}${R.streak} / 7`, `${R.lastOff ? `Last day off ${esc(shortDay(R.lastOff))}` : 'None since the first loaded roster'}<br>${omaRef('7.5.15(3)a')}`, R.streak > 7 ? 'is-warning' : R.streakOpen ? 'is-neutral' : 'is-ok')}
+        ${tile('Last 2 days off together', R.pair ? `${esc(shortDay(addDaysIso(R.pair, -1)))} &ndash; ${esc(shortDay(R.pair))}` : '--', `${R.pair ? `Next pair due by ${esc(shortDay(R.pairDue))}` : 'None since the first loaded roster'}<br>${omaRef('7.5.15(3)b')}`, late ? 'is-warning' : R.pair ? 'is-ok' : 'is-neutral')}
       </div>
       <div class="leg-cal" role="group" aria-label="Days, tap one to see the running counts">${cells}</div>
       <p class="leg-key"><span class="leg-day is-off"></span>Day off <span class="leg-day is-duty"></span>Duty <span class="leg-day is-standby"></span>Standby <span class="leg-day is-free"></span>Free, not a full day off. Yellow = a day off with under 1 hour of margin. Underlined = the 4 weeks counted (Monday to Sunday). Small number = days since the last day off. Tap a day to count to it.</p>
       <p class="rs-sub-head">Whole period checked</p>`;
     el.innerHTML = `${cal}<div class="leg-grid">${legalRows(G)}</div>
-      <p class="field-hint">Checked ${esc(shortDay(G.cover.from))} to ${esc(shortDay(G.cover.to))}. A day off is 34 h free of duty with 2 local nights; AD days count as off when nothing was assigned. QUERY means the roster looks outside the rule as written: ask crew control. Days off owed after 5 or more days away, and early / late / night runs, are not checked.</p>`;
+      <p class="field-hint">Checked ${esc(shortDay(G.cover.from))} to ${esc(shortDay(G.cover.to))}. A day off is 34 h free of duty with 2 local nights; AD days count as off when nothing was assigned. QUERY means the roster looks outside the rule as written: ask crew control. Days off owed after 5 or more days away, and early / late / night runs, are not checked. References: OM-A Part A Rev 10.3.0, 10-MAR-2026.</p>`;
   }
 
   const pad2 = (n) => String(n).padStart(2, '0');
@@ -2508,13 +2535,25 @@
     return { x };
   }
 
+  const CALL_RULES = {
+    'Rest before': 'OM-A 7.5.12(2): at least 12 h, or as long as the duty before if longer',
+    'Rest after': 'OM-A 7.5.12(2): at least 12 h, or as long as the duty before if longer',
+    'Standby length': 'OM-A 7.5.7(4): standby 12 h at most',
+    FDP: 'OM-A 7.5.8 Table A, less any standby over 6 h (7.5.7(6))',
+    'Duty 7 days': 'OM-A 7.5.17(1)a: 55 h in any 7 consecutive days',
+    'Duty 14 days': 'OM-A 7.5.17(1)b: 95 h in any 14 consecutive days',
+    'Duty 28 days': 'OM-A 7.5.17(1)c: 190 h in any 28 consecutive days',
+    'Flying 28 days': 'OM-A 7.5.16(1)a: 100 h in 28 days, checked at the start of each flight',
+    'Days off': 'OM-A 7.5.15(3): 8 in 4 weeks, no more than 7 days between, 2 together within 14 days'
+  };
+
   function callResultHtml(x) {
     const W = whatIf(x, Date.now());
     const items = [];
     let bad = 0;
     const line = (lv, title, text) => {
       if (lv === 'is-warning') bad++;
-      items.push(`<div class="leg-row"><div class="leg-head"><b>${title}</b><span class="rst-chip ${lv}">${lv === 'is-ok' ? 'OK' : lv === 'is-neutral' ? 'INFO' : /^Rest/.test(title) ? 'SHORT' : title === 'Days off' ? 'QUERY' : 'OVER'}</span></div><div class="leg-text">${text}</div></div>`);
+      items.push(`<div class="leg-row"><div class="leg-head"><b>${title}</b><span class="rst-chip ${lv}">${lv === 'is-ok' ? 'OK' : lv === 'is-neutral' ? 'INFO' : /^Rest/.test(title) ? 'SHORT' : title === 'Days off' ? 'QUERY' : 'OVER'}</span></div><div class="leg-text">${text}</div>${CALL_RULES[title] ? `<div class="field-hint">${CALL_RULES[title]}</div>` : ''}</div>`);
     };
     const z = baseZone();
     if (W.replaced.length) line('is-neutral', 'Replaces', esc(W.replaced.join(', ')));

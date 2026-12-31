@@ -364,7 +364,7 @@
       cum.push({ label: 'Flying 12 months (to end of last month)', total: c.fh12m, limit: LIMITS.flyingHours.m12, remaining: LIMITS.flyingHours.m12 - c.fh12m, over: c.fh12m > LIMITS.flyingHours.m12 });
     }
     out.cumulative = cum;
-    cum.filter((x) => x.over).forEach((x) => warnings.push(`${x.label}: ${fmt(x.total)} exceeds ${fmt(x.limit)}.`));
+    cum.filter((x) => x.over).forEach((x) => warnings.push(`${x.label}: ${fmt(x.total)} exceeds ${fmt(x.limit)} (OM-A ${/^Flying/.test(x.label) ? '7.5.16' : '7.5.17'}).`));
 
     out.ok = true;
     return out;

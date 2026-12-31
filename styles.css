@@ -7666,6 +7666,17 @@ input.ms-time.is-invalid {
   border-color: var(--color-transit-late-border);
   color: var(--color-transit-late);
 }
+.leg-why {
+  margin: 0.4rem 0;
+  padding-left: 1.1rem;
+}
+.leg-why li + li {
+  margin-top: 0.3rem;
+}
+.oma-ref {
+  font-weight: 600;
+  white-space: nowrap;
+}
 .leg-cal .leg-day.is-pick {
   outline: 2px solid var(--color-text-primary);
   outline-offset: 1px;
