@@ -4570,6 +4570,50 @@
     return entries;
   }
 
+  /**
+   * Join the days of one trip: same pairing number, or a day that ends away from where the trip
+   * started followed by one that starts there. Returns the entries in list order, with each trip's
+   * days together (Day 1, 2, 3) at the place of its newest day.
+   */
+  function groupHistoryTrips(entries) {
+    const pairingOf = (b) => {
+      const p = String((b.records.find((r) => r.dutyPairing) || {}).dutyPairing || '').replace(/[^A-Za-z0-9_-]/g, '');
+      if (p) return p;
+      const m = String(b.dutyGroupId).match(/^duty_cr_(.+)_d\d+_[\d-]*$/);
+      return m && m[1] !== 'x' && !/^\d{13}$/.test(m[1]) ? m[1] : '';
+    };
+    const st = (r, end) => String((end ? r.arrIcao : r.depIcao) || '').toUpperCase();
+    const days = entries
+      .filter((e) => e.type === 'duty' && e.records.length)
+      .map((e) => ({ e, pair: pairingOf(e), from: e.records[0], to: e.records[e.records.length - 1] }))
+      .sort((a, b) => `${a.from.date}_${a.from.std || a.from.out}`.localeCompare(`${b.from.date}_${b.from.std || b.from.out}`));
+    const tripOf = new Map();
+    let trip = null;
+    days.forEach((d) => {
+      const prev = trip && trip[trip.length - 1];
+      let same = false;
+      if (prev) {
+        const gap = (Date.parse(d.from.date) - Date.parse(prev.to.date)) / 86400000;
+        const away = st(prev.to, true) && st(prev.to, true) !== st(trip[0].from);
+        same = gap >= 0 && gap <= 4 && (prev.pair && d.pair ? prev.pair === d.pair : away && st(prev.to, true) === st(d.from));
+      }
+      if (same) trip.push(d);
+      else trip = [d];
+      tripOf.set(d.e, trip);
+    });
+    const out = [];
+    const used = new Set();
+    entries.forEach((e) => {
+      const t = tripOf.get(e);
+      if (!t || t.length < 2) out.push([e]);
+      else if (!used.has(t)) {
+        used.add(t);
+        out.push(t.map((d) => d.e));
+      }
+    });
+    return out;
+  }
+
   function updateHistoryEditUI() {
     if (!dom.historyEditBar || !dom.btnHistoryCombine || !dom.btnHistoryEditMode) return;
     dom.historyEditBar.hidden = !historyEditMode;
@@ -5182,10 +5226,17 @@
     };
 
     // Build only the newest cards; a year of History laid out at once costs ~150 ms on iPad.
-    const shown = entries.slice(0, historyShownCount);
-    const remaining = entries.length - shown.length;
+    const shown = [];
+    let shownCards = 0;
+    for (const group of groupHistoryTrips(entries)) {
+      if (shownCards >= historyShownCount) break; // a trip is never split over two pages
+      shown.push(group);
+      shownCards += group.length;
+    }
+    const remaining = entries.length - shownCards;
+    const renderEntry = (entry) => (entry.type === 'duty' ? renderDutyCard(entry) : renderSingleCard(entry.record));
     dom.historyList.innerHTML =
-      shown.map((entry) => (entry.type === 'duty' ? renderDutyCard(entry) : renderSingleCard(entry.record))).join('') +
+      shown.map((g) => (g.length > 1 ? `<div class="history-trip" role="group" aria-label="${g.length}-day trip">${g.map(renderEntry).join('')}</div>` : renderEntry(g[0]))).join('') +
       (remaining > 0
         ? `<button type="button" class="btn history-show-more" data-history-action="show-more">Show older (${remaining} more)</button>`
         : '');
@@ -8874,7 +8925,16 @@
       idbGet,
       idbPut,
       idbDelete,
-      toast: showToast
+      toast: showToast,
+      openPanel: () => {
+        switchTab('settings', { scroll: false });
+        const panel = document.getElementById('panel-settings-sync');
+        if (!panel) return;
+        const body = panel.querySelector('.panel-body');
+        const toggle = panel.querySelector('.panel-header button[aria-expanded="false"]');
+        if (body && toggle) toggle.click();
+        panel.scrollIntoView({ block: 'start' });
+      }
     }).catch((err) => console.warn('Sync init failed:', err));
   }
 

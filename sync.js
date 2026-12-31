@@ -646,6 +646,14 @@
   }
   function render() {
     const on = !!cfg;
+    const head = $('btn-sync-head');
+    if (head) {
+      const lv = status.level === 'ok' && status.pending ? 'wait' : status.level;
+      const say = { off: 'not connected', busy: 'syncing', ok: 'up to date', wait: 'changes waiting', deletes: 'needs your decision', error: 'stopped' }[lv];
+      head.className = `btn btn-sync-head is-${lv}`;
+      head.setAttribute('aria-label', `Sync devices: ${say}`);
+      head.title = on ? `Sync: ${say}. ${summary()}` : 'Sync devices: tap to set up';
+    }
     if (!$('sync-setup')) return;
     $('sync-setup').hidden = on;
     $('sync-live').hidden = !on;
@@ -681,6 +689,8 @@
     const on = (id, f) => $(id) && $(id).addEventListener('click', f);
     on('btn-sync-connect', connect);
     on('btn-sync-now', () => sync({ manual: true }));
+    // Header icon: sync now, or open SETT 5F when there is something to set up or decide
+    on('btn-sync-head', () => (cfg && !['deletes', 'error'].includes(status.level) ? sync({ manual: true }) : B.openPanel()));
     on('btn-sync-modal-now', () => sync({ manual: true }));
     on('btn-sync-off', disconnect);
     on('btn-sync-del-yes', () => resolveDeletes(true));

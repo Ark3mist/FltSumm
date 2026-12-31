@@ -7376,3 +7376,101 @@ input.ms-time.is-invalid {
 .sync-choices[hidden] {
   display: none;
 }
+
+/* Header sync icon */
+.btn-sync-head {
+  position: relative;
+}
+
+.btn-sync-head::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-text-muted);
+}
+
+.btn-sync-head.is-off {
+  color: var(--color-text-muted);
+}
+
+.btn-sync-head.is-off::after {
+  display: none;
+}
+
+.btn-sync-head.is-ok::after {
+  background: var(--color-status-nominal);
+}
+
+.btn-sync-head.is-wait::after,
+.btn-sync-head.is-busy::after {
+  background: var(--color-transit-late-border);
+}
+
+.btn-sync-head.is-error::after,
+.btn-sync-head.is-deletes::after {
+  background: var(--color-status-warning);
+}
+
+.btn-sync-head.is-busy svg {
+  animation: sync-spin 1s linear infinite;
+}
+
+@keyframes sync-spin {
+  to {
+    transform: rotate(-360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn-sync-head.is-busy svg {
+    animation: none;
+  }
+}
+
+/* History: days of one trip joined into a single box */
+.history-trip {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+  border-left: 4px solid var(--color-status-advisory);
+  border-radius: 10px;
+}
+
+.history-trip > .history-duty-card {
+  border-left: 0;
+  border-radius: 0;
+}
+
+.history-trip > .history-duty-card + .history-duty-card {
+  border-top: 1px dashed var(--color-border-strong);
+}
+
+.history-trip > .history-duty-card:not(:last-child) {
+  border-bottom: 0;
+}
+
+.history-trip > .history-duty-card:first-child {
+  border-top-right-radius: 10px;
+}
+
+.history-trip > .history-duty-card:last-child {
+  border-bottom-right-radius: 10px;
+}
+
+/* Room for the sync icon in the phone header */
+@media (max-width: 385px) {
+  .header-controls .btn {
+    padding-left: 0.36rem;
+    padding-right: 0.36rem;
+  }
+}
+
+@media (max-width: 340px) {
+  .btn-sync-head {
+    display: none; /* Slide Over width: use SETT 5F */
+  }
+}
