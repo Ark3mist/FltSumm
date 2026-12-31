@@ -7661,6 +7661,11 @@ input.ms-time.is-invalid {
   text-underline-offset: 2px;
 }
 
+.leg-cal .leg-day.is-off.is-thin {
+  background: var(--color-transit-late-bg);
+  border-color: var(--color-transit-late-border);
+  color: var(--color-transit-late);
+}
 .leg-cal .leg-day.is-pick {
   outline: 2px solid var(--color-text-primary);
   outline-offset: 1px;

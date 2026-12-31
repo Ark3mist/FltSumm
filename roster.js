@@ -1052,8 +1052,8 @@
     const inCover = list.filter((d) => Number.isFinite(d.endMs) && d.endMs > lo && dutyStart(d) < hi);
 
     const off = new Map(); // date -> 'base' | 'away'
-    const freeGap = (a, b, stn, atBase) => {
-      if (b - a < 34 * 60 * MIN) return;
+    const nightsIn = (a, b, stn) => {
+      if (!(b - a >= 34 * 60 * MIN)) return [];
       const z = zoneFor(stn) || zone;
       const nights = [];
       let iso = addDaysIso(utcToLocalParts(a, z).date, -1);
@@ -1063,15 +1063,41 @@
         const n1 = localToUtc(addDaysIso(iso, 1), '08:00', z);
         if (Math.min(b, n1) - Math.max(a, n0) >= 480 * MIN) nights.push(iso);
       }
+      return nights;
+    };
+    const freeGap = (a, b, stn, atBase) => {
+      const nights = nightsIn(a, b, stn);
       for (let i = 1; i < nights.length; i++) off.set(nights[i], atBase ? 'base' : 'away');
+      return nights;
+    };
+    // Days off that a late finish would cost (or has cost), at base
+    const thin = [];
+    const lost = [];
+    let prev = null;
+    const checkMargin = (d, nights) => {
+      const next = dutyStart(d);
+      const z = zoneFor(home) || zone;
+      const planEnd = Number.isFinite(prev.rosterEndMs) ? prev.rosterEndMs : prev.endMs;
+      const planned = nightsIn(planEnd, next, home);
+      if (planned.length > 1 && prev.endMs > planEnd && nights.length < planned.length) {
+        planned.slice(1).filter((iso) => !off.has(iso)).forEach((iso) => lost.push({ date: iso, end: prev.endMs, planEnd }));
+      }
+      if (nights.length < 2 || next <= now || (prev.flown && prev.endMs <= now)) return;
+      // One day off: 34 h before the next report. Any block: 8 h of the first night left before 0800
+      const by = Math.min(localToUtc(addDaysIso(nights[0], 1), '08:00', z) - 480 * MIN, nights.length === 2 ? next - 34 * 60 * MIN : Infinity);
+      const margin = Math.round((by - prev.endMs) / MIN);
+      if (margin < 60) thin.push({ date: nights[1], margin, by, next, flt: prev.sectors.length ? prev.sectors[prev.sectors.length - 1].flt : prev.item || '' });
     };
     let end = lo;
     let stn = inCover.length ? inCover[0].reportStn || home : home;
     const short = [];
     let tight = null;
     inCover.forEach((d) => {
-      freeGap(end, dutyStart(d), stn, stn === home && (d.reportStn || home) === home);
+      const atBase = stn === home && (d.reportStn || home) === home;
+      const nights = freeGap(end, dutyStart(d), stn, atBase);
+      if (prev && atBase) checkMargin(d, nights);
       if (d.endMs > end) {
+        prev = d;
         end = d.endMs;
         stn = d.endStn || home;
       }
@@ -1122,6 +1148,11 @@
       const n = n28(iso);
       if (!least || n < least.n) least = { n, from: addDaysIso(iso, -27), to: iso };
     });
+    // The 4-week blocks that would drop below 8 without that day
+    [...thin, ...lost].forEach((t) => {
+      const spare = lost.includes(t) ? 0 : 1;
+      t.blocks = dates.filter((iso) => sundayOf(iso) === iso && iso >= t.date && addDaysIso(iso, -27) <= t.date && addDaysIso(iso, -27) >= cover.from && n28(iso) - spare < 8);
+    });
     const state = {};
     dates.forEach((iso) => {
       const a = localToUtc(iso, '00:00', zone);
@@ -1156,7 +1187,7 @@
         pairDue: pair ? addDaysIso(pair, 14) : ''
       };
     };
-    return { cover, today, asOf: today < cover.from ? cover.from : today > cover.to ? cover.to : today, off, state, run, late, due, least, short, tight, home, on };
+    return { cover, today, asOf: today < cover.from ? cover.from : today > cover.to ? cover.to : today, off, state, run, late, due, least, short, tight, thin, lost, home, on };
   }
 
   /** Before / after figures for a standby or call-up that is not saved yet. */
@@ -2403,6 +2434,7 @@
     const pick = ui.legalDay || G.asOf;
     const R = G.on(pick);
     const word = { off: 'day off', duty: 'duty', standby: 'standby', free: 'free, but not a full day off' };
+    const thinDays = new Set(G.thin.map((t) => t.date));
     // Under each date: days in a row since the last day off
     let prevMonth = '';
     const cells = days
@@ -2411,19 +2443,29 @@
         const m = d.slice(0, 7);
         const head = m !== prevMonth ? `<span class="leg-month">${MON_ABBR[+d.slice(5, 7) - 1]} ${d.slice(0, 4)}</span>` : '';
         prevMonth = m;
-        return `${head}<button type="button" data-leg-day="${d}" class="leg-day is-${G.state[d]}${d === G.today ? ' is-today' : ''}${d === pick ? ' is-pick' : ''}${d >= R.from4 && d <= R.to4 ? ' in-28' : ''}" aria-pressed="${d === pick}" aria-label="${esc(shortDay(d))}: ${word[G.state[d]]}${n ? `, day ${n} since the last day off` : ''}"><b>${+d.slice(8)}</b><i>${n || 'OFF'}</i></button>`;
+        return `${head}<button type="button" data-leg-day="${d}" class="leg-day is-${G.state[d]}${d === G.today ? ' is-today' : ''}${d === pick ? ' is-pick' : ''}${thinDays.has(d) ? ' is-thin' : ''}${d >= R.from4 && d <= R.to4 ? ' in-28' : ''}" aria-pressed="${d === pick}" aria-label="${esc(shortDay(d))}: ${word[G.state[d]]}${n ? `, day ${n} since the last day off` : ''}${thinDays.has(d) ? ', little or no margin' : ''}"><b>${+d.slice(8)}</b><i>${n || 'OFF'}</i></button>`;
       })
       .join('');
     const tile = (label, value, sub, lv) => `<div class="leg-run ${lv}"><span class="icc-meta-label">${label}</span><strong class="mono">${value}</strong><span class="field-hint">${sub}</span></div>`;
     const late = R.pairDue && pick > R.pairDue;
-    const cal = `<p class="rs-sub-head">Running to ${esc(fmtDay(pick))}${pick === G.today ? ' (today)' : ''}</p>
+    const blockText = (t, verb) => (t.blocks.length ? ` ${t.blocks.length === 1 ? '1 block of 4 weeks' : `${t.blocks.length} blocks of 4 weeks`} ${verb} below 8: ${t.blocks.map((e) => `${esc(shortDay(addDaysIso(e, -27)))} to ${esc(shortDay(e))}`).join('; ')}.` : ' Every 4-week block still has 8.');
+    const z = baseZone();
+    const clk = (ms) => {
+      const p = utcToLocalParts(ms, z);
+      return `${p.hhmm} on ${shortDay(p.date)}`;
+    };
+    const alerts = [
+      ...G.lost.filter((t) => t.date >= first).map((t) => `<div class="rst-callout is-warning"><b>${esc(shortDay(t.date))} no longer counts as a day off.</b> Duty ended ${esc(clk(t.end))}, rostered ${esc(clk(t.planEnd))}.${blockText(t, t.blocks.length === 1 ? 'is now' : 'are now')} Call crew control before the next report.</div>`),
+      ...G.thin.map((t) => `<div class="rst-callout is-caution"><b>${esc(shortDay(t.date))} day off: ${t.margin ? `only ${t.margin} min margin` : 'no margin'}.</b> ${esc(t.flt)} duty must end by ${esc(clk(t.by))}.${blockText(t, 'would drop')} If late, ask for a later report than ${esc(clk(t.next))}.</div>`)
+    ].join('');
+    const cal = `${alerts}<p class="rs-sub-head">Running to ${esc(fmtDay(pick))}${pick === G.today ? ' (today)' : ''}</p>
       <div class="leg-runs">
         ${tile('Days off, these 4 weeks', `${R.full4 ? '' : '&ge;'}${R.off4} / 8`, `Mon ${esc(shortDay(R.from4))} to Sun ${esc(shortDay(R.to4))}${R.full4 ? '' : '. Part of this is not loaded'}<br>For information, any 28 days to ${esc(shortDay(pick))}: ${R.full28 ? '' : '&ge;'}${R.off28}`, R.off4 >= 8 ? 'is-ok' : R.full4 ? 'is-warning' : 'is-neutral')}
         ${tile('Days since last day off', `${R.streakOpen ? '&ge;' : ''}${R.streak} / 7`, R.lastOff ? `Last day off ${esc(shortDay(R.lastOff))}` : 'None since the first loaded roster', R.streak > 7 ? 'is-warning' : R.streakOpen ? 'is-neutral' : 'is-ok')}
         ${tile('Last 2 days off together', R.pair ? `${esc(shortDay(addDaysIso(R.pair, -1)))} &ndash; ${esc(shortDay(R.pair))}` : '--', R.pair ? `Next pair due by ${esc(shortDay(R.pairDue))}` : 'None since the first loaded roster', late ? 'is-warning' : R.pair ? 'is-ok' : 'is-neutral')}
       </div>
       <div class="leg-cal" role="group" aria-label="Days, tap one to see the running counts">${cells}</div>
-      <p class="leg-key"><span class="leg-day is-off"></span>Day off <span class="leg-day is-duty"></span>Duty <span class="leg-day is-standby"></span>Standby <span class="leg-day is-free"></span>Free, not a full day off. Underlined = the 4 weeks counted (Monday to Sunday). Small number = days since the last day off. Tap a day to count to it.</p>
+      <p class="leg-key"><span class="leg-day is-off"></span>Day off <span class="leg-day is-duty"></span>Duty <span class="leg-day is-standby"></span>Standby <span class="leg-day is-free"></span>Free, not a full day off. Yellow = a day off with under 1 hour of margin. Underlined = the 4 weeks counted (Monday to Sunday). Small number = days since the last day off. Tap a day to count to it.</p>
       <p class="rs-sub-head">Whole period checked</p>`;
     el.innerHTML = `${cal}<div class="leg-grid">${legalRows(G)}</div>
       <p class="field-hint">Checked ${esc(shortDay(G.cover.from))} to ${esc(shortDay(G.cover.to))}. A day off is 34 h free of duty with 2 local nights; AD days count as off when nothing was assigned. QUERY means the roster looks outside the rule as written: ask crew control. Days off owed after 5 or more days away, and early / late / night runs, are not checked.</p>`;
