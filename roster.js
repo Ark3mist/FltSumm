@@ -1073,8 +1073,11 @@
       for (let i = 0; i < 28; i++) if (off.get(addDaysIso(iso, -i)) === 'base') n++;
       return n;
     };
+    // OM-A defines a week as Monday 0000 to Sunday 2359 LT, so "any consecutive 4 weeks" is four of those
+    const sundayOf = (iso) => addDaysIso(iso, (7 - new Date(`${iso}T00:00:00Z`).getUTCDay()) % 7);
     let least = null;
-    dates.slice(27).forEach((iso) => {
+    dates.forEach((iso) => {
+      if (sundayOf(iso) !== iso || addDaysIso(iso, -27) < cover.from) return;
       const n = n28(iso);
       if (!least || n < least.n) least = { n, from: addDaysIso(iso, -27), to: iso };
     });
@@ -1087,7 +1090,8 @@
     });
     /** Running counts at the end of one day, across month ends. */
     const on = (iso) => {
-      const from28 = addDaysIso(iso, -27);
+      const to4 = sundayOf(iso);
+      const from4 = addDaysIso(to4, -27);
       let streak = 0;
       let k = iso;
       while (k >= cover.from && !off.has(k)) {
@@ -1098,9 +1102,12 @@
       for (let d = iso; !pair && addDaysIso(d, -1) >= cover.from; d = addDaysIso(d, -1)) if (isPair(addDaysIso(d, -1))) pair = d;
       return {
         date: iso,
-        from28,
+        from4,
+        to4,
+        off4: n28(to4), // whole weeks, so the rest of this week counts as rostered
+        full4: from4 >= cover.from && to4 <= cover.to,
         off28: n28(iso),
-        full28: from28 >= cover.from,
+        full28: addDaysIso(iso, -27) >= cover.from,
         streak,
         streakOpen: k < cover.from, // no day off found since the first loaded roster
         lastOff: k >= cover.from ? k : '',
@@ -2328,8 +2335,8 @@
     );
     out.push(
       G.least
-        ? row('8 days off in 4 weeks', '7.5.15(3)c: at base, any 28 days', G.least.n >= 8 ? 'is-ok' : 'is-warning', G.least.n >= 8 ? 'OK' : 'QUERY', `Fewest: ${G.least.n} from ${esc(shortDay(G.least.from))} to ${esc(shortDay(G.least.to))}`)
-        : row('8 days off in 4 weeks', '7.5.15(3)c: at base, any 28 days', 'is-neutral', 'INCOMPLETE', 'Needs at least 28 days of roster in a row')
+        ? row('8 days off in 4 weeks', '7.5.15(3)c: at base. A week is Monday to Sunday', G.least.n >= 8 ? 'is-ok' : 'is-warning', G.least.n >= 8 ? 'OK' : 'QUERY', `Fewest: ${G.least.n} from ${esc(shortDay(G.least.from))} to ${esc(shortDay(G.least.to))}`)
+        : row('8 days off in 4 weeks', '7.5.15(3)c: at base. A week is Monday to Sunday', 'is-neutral', 'INCOMPLETE', 'Needs 4 whole weeks, Monday to Sunday, of roster in a row')
     );
     out.push(row('7 days between days off', '7.5.15(3)a: may position to base on the 8th day if 2 days off follow', G.run.n <= 7 ? 'is-ok' : 'is-warning', G.run.n <= 7 ? 'OK' : 'QUERY', `Longest: ${G.run.n} day${G.run.n === 1 ? '' : 's'}${G.run.n ? `, ${esc(shortDay(G.run.from))} to ${esc(shortDay(G.run.to))}` : ''}`));
     const pair = '7.5.15(3)b: 2 days off together in the 14 days after the last pair';
@@ -2363,19 +2370,19 @@
         const m = d.slice(0, 7);
         const head = m !== prevMonth ? `<span class="leg-month">${MON_ABBR[+d.slice(5, 7) - 1]} ${d.slice(0, 4)}</span>` : '';
         prevMonth = m;
-        return `${head}<button type="button" data-leg-day="${d}" class="leg-day is-${G.state[d]}${d === G.today ? ' is-today' : ''}${d === pick ? ' is-pick' : ''}${d >= R.from28 && d <= pick ? ' in-28' : ''}" aria-pressed="${d === pick}" aria-label="${esc(shortDay(d))}: ${word[G.state[d]]}${n ? `, day ${n} since the last day off` : ''}"><b>${+d.slice(8)}</b><i>${n || 'OFF'}</i></button>`;
+        return `${head}<button type="button" data-leg-day="${d}" class="leg-day is-${G.state[d]}${d === G.today ? ' is-today' : ''}${d === pick ? ' is-pick' : ''}${d >= R.from4 && d <= R.to4 ? ' in-28' : ''}" aria-pressed="${d === pick}" aria-label="${esc(shortDay(d))}: ${word[G.state[d]]}${n ? `, day ${n} since the last day off` : ''}"><b>${+d.slice(8)}</b><i>${n || 'OFF'}</i></button>`;
       })
       .join('');
     const tile = (label, value, sub, lv) => `<div class="leg-run ${lv}"><span class="icc-meta-label">${label}</span><strong class="mono">${value}</strong><span class="field-hint">${sub}</span></div>`;
     const late = R.pairDue && pick > R.pairDue;
     const cal = `<p class="rs-sub-head">Running to ${esc(fmtDay(pick))}${pick === G.today ? ' (today)' : ''}</p>
       <div class="leg-runs">
-        ${tile('Days off, last 28 days', `${R.full28 ? '' : '&ge;'}${R.off28} / 8`, `${esc(shortDay(R.from28))} to ${esc(shortDay(pick))}${R.full28 ? '' : '. Earlier roster not loaded'}`, R.off28 >= 8 ? 'is-ok' : R.full28 ? 'is-warning' : 'is-neutral')}
+        ${tile('Days off, these 4 weeks', `${R.full4 ? '' : '&ge;'}${R.off4} / 8`, `Mon ${esc(shortDay(R.from4))} to Sun ${esc(shortDay(R.to4))}${R.full4 ? '' : '. Part of this is not loaded'}<br>For information, any 28 days to ${esc(shortDay(pick))}: ${R.full28 ? '' : '&ge;'}${R.off28}`, R.off4 >= 8 ? 'is-ok' : R.full4 ? 'is-warning' : 'is-neutral')}
         ${tile('Days since last day off', `${R.streakOpen ? '&ge;' : ''}${R.streak} / 7`, R.lastOff ? `Last day off ${esc(shortDay(R.lastOff))}` : 'None since the first loaded roster', R.streak > 7 ? 'is-warning' : R.streakOpen ? 'is-neutral' : 'is-ok')}
         ${tile('Last 2 days off together', R.pair ? `${esc(shortDay(addDaysIso(R.pair, -1)))} &ndash; ${esc(shortDay(R.pair))}` : '--', R.pair ? `Next pair due by ${esc(shortDay(R.pairDue))}` : 'None since the first loaded roster', late ? 'is-warning' : R.pair ? 'is-ok' : 'is-neutral')}
       </div>
       <div class="leg-cal" role="group" aria-label="Days, tap one to see the running counts">${cells}</div>
-      <p class="leg-key"><span class="leg-day is-off"></span>Day off <span class="leg-day is-duty"></span>Duty <span class="leg-day is-standby"></span>Standby <span class="leg-day is-free"></span>Free, not a full day off. Underlined = the 28 days counted. Small number = days since the last day off. Tap a day to count to it.</p>
+      <p class="leg-key"><span class="leg-day is-off"></span>Day off <span class="leg-day is-duty"></span>Duty <span class="leg-day is-standby"></span>Standby <span class="leg-day is-free"></span>Free, not a full day off. Underlined = the 4 weeks counted (Monday to Sunday). Small number = days since the last day off. Tap a day to count to it.</p>
       <p class="rs-sub-head">Whole period checked</p>`;
     el.innerHTML = `${cal}<div class="leg-grid">${legalRows(G)}</div>
       <p class="field-hint">Checked ${esc(shortDay(G.cover.from))} to ${esc(shortDay(G.cover.to))}. A day off is 34 h free of duty with 2 local nights; AD days count as off when nothing was assigned. QUERY means the roster looks outside the rule as written: ask crew control. Days off owed after 5 or more days away, and early / late / night runs, are not checked.</p>`;
