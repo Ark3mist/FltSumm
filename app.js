@@ -387,7 +387,6 @@
     dom.btnCloseHistory = document.getElementById('btn-close-history');
     dom.historyCountBadge = document.getElementById('history-count-badge');
     dom.btnThemeToggle = document.getElementById('btn-theme-toggle');
-    dom.themeToggleLabel = document.getElementById('theme-toggle-label');
     dom.metaThemeColor = document.getElementById('meta-theme-color');
 
     dom.closedStrip = document.getElementById('closed-status-strip');
@@ -1684,8 +1683,152 @@
       .join('')}</div>`;
   }
 
+  /* ---- Header alert icon: every open warning and caution in one place ---- */
+  let rosterAlerts = [];
+  let storagePct = null;
+  let alertsTimer = null;
+  let alertsStale = true;
+
+  /** Recount soon (many edits in a row give one recount). `roster` = the roster or closed flights changed. */
+  function refreshAlerts(roster) {
+    if (roster) alertsStale = true;
+    clearTimeout(alertsTimer);
+    alertsTimer = setTimeout(renderAlertIcon, 300);
+  }
+
+  function collectAlerts() {
+    if (alertsStale) {
+      rosterAlerts = [];
+      const fail = (err, what) => {
+        console.warn(`${what} check failed:`, err);
+        rosterAlerts.push({ lv: 'caution', panel: 'panel-roster-import', html: `<b>${what} check did not run.</b> No warning here does not mean none exists.` });
+      };
+      const E = window.RosterEngine;
+      if (E && E.alerts) {
+        try {
+          E.loadStore();
+          rosterAlerts = E.alerts(Date.now());
+        } catch (err) {
+          fail(err, 'Rest and days-off');
+        }
+        try {
+          const L = E.limitStatus(Date.now());
+          (L ? L.rows : []).forEach((r) => {
+            const [ref, rule] = LIMIT_RULES[r.key];
+            const over = r.level === 'over' || r.aheadOver;
+            if (!over && r.level !== 'near') return;
+            const ahead = r.level !== 'over' && r.ahead && r.ahead.mins > r.now;
+            rosterAlerts.push({
+              lv: over ? 'warning' : 'caution',
+              limits: true,
+              html: `<b>${escapeHtml(r.label)} ${over ? 'over the limit' : 'near the limit'}.</b> ${formatMinutesHHMM(ahead ? r.ahead.mins : r.now)}${ahead ? ` on ${limitDay(r.ahead.date)}` : ' now'}. Limit: ${rule}. <span class="oma-ref">OM-A ${ref}</span>`
+            });
+          });
+          if (L && L.hasRoster && L.rows.some((r) => r.key !== 'fh12' && !r.complete)) {
+            rosterAlerts.push({ lv: 'caution', panel: 'panel-roster-import', html: '<b>A roster month is missing.</b> Your 7, 14 and 28 day totals may be too low. Load last month\'s roster.' });
+          }
+        } catch (err) {
+          fail(err, 'Duty limits');
+        }
+      }
+      alertsStale = false;
+    }
+    const out = [];
+    // The flight and duty open now
+    if (!state.isClosed) {
+      const m = computeDerivedMetrics(state);
+      const flt = escapeHtml(state.flightNumber || 'Current flight');
+      m.chronoWarnings.forEach((w) => out.push({ lv: 'warning', tab: 'oooi', html: `<b>${flt} times.</b> ${escapeHtml(w)}` }));
+      m.fuelErrors.forEach((w) => out.push({ lv: 'warning', tab: 'oooi', html: `<b>${flt} fuel.</b> ${escapeHtml(w)}` }));
+    }
+    const day = dutyDay && dutyDay.days ? dutyDay.days[dutyDay.activeDayIndex] : null;
+    const duty = day ? computeDutyTime(day, 'FC') : null;
+    const f = duty && duty.ftl && duty.ftl.ok ? duty.ftl : null;
+    if (f && f.fdpMarginMins < 0) {
+      out.push({ lv: 'warning', tab: 'oooi', html: `<b>FDP over by ${formatMinutesHHMM(-f.fdpMarginMins)} on this duty.</b> Maximum ${formatMinutesHHMM(f.allowableFdpMins)}. PIC discretion and a report are needed. <span class="oma-ref">OM-A 7.5.8, 7.5.13</span>` });
+    }
+    const sy = window.FltSync && window.FltSync.connected() ? window.FltSync.status() : null;
+    if (sy && ['error', 'deletes'].includes(sy.level)) {
+      out.push({ lv: 'caution', panel: 'panel-settings-sync', html: `<b>${sy.level === 'deletes' ? 'Sync needs your decision' : 'Sync has stopped'}.</b> ${escapeHtml(sy.text || '')}` });
+    }
+    if (storagePct !== null && storagePct >= 60) {
+      out.push({ lv: storagePct >= 85 ? 'warning' : 'caution', tab: 'settings', html: `<b>Flight data is ${Math.round(storagePct)}% of the 20 MB limit.</b> Export History, then delete old entries.` });
+    }
+    const all = out.concat(rosterAlerts);
+    return all.filter((a) => a.lv === 'warning').concat(all.filter((a) => a.lv !== 'warning'));
+  }
+
+  function renderAlertIcon() {
+    const btn = document.getElementById('btn-alerts');
+    if (!btn) return [];
+    let list = [];
+    let failed = false;
+    try {
+      list = collectAlerts();
+    } catch (err) {
+      console.warn('Alert check failed:', err);
+      failed = true;
+      list = [{ lv: 'caution', tab: 'summary', html: '<b>The warning check did not run.</b> No warning here does not mean none exists.' }];
+    }
+    const w = list.filter((a) => a.lv === 'warning').length;
+    const c = list.length - w;
+    btn.className = `btn btn-alerts ${w ? 'is-warning' : c ? 'is-caution' : 'is-clear'}`;
+    const badge = document.getElementById('alerts-count');
+    badge.hidden = !list.length;
+    badge.textContent = list.length > 99 ? '99' : String(list.length);
+    const say = failed ? 'check did not run' : list.length ? [w ? `${w} warning${w === 1 ? '' : 's'}` : '', c ? `${c} caution${c === 1 ? '' : 's'}` : ''].filter(Boolean).join(', ') : 'none';
+    btn.setAttribute('aria-label', `Warnings and cautions: ${say}`);
+    btn.title = `Warnings and cautions: ${say}`;
+    return list;
+  }
+
+  async function openAlerts() {
+    alertsStale = true;
+    const list = renderAlertIcon();
+    const w = list.filter((a) => a.lv === 'warning').length;
+    const c = list.length - w;
+    const rosterLoaded = !!(window.RosterEngine && Object.keys(window.RosterEngine.loadStore().rosters || {}).length);
+    const extraHtml = list
+      .map((a, i) => `<div class="rst-callout is-${a.lv}"><span class="alert-word">${a.lv === 'warning' ? 'WARNING' : 'CAUTION'}</span>${a.html}<button type="button" class="btn btn-sm alert-go" data-alert-go="${i}">Show</button></div>`)
+      .join('');
+    const picked = askChoice({
+      title: 'Warnings & Cautions',
+      message: `${list.length ? `${w} warning${w === 1 ? '' : 's'}, ${c} caution${c === 1 ? '' : 's'}.` : 'None open.'}${rosterLoaded ? '' : ' No roster is loaded, so rest, days off and duty limits are not checked.'}`,
+      extraHtml,
+      buttons: [{ label: 'Close', value: 'cancel', primary: true }]
+    });
+    const box = document.getElementById('ask-extra');
+    let go = null;
+    const onGo = (e) => {
+      const b = e.target.closest('[data-alert-go]');
+      if (!b) return;
+      go = list[+b.getAttribute('data-alert-go')];
+      const close = dom.askActions.querySelector('.btn');
+      if (close) close.click();
+    };
+    if (box) box.addEventListener('click', onGo);
+    await picked;
+    if (box) box.removeEventListener('click', onGo);
+    if (!go) return;
+    if (go.limits) {
+      openLimits();
+      return;
+    }
+    if (go.tab) {
+      switchTab(go.tab);
+      return;
+    }
+    switchTab(go.panel === 'panel-settings-sync' ? 'settings' : 'roster', { scroll: false });
+    const panel = document.getElementById(go.panel);
+    if (!panel) return;
+    const toggle = panel.querySelector('.panel-header button[aria-expanded="false"]');
+    if (toggle) toggle.click();
+    panel.scrollIntoView({ block: 'start' });
+  }
+
   /** Strip chip: the one limit that matters most now (over > near > smallest share left). */
   function renderLimitChip() {
+    refreshAlerts(true);
     const chip = document.getElementById('limit-chip');
     if (!chip) return null;
     const L = currentLimits();
@@ -4075,6 +4218,7 @@
   }
 
   function recalculateAndRender() {
+    refreshAlerts();
     applyPlanFill();
     renderPlanState();
     const m = computeDerivedMetrics(state);
@@ -6062,8 +6206,10 @@
   function applyTheme(theme) {
     const resolved = theme === 'light' ? 'light' : 'dark';
     document.documentElement.setAttribute('data-theme', resolved);
-    if (dom.themeToggleLabel) {
-      dom.themeToggleLabel.textContent = resolved === 'dark' ? 'Day Mode' : 'Night Mode';
+    if (dom.btnThemeToggle) {
+      const next = `Switch to ${resolved === 'dark' ? 'day' : 'night'} mode`;
+      dom.btnThemeToggle.setAttribute('aria-label', next);
+      dom.btnThemeToggle.title = next;
     }
     if (dom.metaThemeColor) {
       dom.metaThemeColor.setAttribute('content', resolved === 'dark' ? '#0d131c' : '#eef2f6');
@@ -6253,6 +6399,8 @@
     dom.storageOcr.textContent = formatBytes(ocr);
     dom.storageData.textContent = local === null ? 'Unavailable' : `${formatBytes(local)} / 20 MB`;
     const pct = local === null ? 0 : Math.min(100, (local / LOCAL_STORAGE_LIMIT_BYTES) * 100);
+    storagePct = local === null ? null : pct;
+    refreshAlerts();
     dom.storageDataMeter.style.width = `${pct.toFixed(1)}%`;
     dom.storageDataMeter.classList.toggle('is-caution', pct >= 60 && pct < 85);
     dom.storageDataMeter.classList.toggle('is-warning', pct >= 85);
@@ -8963,6 +9111,7 @@
       idbPut,
       idbDelete,
       toast: showToast,
+      onStatus: () => refreshAlerts(),
       openPanel: () => {
         switchTab('settings', { scroll: false });
         const panel = document.getElementById('panel-settings-sync');
@@ -10875,6 +11024,7 @@
           showToast,
           switchTab,
           loadDuty: loadRosterDuty,
+          onRender: () => refreshAlerts(true),
           activeDutyIds: () => (dutyDay && Array.isArray(dutyDay.days) ? dutyDay.days.map((d) => d.rosterDutyId).filter(Boolean) : [])
         });
       } catch (err) {
@@ -10883,6 +11033,9 @@
     }
     initDeviceSync();
     renderLimitChip();
+    const alertBtn = document.getElementById('btn-alerts');
+    if (alertBtn) alertBtn.addEventListener('click', openAlerts);
+    setInterval(() => refreshAlerts(true), 300000); // report times pass while the app is open
     const limitChip = document.getElementById('limit-chip');
     if (limitChip) limitChip.addEventListener('click', openLimits);
     // Write any pending (debounced) changes before the app is hidden, closed or reloaded

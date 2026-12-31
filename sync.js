@@ -646,6 +646,7 @@
     return `Last synced ${when()}${wait}`;
   }
   function render() {
+    if (B && B.onStatus) B.onStatus();
     const on = !!cfg;
     const head = $('btn-sync-head');
     if (head) {
@@ -706,5 +707,5 @@
     if (cfg) setTimeout(() => sync(), 1500);
   }
 
-  global.FltSync = { init, changed, sync, summary, connected: () => !!cfg, _test: { merge, hash, seal, unseal, deriveKey, readEnvelope, parseRepo } };
+  global.FltSync = { init, changed, sync, summary, connected: () => !!cfg, status: () => Object.assign({}, status), _test: { merge, hash, seal, unseal, deriveKey, readEnvelope, parseRepo } };
 })(window);

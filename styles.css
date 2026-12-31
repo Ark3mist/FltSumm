@@ -4399,11 +4399,6 @@ body {
     padding-left: 0.7rem;
     padding-right: 0.7rem;
   }
-
-  #btn-erase-all > span,
-  #btn-theme-toggle > span {
-    display: none;
-  }
 }
 
 /* Whole-digit tiles (no split halves) */
@@ -7474,9 +7469,111 @@ input.ms-time.is-invalid {
   }
 }
 
-@media (max-width: 340px) {
+@media (max-width: 365px) {
   .btn-sync-head {
     display: none; /* Slide Over width: use SETT 5F */
+  }
+}
+
+/* Sun = tap for day, moon = tap for night */
+[data-theme='light'] #theme-icon-sun,
+:root:not([data-theme='light']) #theme-icon-moon {
+  display: none;
+}
+
+/* Jumping to a panel stops below the pinned header */
+#tab-roster .panel,
+#panel-settings-sync {
+  scroll-margin-top: 92px;
+}
+
+/* Header alert icon */
+.btn-alerts {
+  position: relative;
+}
+
+.btn-alerts.is-clear {
+  color: var(--color-text-muted);
+}
+
+.btn-alerts.is-caution {
+  color: var(--color-status-caution);
+  border-color: var(--color-status-caution-border);
+  background: var(--color-status-caution-bg);
+}
+
+.btn-alerts.is-warning {
+  color: var(--color-status-warning);
+  border-color: var(--color-status-warning-border);
+  background: var(--color-status-warning-bg);
+}
+
+.btn-alerts .alerts-count {
+  background: transparent;
+  color: inherit;
+  min-width: 0;
+  padding: 0;
+}
+
+.btn-alerts .alerts-count[hidden] {
+  display: none;
+}
+
+.alert-word {
+  display: block;
+  margin-bottom: 0.2rem;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.is-warning > .alert-word {
+  color: var(--color-status-warning);
+}
+
+.is-caution > .alert-word {
+  color: var(--color-status-caution);
+}
+
+.alert-go {
+  display: flex;
+  min-height: 44px;
+  margin: 0.5rem 0 0 auto;
+}
+
+/* Phone header: counts sit on the corner of their icon so six buttons fit */
+@media (max-width: 480px) {
+  .header-controls {
+    gap: 4px;
+  }
+
+  .header-controls .btn {
+    padding-left: 0.42rem;
+    padding-right: 0.42rem;
+  }
+
+  #btn-open-history {
+    position: relative;
+  }
+
+  .header-controls .badge-count,
+  .btn-alerts .alerts-count {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    min-width: 0;
+    height: auto;
+    padding: 0 2px;
+    background: transparent;
+    font-size: 0.62rem;
+    line-height: 1.1;
+  }
+}
+
+@media (max-width: 385px) {
+  .header-controls .btn {
+    padding-left: 0.33rem;
+    padding-right: 0.33rem;
   }
 }
 

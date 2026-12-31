@@ -2404,6 +2404,7 @@
       const notLogged = list.some((d) => d.sectors && d.sectors.some((s) => s.status === 'not-logged'));
       tag.hidden = !notLogged;
     }
+    if (bridge && bridge.onRender) bridge.onRender();
   }
 
   /* ======================================================================
@@ -2467,6 +2468,58 @@
     const G = dutyLegality(now);
     if (!G) return '';
     return dayOffAlerts(G, (t) => t.next > now && t.end < now + DAY, (t) => t.by < now + DAY);
+  }
+
+  /**
+   * Everything on the roster that needs attention from today on: { lv: 'warning' | 'caution', html, panel }.
+   * What is past and cannot be changed is left out, so the header count means "act on this".
+   */
+  function alerts(nowMs) {
+    const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+    const out = [];
+    const list = buildTimeline(now);
+    const add = (lv, panel, title, text, ref) => out.push({ lv, panel, html: `<b>${title}.</b> ${text}${ref ? ` ${omaRef(ref)}` : ''}` });
+    const G = dutyLegality(now, list);
+    if (G) {
+      const strip = (h) => h.replace(/^<div class="[^"]*">|<\/div>$/g, '');
+      G.lost.filter((t) => t.next > now).forEach((t) => out.push({ lv: 'warning', panel: 'panel-roster-legal', html: strip(dayOffAlerts(G, (x) => x === t, () => false)) }));
+      G.thin.forEach((t) => out.push({ lv: 'caution', panel: 'panel-roster-legal', html: strip(dayOffAlerts(G, () => false, (x) => x === t)) }));
+      G.short
+        .filter((r) => r.date >= G.today)
+        .forEach((r) => add('warning', 'panel-roster-legal', `Short rest before ${esc(shortDay(r.date))}`, `${hm(r.rest)} free, minimum ${hm(r.min)}: 12 h, or as long as the duty before if longer.`, '7.5.12(2)'));
+      const told = G.lost.filter((t) => t.next > now);
+      let run = null;
+      for (let d = G.today; d <= G.cover.to; d = addDaysIso(d, 1)) {
+        const x = d >= G.cover.from ? G.on(d) : null;
+        if (!x) continue;
+        if (x.streak > 7 && (!run || x.streak > run.n)) run = { n: x.streak, to: d };
+        if (d === x.to4 && x.full4 && x.off4 < 8 && !told.some((t) => t.blocks.includes(d))) {
+          add('warning', 'panel-roster-legal', `Only ${x.off4} days off in 4 weeks`, `${esc(shortDay(x.from4))} to ${esc(shortDay(d))}, minimum 8. Ask crew control.`, '7.5.15(3)c');
+        }
+      }
+      if (run && !told.some((t) => t.run.n > 7 && t.run.to >= run.to && t.run.from <= run.to)) {
+        add('warning', 'panel-roster-legal', `${run.n} days without a day off`, `Up to ${esc(shortDay(run.to))}, maximum 7. Ask crew control.`, '7.5.15(3)a');
+      }
+      G.late
+        .filter((l) => l.limit >= G.today || (G.on(G.today) || {}).pair === l.last)
+        .forEach((l) => add('warning', 'panel-roster-legal', '2 days off together overdue', `Last pair ended ${esc(shortDay(l.last))}; the next was due by ${esc(shortDay(l.limit))}. Ask crew control.`, '7.5.15(3)b'));
+    }
+    list.forEach((d) => {
+      const m = d.metrics || {};
+      if (d.flown || d.cancelled || d.kind === 'ground' || !Number.isFinite(m.fdpMarginMins) || m.fdpMarginMins >= 60 || !(d.endMs > now)) return;
+      const over = m.fdpMarginMins < 0;
+      add(over ? 'warning' : 'caution', 'panel-roster-duties', `FDP ${over ? `over by ${hm(-m.fdpMarginMins)}` : `margin only ${hm(m.fdpMarginMins)}`} on ${esc(shortDay(d.date))}`, `${esc(d.sectors.map((s) => s.flt).join(' / '))}: ${hm(m.fdpMins)} of ${hm(m.maxFdpMins)}.`, '7.5.8');
+    });
+    const r28 = addDaysIso(utcToLocalParts(now, baseZone()).date, -27);
+    const open = list.reduce((a, d) => a.concat(d.date >= r28 ? (d.sectors || []).filter((s) => s.status === 'not-logged') : []), []);
+    if (open.length) add('caution', 'panel-roster-duties', `${open.length} past flight${open.length === 1 ? '' : 's'} not closed`, `${esc(open.slice(0, 6).map((s) => s.flt).join(', '))}${open.length > 6 ? ' and more' : ''}. Roster times are used in your totals. Close them, or mark them flown or cancelled.`);
+    const thisMonth = utcToLocalParts(now, baseZone()).date.slice(0, 7);
+    Object.keys(store.rosters).filter((mk) => mk >= thisMonth).forEach((mk) => {
+      const r = store.rosters[mk];
+      const bad = (r.checks || []).filter((c) => !c.ok).length + (r.audit || []).filter((a) => a.level === 'caution').length;
+      if (bad) add('caution', 'panel-roster-import', `${bad} item${bad === 1 ? '' : 's'} to check in the ${MON_ABBR[+mk.slice(5) - 1]} ${mk.slice(0, 4)} roster`, 'The app may have read part of it wrongly. Compare it with the PDF.');
+    });
+    return out;
   }
 
   function render0F(list, now) {
@@ -2868,6 +2921,7 @@
     limitStatus,
     dutyLegality,
     closeAlertsHtml,
+    alerts,
     whatIf,
     rollingForMonth,
     pairingFor,
