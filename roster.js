@@ -809,7 +809,7 @@
 
   /**
    * 1. A rostered flight duty that overlaps one you actually logged was swapped: it must not count twice.
-   * 2. Standby and call-ups entered in ROST 0G. A call-up is a placeholder until its flights are closed.
+   * 2. Standby and call-ups entered in ROST 0C. A call-up is a placeholder until its flights are closed.
    */
   function applySwapsAndExtras(duties) {
     const timed = (d) => !d.cancelled && Number.isFinite(d.reportMs) && Number.isFinite(d.endMs);
@@ -1148,7 +1148,7 @@
    * now    = duty done so far: closed flights, plus rostered duties already past. A duty in progress
    *          counts from report to the last closed on-chocks only.
    * ahead  = highest total on any day from today to the end of the loaded rosters, as planned.
-   * Windows are whole base-local days ending today, as in ROST 0C.
+   * Windows are whole base-local days ending today, as in ROST 0E.
    */
   function limitStatus(nowMs) {
     const F = global.FTL && global.FTL.LIMITS;
@@ -2043,7 +2043,7 @@
       <p class="field-hint">"Flown" = a closed sector in History; crew only rostered together show as "rostered". Staff number is the key (crew reports cut long names short). Kept on this device; no notes on people.</p>`;
   }
 
-  /** ROST 0E: month summary, roster as published vs final values. */
+  /** ROST 0G: month summary, roster as published vs final values. */
   function render0E() {
     const el = $('roster-0e-body');
     if (!el) return;
@@ -2274,7 +2274,7 @@
       // Names only when SETT 5E allows sharing colleagues' names (a PDF tends to travel)
       const line = store.rules.shareCrewNames
         ? S.people.map((p) => `${p.name || p.id} ${p.rank || ''} ×${p.sectors}${p.firstTime ? ' (first)' : ''}`).join(' · ')
-        : 'Names left out (SETT 5E: colleagues\' names in Share is off). Full list in ROST 0E on this device.';
+        : 'Names left out (SETT 5E: colleagues\' names in Share is off). Full list in ROST 0G on this device.';
       doc.splitTextToSize(line, W - M * 2).slice(0, 6).forEach((ln) => {
         doc.text(ln, M, y);
         y += 4;
@@ -2313,7 +2313,7 @@
   }
 
   /* ======================================================================
-     ROST 0F Rest & Days Off, 0G Standby & Call-Up
+     ROST 0B Rest & Days Off, 0C Standby & Call-Up
      ====================================================================== */
   const shortDay = (iso) => fmtDay(iso).slice(4);
 

@@ -3708,55 +3708,65 @@
   }
 
   /**
-   * Crew Trip Report sectors carry the LOCAL duty date, but a record's date is the UTC date of
-   * departure: MH1384 on 11 Dec at 07:55 LT leaves at 23:55Z on 10 Dec. Left as is, that sector sorts
-   * last in its duty and stretches it by a day. For each crew-report duty, pick the UTC dates that
-   * make one continuous duty; if that does not decide it, the first sector leaves on the duty's local date.
+   * A record's date is the UTC date of departure, but Crew Trip Reports give the LOCAL duty date, so a
+   * closed sector can be filed a day out (MH1384 at 07:55 LT leaves at 23:55Z the day before). For each
+   * crew-report duty, find the UTC dates that make one continuous duty and start on its local date.
+   * The first departure is on the duty date, or the day after when the report time is later on the clock
+   * than the departure (report 23:30, depart 00:30). A duty that already fits is left alone.
    */
   function normaliseHistoryDates() {
+    const DAYM = 1440;
     const groups = new Map();
     historyRecords.forEach((r) => {
       if (!r || r.dutySource !== 'crew_report' || !r.dutyGroupId || !/^\d{4}-\d{2}-\d{2}$/.test(r.date || '')) return;
-      if (!isValidHHMM(r.out || r.std)) return;
+      if (!isValidHHMM(r.std || r.out)) return;
       if (!groups.has(r.dutyGroupId)) groups.set(r.dutyGroupId, []);
       groups.get(r.dutyGroupId).push(r);
     });
     let changed = 0;
     groups.forEach((recs) => {
-      if (recs.length > 10) return;
+      if (recs.length > 8) return;
       const items = recs.map((r) => {
-        const out = hhmmToMinutes(r.out || r.std);
-        const inn = hhmmToMinutes(r.in || r.sta);
+        const std = hhmmToMinutes(r.std || r.out);
+        const out = isValidHHMM(r.out) ? hhmmToMinutes(r.out) : std;
+        const inn = isValidHHMM(r.in || r.sta) ? hhmmToMinutes(r.in || r.sta) : out;
+        let start = out; // OUT on the day nearest STD (STD 00:05, OUT 23:55 = the evening before)
+        while (start < std - DAYM / 2) start += DAYM;
+        while (start > std + DAYM / 2) start -= DAYM;
         const off = resolveAirportUtcOffsetMins(r.depIcao, r.depTzOffsetMins, r.date);
-        const local = out + (Number.isFinite(off) ? off : 0);
-        const shift = local >= 1440 ? 1 : local < 0 ? -1 : 0; // local date minus UTC date
-        const base = Date.parse(`${r.date}T00:00:00Z`) / 60000;
-        return { r, out, len: inn === null ? 0 : (inn - out + 1440) % 1440, shift, base };
+        return { r, std, start, end: start + ((inn - out + DAYM) % DAYM), off: Number.isFinite(off) ? off : 0, base: Date.parse(`${r.date}T00:00:00Z`) / 60000 };
       });
-      const amb = items.filter((x) => x.shift !== 0);
-      if (!amb.length) return;
       const lbl = String(recs[0].dutyLabel || '').match(/(\d{2})\/(\d{2})\/(\d{4})/);
       const dutyDate = (recs.find((r) => r.dutyDate) || {}).dutyDate || (lbl ? `${lbl[3]}-${lbl[2]}-${lbl[1]}` : '');
-      let best = null;
-      for (let mask = 0; mask < 1 << amb.length; mask++) {
-        const pos = items
-          .map((x) => {
-            const k = amb.indexOf(x);
-            const day = k >= 0 && mask & (1 << k) ? -x.shift : 0;
-            const start = x.base + day * 1440 + x.out;
-            return { x, day, start, end: start + x.len };
-          })
-          .sort((a, b) => a.start - b.start);
-        const overlap = pos.some((p, i) => i > 0 && p.start < pos[i - 1].end);
-        const span = Math.max(...pos.map((p) => p.end)) - pos[0].start;
-        const firstLocal = new Date((pos[0].start + (pos[0].x.shift ? pos[0].x.shift * 1440 : 0)) * 60000).toISOString().slice(0, 10);
-        const score = [overlap ? 1 : 0, span, dutyDate && firstLocal !== dutyDate ? 1 : 0, pos.filter((p) => p.day).length];
-        const cmp = best ? score.map((v, i) => v - best.score[i]).find((v) => v !== 0) || 0 : -1;
-        if (cmp < 0) best = { score, pos };
+      const dutyDay = dutyDate ? Date.parse(`${dutyDate}T00:00:00Z`) / 60000 : null;
+      const report = hhmmToMinutes((recs.find((r) => isValidHHMM(r.dutyReportLocal)) || {}).dutyReportLocal || '');
+      const judge = (shift) => {
+        const pos = items.map((x, k) => ({ x, a: x.base + shift[k] * DAYM + x.start, b: x.base + shift[k] * DAYM + x.end, day: shift[k], std: x.base + shift[k] * DAYM + x.std })).sort((p, q) => p.a - q.a);
+        const overlap = pos.some((p, k) => k > 0 && p.a < pos[k - 1].b);
+        const span = Math.max(...pos.map((p) => p.b)) - pos[0].a;
+        let wrongDay = 0;
+        if (dutyDay !== null) {
+          const local = pos[0].std + pos[0].x.off;
+          const clock = ((local % DAYM) + DAYM) % DAYM;
+          const want = dutyDay + (report !== null && report > clock ? DAYM : 0);
+          // Sectors closed out of order: a later one alone may be past midnight, so only the full day off counts
+          wrongDay = Math.abs(Math.floor(local / DAYM) * DAYM - want) / DAYM;
+          if (report === null && wrongDay === 1 && clock < 180) wrongDay = 0.5; // no report time: just after midnight may be either
+        }
+        return [overlap ? 1 : 0, span > 20 * 60 ? 1 : 0, wrongDay, span, shift.reduce((n, d) => n + Math.abs(d), 0)];
+      };
+      const less = (a, b) => (a.map((v, k) => v - b[k]).find((v) => v !== 0) || 0) < 0;
+      const now = items.map(() => 0);
+      let best = { shift: now, score: judge(now) };
+      if (!best.score[0] && !best.score[1] && best.score[2] < 1) return;
+      for (let n = 0; n < 3 ** items.length; n++) {
+        const shift = items.map((_, k) => (Math.floor(n / 3 ** k) % 3) - 1);
+        const score = judge(shift);
+        if (less(score, best.score)) best = { shift, score };
       }
-      best.pos.forEach((p) => {
-        if (!p.day) return;
-        p.x.r.date = new Date((p.x.base + p.day * 1440) * 60000).toISOString().slice(0, 10);
+      items.forEach((x, k) => {
+        if (!best.shift[k]) return;
+        x.r.date = new Date((x.base + best.shift[k] * DAYM) * 60000).toISOString().slice(0, 10);
         changed++;
       });
     });
@@ -6496,7 +6506,7 @@
     return base;
   }
 
-  /* ---- Roster -> Duty Day (ROST 0A / 0B "Load") and Crew Trip Report confirmation ---- */
+  /* ---- Roster -> Duty Day (ROST 0A / 0D "Load") and Crew Trip Report confirmation ---- */
   const canonFltNo = (f) => String(f || '').replace(/\s+/g, '').toUpperCase().replace(/^MAS(?=\d)/, 'MH');
   const isoDayDiff = (a, b) => (/^\d{4}-\d{2}-\d{2}$/.test(a || '') && /^\d{4}-\d{2}-\d{2}$/.test(b || '') ? Math.abs(Date.parse(a) - Date.parse(b)) / 86400000 : 99);
   const sectorHasEntries = (sec) => Boolean(sec && (sec.isClosed || sec.out || sec.off || sec.on || sec.in || sec.fuelOffChocks || sec.fuelOnChocks || sec.ofpAttached));
@@ -6740,7 +6750,7 @@
       dom.ofpFeedback.textContent = 'Detected a Crew Trip Report, but no flight sectors could be parsed. Check the text format.';
       return;
     }
-    // Crew names onto the roster duties (ROST 0B / 0D); only parsed names / ranks / staff numbers are kept
+    // Crew names onto the roster duties (ROST 0D / 0F); only parsed names / ranks / staff numbers are kept
     if (window.RosterEngine) {
       try {
         if (window.RosterEngine.attachCrewReport(parsed) && window.RosterApp) window.RosterApp.refresh();

@@ -1,6 +1,6 @@
 # RosterTimeline (standalone)
 
-The month duty timeline from FltSumm's ROST 0B, with **Early start**, **Night duty** and **Late finish** highlighted. Two files, no dependencies, and it works offline. Time zones come from the browser's `Intl` API, DST included.
+The month duty timeline from FltSumm's ROST 0D, with **Early start**, **Night duty** and **Late finish** highlighted. Two files, no dependencies, and it works offline. Time zones come from the browser's `Intl` API, DST included.
 
 - `roster-timeline.js`: the component (global `RosterTimeline`)
 - `roster-timeline.css`: styles; theme through `--rtl-*` variables, light theme with class `rtl-light`
