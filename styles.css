@@ -7474,3 +7474,116 @@ input.ms-time.is-invalid {
     display: none; /* Slide Over width: use SETT 5F */
   }
 }
+
+/* ROST 0F Rest & Days Off, 0G Standby & Call-Up */
+.leg-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+  gap: 0.6rem;
+  margin: 0.6rem 0;
+}
+
+.leg-row {
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface-input);
+}
+
+.leg-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.leg-text {
+  margin: 0.2rem 0;
+  font-size: 0.9rem;
+}
+
+.leg-cal {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.leg-day {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.95rem;
+  height: 1.95rem;
+  border-radius: 6px;
+  border: 1px solid var(--color-border);
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--color-text-secondary);
+}
+
+.leg-day.is-off {
+  color: var(--color-status-nominal);
+  background: var(--color-status-nominal-bg);
+  border-color: var(--color-status-nominal-border);
+}
+
+.leg-day.is-duty {
+  color: var(--color-status-advisory);
+  background: var(--color-status-advisory-bg);
+  border-color: var(--color-status-advisory);
+}
+
+.leg-day.is-standby {
+  color: var(--color-status-purple);
+  background: var(--color-status-purple-bg);
+  border-color: var(--color-status-purple-border);
+}
+
+.leg-day.is-free {
+  border-style: dashed;
+}
+
+.leg-day.is-today {
+  outline: 2px solid var(--color-text-primary);
+  outline-offset: 1px;
+}
+
+.leg-key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.45rem;
+  margin: 0.5rem 0;
+  font-size: 0.78rem;
+  color: var(--color-text-secondary);
+}
+
+.leg-key .leg-day {
+  width: 0.95rem;
+  height: 0.95rem;
+  border-radius: 4px;
+}
+
+.cu-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+  gap: 0.7rem;
+  margin-bottom: 0.7rem;
+}
+
+.cu-grid [hidden] {
+  display: none;
+}
+
+.cu-grid .input-control {
+  min-height: 44px;
+  font-size: 16px;
+}
+
+.cu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  margin-bottom: 0.4rem;
+}

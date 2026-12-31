@@ -184,6 +184,7 @@
       Object.keys(ros.rosters || {}).forEach((mk) => m.set(`R:${mk}`, ros.rosters[mk]));
       if (isObj(ros.rules)) m.set('K:roster.rules', ros.rules);
       if (isObj(ros.overrides)) m.set('K:roster.overrides', ros.overrides);
+      if (isObj(ros.extras) && Object.keys(ros.extras).length) m.set('K:roster.extras', ros.extras);
       if (crew && isObj(ros.crew)) m.set('K:roster.crew', ros.crew);
     }
     return m;
@@ -336,7 +337,7 @@
       if (id[0] === 'R' && /^\d{4}-\d{2}$/.test(name) && isObj(v)) {
         ros.rosters = Object.assign({}, ros.rosters, { [name]: v });
         rosTouched = true;
-      } else if (['roster.rules', 'roster.overrides', 'roster.crew'].includes(name) && isObj(v)) {
+      } else if (['roster.rules', 'roster.overrides', 'roster.extras', 'roster.crew'].includes(name) && isObj(v)) {
         ros[name.slice(7)] = v;
         rosTouched = true;
       } else if (PREF_KEYS.includes(name)) {

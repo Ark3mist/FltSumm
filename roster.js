@@ -508,7 +508,7 @@
      Store
      ====================================================================== */
   function blankStore() {
-    return { version: 1, rosters: {}, rules: Object.assign({}, DEFAULT_RULES), crew: {}, overrides: {}, lastImport: null };
+    return { version: 1, rosters: {}, rules: Object.assign({}, DEFAULT_RULES), crew: {}, overrides: {}, extras: {}, lastImport: null };
   }
   let store = blankStore();
   function loadStore() {
@@ -780,8 +780,9 @@
       d.flown = live.every((s) => ['logged', 'company', 'unrostered', 'flown'].includes(s.status));
       d.actualSource = live.some((s) => s.status === 'logged') ? 'log' : live.some((s) => s.status === 'company') ? 'company' : 'plan';
     });
+    applySwapsAndExtras(duties);
     duties.forEach((d) => {
-      d.dutyMins = Number.isFinite(d.reportMs) && Number.isFinite(d.endMs) ? Math.round((d.endMs - d.reportMs) / MIN) : null;
+      d.dutyMins = Number.isFinite(d.reportMs) && Number.isFinite(d.endMs) ? Math.round((d.endMs - dutyStart(d)) / MIN) : null;
     });
     const list = duties.filter((d) => !d.cancelled && Number.isFinite(d.reportMs)).sort((a, b) => a.reportMs - b.reportMs);
     // FDP / rest / flags
@@ -789,6 +790,60 @@
       d.metrics = dutyMetrics(d, list[i - 1]);
     });
     return list;
+  }
+
+  /** Start of the duty period: standby start when called out, else report. */
+  const dutyStart = (d) => (Number.isFinite(d.standbyStartMs) ? d.standbyStartMs : d.reportMs);
+  const clash = (a, b, c, d) => Math.min(b, d) - Math.max(a, c) > 30 * MIN;
+  const hasLogged = (d) => d.sectors.some((s) => s.mine);
+
+  /** Home standby wholly inside 2200-0800 LT with no call-out counts half (OM-A 7.5.17(4)c); anything else in full. */
+  function standbyWeight(x) {
+    if (x.called || x.place !== 'home') return 1;
+    const z = baseZone();
+    const a = utcToLocalParts(x.startMs, z);
+    if (!a) return 1;
+    const from = a.mins < 480 ? a.mins + 1440 : a.mins; // minutes on a 2200 (1320) .. 0800 (1920) scale
+    return from >= 1320 && from + (x.endMs - x.startMs) / MIN <= 1920 ? 0.5 : 1;
+  }
+
+  /**
+   * 1. A rostered flight duty that overlaps one you actually logged was swapped: it must not count twice.
+   * 2. Standby and call-ups entered in ROST 0G. A call-up is a placeholder until its flights are closed.
+   */
+  function applySwapsAndExtras(duties) {
+    const timed = (d) => !d.cancelled && Number.isFinite(d.reportMs) && Number.isFinite(d.endMs);
+    const flown = duties.filter((d) => timed(d) && d.kind === 'flight' && hasLogged(d));
+    duties.forEach((d) => {
+      if (d.kind !== 'flight' || d.historyOnly || !timed(d) || hasLogged(d)) return;
+      if (flown.some((f) => clash(d.reportMs, d.endMs, f.reportMs, f.endMs))) d.cancelled = true;
+    });
+    Object.values(store.extras || {}).forEach((x) => {
+      if (!x || !x.id) return;
+      const base = { id: `X-${x.id}`, extra: x.id, kind: 'ground', reportStn: baseStn(), endStn: baseStn(), source: 'extra', sectors: [], histIdx: new Set() };
+      const add = (o) => {
+        const day = utcToLocalParts(o.reportMs, baseZone());
+        duties.push(Object.assign(base, { date: day ? day.date : '', month: day ? day.date.slice(0, 7) : '' }, o));
+      };
+      if (!x.called) {
+        duties.forEach((d) => {
+          if (d.kind === 'ground' && !d.extra && timed(d) && clash(d.reportMs, d.endMs, x.startMs, x.endMs)) d.cancelled = true; // same standby on the roster
+        });
+        add({ item: 'STANDBY', reportMs: x.startMs, endMs: x.endMs, weight: standbyWeight(x) });
+        return;
+      }
+      const target =
+        flown.find((d) => clash(d.reportMs, d.endMs, x.reportMs, x.endMs)) ||
+        duties.find((d) => d.kind === 'flight' && timed(d) && Math.abs(d.reportMs - x.reportMs) <= 90 * MIN);
+      if (target) {
+        if (Number.isFinite(x.startMs) && x.startMs < target.reportMs) target.standbyStartMs = x.startMs;
+        return;
+      }
+      duties.forEach((d) => {
+        if (d.kind === 'flight' && !d.extra && timed(d) && !hasLogged(d) && clash(d.reportMs, d.endMs, x.reportMs, x.endMs)) d.cancelled = true;
+      });
+      add({ item: 'CALL-UP', reportMs: x.reportMs, endMs: x.endMs, standbyStartMs: Number.isFinite(x.startMs) ? x.startMs : null, flyMins: x.flyMins || 0 });
+    });
   }
 
   function effDep(s) {
@@ -824,7 +879,7 @@
     const end = Number.isFinite(d.endMs) ? utcToLocalParts(d.endMs, ze) : null;
     if (end) m.endLocal = end.hhmm;
     if (prev && Number.isFinite(prev.endMs) && Number.isFinite(d.reportMs)) {
-      m.restMins = Math.round((d.reportMs - prev.endMs) / MIN);
+      m.restMins = Math.round((dutyStart(d) - prev.endMs) / MIN);
       m.minRestMins = global.FTL && Number.isFinite(prev.dutyMins) ? global.FTL.minRestMins('FC', prev.dutyMins) : 720;
     }
     if (d.kind !== 'flight' || !rep || !global.FTL) return m;
@@ -839,9 +894,11 @@
       acclimatised: true,
       reportLocal: rep.mins,
       sectors: Math.min(8, live.length),
+      standbyMins: Number.isFinite(d.standbyStartMs) ? Math.round((d.reportMs - d.standbyStartMs) / MIN) : undefined,
       lastOnChocksLocal: rep.mins + Math.round((lastIn - d.reportMs) / MIN)
     });
     if (res && Number.isFinite(res.allowableFdpMins)) {
+      res.allowableFdpMins = standbyFdpCap(res.allowableFdpMins, d.standbyStartMs, d.reportMs, live.length, zr);
       m.maxFdpMins = res.allowableFdpMins;
       m.fdpMins = Math.round((lastIn - d.reportMs) / MIN);
       m.fdpMarginMins = res.allowableFdpMins - m.fdpMins;
@@ -873,7 +930,8 @@
     let duty = 0;
     let fly = 0;
     list.forEach((d) => {
-      duty += overlap(d.reportMs, d.endMs, lo, hi);
+      duty += overlap(dutyStart(d), d.endMs, lo, hi) * (d.weight || 1);
+      if (d.flyMins && d.endMs > d.reportMs) fly += (d.flyMins * overlap(d.reportMs, d.endMs, lo, hi)) / ((d.endMs - d.reportMs) / MIN);
       if (d.kind === 'flight') {
         d.sectors.forEach((s) => {
           if (s.status === 'cancelled' || s.wt === 'OBS') return;
@@ -905,10 +963,154 @@
     return true;
   }
 
-  function baseZone() {
+  function rosterOwner() {
     const months = Object.keys(store.rosters).sort();
     const r = months.length ? store.rosters[months[months.length - 1]] : null;
-    return zoneFor((r && r.owner && r.owner.base) || 'KUL');
+    return (r && r.owner) || {};
+  }
+  const baseStn = () => rosterOwner().base || 'KUL';
+  function baseZone() {
+    return zoneFor(baseStn());
+  }
+
+  /** 7.5.7(1): the standby start sets the FDP band unless the report time's band is more limiting (lower one used). */
+  function standbyFdpCap(allowed, standbyMs, reportMs, sectors, zone) {
+    if (!Number.isFinite(standbyMs) || !global.FTL) return allowed;
+    const p = utcToLocalParts(standbyMs, zone);
+    const t = p && global.FTL.tableFdp({ crew: 'FC', acclimatised: true, startLocalMins: p.mins, sectors: Math.max(1, Math.min(8, sectors)) });
+    if (!t || !Number.isFinite(t.mins)) return allowed;
+    return Math.min(allowed, t.mins - Math.max(0, (reportMs - standbyMs) / MIN - 360));
+  }
+
+  /* ======================================================================
+     Rest and days off (OM-A 7.5.12 / 7.5.15, flight crew)
+     A day off = 34 h free of duty including 2 local nights (8 h within 2200-0800). Days marked AD on a
+     training roster count as off when nothing was assigned, which is what the timeline shows.
+     ====================================================================== */
+  function dutyLegality(nowMs, listIn) {
+    const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+    const list = listIn || buildTimeline(now);
+    const zone = baseZone();
+    const home = baseStn();
+    const today = utcToLocalParts(now, zone).date;
+    // Unbroken roster cover around today (else the latest)
+    const blocks = [];
+    Object.values(store.rosters)
+      .map((r) => r.period)
+      .filter((p) => p && p.from && p.to)
+      .sort((a, b) => a.from.localeCompare(b.from))
+      .forEach((p) => {
+        const last = blocks[blocks.length - 1];
+        if (last && p.from <= addDaysIso(last.to, 1)) last.to = p.to > last.to ? p.to : last.to;
+        else blocks.push({ from: p.from, to: p.to });
+      });
+    if (!blocks.length) return null;
+    const cover = blocks.find((b) => b.from <= today && b.to >= today) || blocks[blocks.length - 1];
+    const lo = localToUtc(cover.from, '00:00', zone);
+    const hi = localToUtc(addDaysIso(cover.to, 1), '00:00', zone);
+    const inCover = list.filter((d) => Number.isFinite(d.endMs) && d.endMs > lo && dutyStart(d) < hi);
+
+    const off = new Map(); // date -> 'base' | 'away'
+    const freeGap = (a, b, stn, atBase) => {
+      if (b - a < 34 * 60 * MIN) return;
+      const z = zoneFor(stn) || zone;
+      const nights = [];
+      let iso = addDaysIso(utcToLocalParts(a, z).date, -1);
+      const end = utcToLocalParts(b, z).date;
+      for (; iso <= end; iso = addDaysIso(iso, 1)) {
+        const n0 = localToUtc(iso, '22:00', z);
+        const n1 = localToUtc(addDaysIso(iso, 1), '08:00', z);
+        if (Math.min(b, n1) - Math.max(a, n0) >= 480 * MIN) nights.push(iso);
+      }
+      for (let i = 1; i < nights.length; i++) off.set(nights[i], atBase ? 'base' : 'away');
+    };
+    let end = lo;
+    let stn = inCover.length ? inCover[0].reportStn || home : home;
+    const short = [];
+    let tight = null;
+    inCover.forEach((d) => {
+      freeGap(end, dutyStart(d), stn, stn === home && (d.reportStn || home) === home);
+      if (d.endMs > end) {
+        end = d.endMs;
+        stn = d.endStn || home;
+      }
+      const m = d.metrics || {};
+      if (Number.isFinite(m.restMins)) {
+        const margin = m.restMins - m.minRestMins;
+        const row = { date: d.date, rest: m.restMins, min: m.minRestMins, margin };
+        if (margin < 0) short.push(row);
+        if (!tight || margin < tight.margin) tight = row;
+      }
+    });
+    freeGap(end, hi, stn, stn === home);
+
+    const dates = [];
+    for (let iso = cover.from; iso <= cover.to; iso = addDaysIso(iso, 1)) dates.push(iso);
+    // (3)a: days between days off
+    let run = { n: 0, from: '', to: '' };
+    let cur = 0;
+    dates.forEach((iso, i) => {
+      cur = off.has(iso) ? 0 : cur + 1;
+      if (cur > run.n) run = { n: cur, from: dates[i - cur + 1], to: iso };
+    });
+    // (3)b: a pair of days off within 14 days of the previous pair
+    const isPair = (iso) => off.has(iso) && off.has(addDaysIso(iso, 1));
+    const late = [];
+    let due = null;
+    dates.forEach((iso) => {
+      if (!isPair(iso) || isPair(addDaysIso(iso, 1))) return; // last pair of each run
+      const last = addDaysIso(iso, 1);
+      const limit = addDaysIso(last, 14);
+      let ok = false;
+      for (let k = addDaysIso(last, 1); addDaysIso(k, 1) <= limit; k = addDaysIso(k, 1)) if (isPair(k)) ok = true;
+      if (ok) return;
+      if (limit <= cover.to) late.push({ last, limit });
+      else due = { last, limit };
+    });
+    // (3)c: 8 days off at base in any 4 weeks
+    const n28 = (iso) => {
+      let n = 0;
+      for (let i = 0; i < 28; i++) if (off.get(addDaysIso(iso, -i)) === 'base') n++;
+      return n;
+    };
+    let least = null;
+    dates.slice(27).forEach((iso) => {
+      const n = n28(iso);
+      if (!least || n < least.n) least = { n, from: addDaysIso(iso, -27), to: iso };
+    });
+    const state = {};
+    dates.forEach((iso) => {
+      const a = localToUtc(iso, '00:00', zone);
+      const b = a + DAY;
+      const on = inCover.filter((d) => dutyStart(d) < b && d.endMs > a);
+      state[iso] = off.has(iso) ? 'off' : on.length ? (on.every((d) => d.item === 'STANDBY') ? 'standby' : 'duty') : 'free';
+    });
+    return { cover, today, off, state, run, late, due, least, short, tight, home };
+  }
+
+  /** Before / after figures for a standby or call-up that is not saved yet. */
+  function whatIf(x, nowMs) {
+    const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+    const before = { limits: limitStatus(now), legal: dutyLegality(now) };
+    const keep = store.extras;
+    const rostered = buildTimeline(now);
+    store.extras = Object.assign({}, keep, { [x.id]: x });
+    try {
+      const list = buildTimeline(now);
+      const i = list.findIndex((d) => d.extra === x.id || (x.called && d.standbyStartMs === x.startMs && Math.abs(d.reportMs - x.reportMs) <= 90 * MIN));
+      const mine = i >= 0 ? list[i] : null;
+      const ids = new Set(list.map((d) => d.id));
+      return {
+        before,
+        after: { limits: limitStatus(now), legal: dutyLegality(now, list) },
+        rest: mine && mine.metrics,
+        next: i >= 0 && list[i + 1] ? { date: list[i + 1].date, item: list[i + 1].item, m: list[i + 1].metrics } : null,
+        replaced: rostered.filter((d) => !ids.has(d.id)).map((d) => `${d.sectors.map((s) => s.flt).join(' / ') || d.item} (${fmtDay(d.date)})`),
+        weight: mine ? mine.weight || 1 : 1
+      };
+    } finally {
+      store.extras = keep;
+    }
   }
 
   /** The 12 calendar months ending with the month before `iso` (OM-A 7.5.16 b). */
@@ -958,7 +1160,7 @@
       if (d.kind === 'flight' && cut > lo28) assumed += live(d).filter((s) => !s.mine && s.status !== 'company' && effDep(s) < cut).length;
     });
     const total = (src, iso, n) => sumWindow(src, hiOf(iso) - n * DAY, hiOf(iso));
-    const lastIso = Object.values(store.rosters).reduce((m, r) => (r.period && r.period.to > m ? r.period.to : m), '');
+    const lastIso = list.reduce((m, d) => (d.extra && d.date > m ? d.date : m), Object.values(store.rosters).reduce((m, r) => (r.period && r.period.to > m ? r.period.to : m), ''));
     const defs = [
       { key: 'd7', short: '7D', label: 'Duty 7 days', n: 7, f: 'duty', limit: F.cumulative.FC.d7 },
       { key: 'd14', short: '14D', label: 'Duty 14 days', n: 14, f: 'duty', limit: F.cumulative.FC.d14 },
@@ -1031,6 +1233,13 @@
         const k = isoDate(d.reportMs);
         map.set(k, (map.get(k) || 0) + Math.round((d.endMs - d.reportMs) / MIN));
       });
+    });
+    Object.values(store.extras || {}).forEach((x) => {
+      // Standby time only: the flights of a call-up are in History once closed
+      if (!x || !Number.isFinite(x.startMs)) return;
+      const stop = x.called ? x.reportMs : x.endMs;
+      const k = isoDate(x.startMs);
+      if (stop > x.startMs) map.set(k, (map.get(k) || 0) + Math.round(((stop - x.startMs) / MIN) * standbyWeight(x)));
     });
     return map;
   }
@@ -2070,12 +2279,187 @@
     render0C(list);
     render0D(log);
     render0E();
+    render0F(list, now);
+    render0G();
     renderRules();
     const tag = $('tabbtn-roster-dot');
     if (tag) {
       const notLogged = list.some((d) => d.sectors && d.sectors.some((s) => s.status === 'not-logged'));
       tag.hidden = !notLogged;
     }
+  }
+
+  /* ======================================================================
+     ROST 0F Rest & Days Off, 0G Standby & Call-Up
+     ====================================================================== */
+  const shortDay = (iso) => fmtDay(iso).slice(4);
+
+  function legalRows(G) {
+    const chip = (lv, t) => `<span class="rst-chip ${lv}">${t}</span>`;
+    const row = (title, rule, lv, word, text) => `<div class="leg-row"><div class="leg-head"><b>${title}</b>${chip(lv, word)}</div><div class="leg-text">${text}</div><div class="field-hint">${rule}</div></div>`;
+    const out = [];
+    out.push(
+      G.short.length
+        ? row('Rest between duties', '7.5.12: 12 h, or as long as the duty before if longer', 'is-warning', 'SHORT', G.short.map((r) => `before ${esc(shortDay(r.date))}: ${hm(r.rest)} (min ${hm(r.min)})`).join('; '))
+        : row('Rest between duties', '7.5.12: 12 h, or as long as the duty before if longer', 'is-ok', 'OK', G.tight ? `Tightest before ${esc(shortDay(G.tight.date))}: ${hm(G.tight.rest)}, min ${hm(G.tight.min)}` : 'No duties to check')
+    );
+    out.push(
+      G.least
+        ? row('8 days off in 4 weeks', '7.5.15(3)c: at base, any 28 days', G.least.n >= 8 ? 'is-ok' : 'is-warning', G.least.n >= 8 ? 'OK' : 'QUERY', `Fewest: ${G.least.n} from ${esc(shortDay(G.least.from))} to ${esc(shortDay(G.least.to))}`)
+        : row('8 days off in 4 weeks', '7.5.15(3)c: at base, any 28 days', 'is-neutral', 'INCOMPLETE', 'Needs at least 28 days of roster in a row')
+    );
+    out.push(row('7 days between days off', '7.5.15(3)a: may position to base on the 8th day if 2 days off follow', G.run.n <= 7 ? 'is-ok' : 'is-warning', G.run.n <= 7 ? 'OK' : 'QUERY', `Longest: ${G.run.n} day${G.run.n === 1 ? '' : 's'}${G.run.n ? `, ${esc(shortDay(G.run.from))} to ${esc(shortDay(G.run.to))}` : ''}`));
+    const pair = '7.5.15(3)b: 2 days off together in the 14 days after the last pair';
+    out.push(
+      G.late.length
+        ? row('2 days off together', pair, 'is-warning', 'QUERY', G.late.map((l) => `after the pair ending ${esc(shortDay(l.last))}, no other pair by ${esc(shortDay(l.limit))}`).join('; '))
+        : row('2 days off together', pair, G.due ? 'is-neutral' : 'is-ok', G.due ? 'DUE' : 'OK', G.due ? `Last pair ended ${esc(shortDay(G.due.last))}. Next needed by ${esc(shortDay(G.due.limit))}: load the next roster` : 'Met throughout')
+    );
+    return out.join('');
+  }
+
+  function render0F(list, now) {
+    const el = $('roster-0f-body');
+    if (!el) return;
+    const G = dutyLegality(now, list);
+    if (!G) {
+      el.innerHTML = '<p class="field-hint">Load a roster to check rest and days off.</p>';
+      return;
+    }
+    const months = Object.keys(store.rosters).sort();
+    const mk = ui.month && store.rosters[ui.month] ? ui.month : months[months.length - 1];
+    const days = Object.keys(G.state).filter((d) => d.slice(0, 7) === mk);
+    const word = { off: 'day off', duty: 'duty', standby: 'standby', free: 'free, but not a full day off' };
+    const cal = days.length
+      ? `<div class="leg-cal" role="list" aria-label="Days off ${esc(mk)}">${days.map((d) => `<span role="listitem" class="leg-day is-${G.state[d]}${d === G.today ? ' is-today' : ''}" title="${esc(shortDay(d))}: ${word[G.state[d]]}">${+d.slice(8)}</span>`).join('')}</div><p class="leg-key"><span class="leg-day is-off"></span>Day off <span class="leg-day is-duty"></span>Duty <span class="leg-day is-standby"></span>Standby <span class="leg-day is-free"></span>Free, not a full day off</p>`
+      : '';
+    el.innerHTML = `${cal}<div class="leg-grid">${legalRows(G)}</div>
+      <p class="field-hint">Checked ${esc(shortDay(G.cover.from))} to ${esc(shortDay(G.cover.to))}. A day off is 34 h free of duty with 2 local nights; AD days count as off when nothing was assigned. QUERY means the roster looks outside the rule as written: ask crew control. Days off owed after 5 or more days away, and early / late / night runs, are not checked.</p>`;
+  }
+
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const readClock = (v) => {
+    const m = String(v || '').trim().match(/^(\d{1,2}):?(\d{2})$/);
+    return m && +m[1] < 24 && +m[2] < 60 ? `${pad2(+m[1])}:${m[2]}` : '';
+  };
+
+  /** Form -> extra. Times are base local; the date is that of the report (or of the standby start). */
+  function readCallForm() {
+    const v = (id) => ($(id) ? $(id).value : '');
+    const called = v('cu-type') === 'called';
+    const date = v('cu-date');
+    const start = readClock(v('cu-start'));
+    const z = baseZone();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { err: 'Choose the date.' };
+    const at = (iso, t) => localToUtc(iso, t, z);
+    const x = { id: `x${Date.now().toString(36)}`, called, place: v('cu-place') };
+    if (!called) {
+      const end = readClock(v('cu-end'));
+      if (!start || !end) return { err: 'Enter the standby start and end, as HHMM.' };
+      x.startMs = at(date, start);
+      x.endMs = at(end > start ? date : addDaysIso(date, 1), end);
+      return { x };
+    }
+    const rep = readClock(v('cu-report'));
+    const last = readClock(v('cu-in'));
+    if (!rep || !last) return { err: 'Enter the report time and the last on-chocks, as HHMM.' };
+    if (v('cu-start').trim() && !start) return { err: 'Standby start: use HHMM, or leave it empty.' };
+    x.reportMs = at(date, rep);
+    x.startMs = start ? at(start <= rep ? date : addDaysIso(date, -1), start) : null;
+    x.lastInMs = at(last > rep ? date : addDaysIso(date, 1), last);
+    x.endMs = x.lastInMs + postFlight(rosterOwner().fleet) * MIN;
+    x.sectors = Math.max(1, Math.min(8, parseInt(v('cu-sectors'), 10) || 1));
+    const f = String(v('cu-fly')).trim().match(/^(\d{1,2}):?(\d{2})$/);
+    x.flyMins = f ? +f[1] * 60 + +f[2] : 0;
+    return { x };
+  }
+
+  function callResultHtml(x) {
+    const W = whatIf(x, Date.now());
+    const items = [];
+    let bad = 0;
+    const line = (lv, title, text) => {
+      if (lv === 'is-warning') bad++;
+      items.push(`<div class="leg-row"><div class="leg-head"><b>${title}</b><span class="rst-chip ${lv}">${lv === 'is-ok' ? 'OK' : lv === 'is-neutral' ? 'INFO' : /^Rest/.test(title) ? 'SHORT' : title === 'Days off' ? 'QUERY' : 'OVER'}</span></div><div class="leg-text">${text}</div></div>`);
+    };
+    const z = baseZone();
+    if (W.replaced.length) line('is-neutral', 'Replaces', esc(W.replaced.join(', ')));
+    if (W.rest && Number.isFinite(W.rest.restMins)) line(W.rest.restMins >= W.rest.minRestMins ? 'is-ok' : 'is-warning', 'Rest before', `${hm(W.rest.restMins)}, min ${hm(W.rest.minRestMins)}`);
+    const sby = Number.isFinite(x.startMs) ? Math.round(((x.called ? x.reportMs : x.endMs) - x.startMs) / MIN) : 0;
+    if (sby) line(sby <= 720 ? 'is-ok' : 'is-warning', 'Standby length', `${hm(sby)} of 12:00${W.weight === 0.5 ? ', counts half (home, 2200 to 0800)' : ''}`);
+    if (x.called && global.FTL) {
+      const rep = utcToLocalParts(x.reportMs, z).mins;
+      const r = global.FTL.calculate({ crew: 'FC', fleet: rosterOwner().fleet || 'B737', atBase: true, acclimatised: true, reportLocal: rep, sectors: x.sectors, standbyMins: sby || undefined, lastOnChocksLocal: rep + Math.round((x.lastInMs - x.reportMs) / MIN) });
+      if (r && Number.isFinite(r.allowableFdpMins)) {
+        const max = standbyFdpCap(r.allowableFdpMins, x.startMs, x.reportMs, x.sectors, z);
+        const used = Math.round((x.lastInMs - x.reportMs) / MIN);
+        const latest = utcToLocalParts(x.reportMs + max * MIN, z);
+        line(used <= max ? 'is-ok' : 'is-warning', 'FDP', `${hm(used)} of ${hm(max)}. Latest on-chocks ${latest.hhmm} LT`);
+      }
+    }
+    if (W.next && W.next.m && Number.isFinite(W.next.m.restMins)) line(W.next.m.restMins >= W.next.m.minRestMins ? 'is-ok' : 'is-warning', 'Rest after', `${hm(W.next.m.restMins)}, min ${hm(W.next.m.minRestMins)} before ${esc(shortDay(W.next.date))}`);
+    const A = W.after.limits;
+    const P = W.before.limits;
+    if (A) {
+      A.rows.filter((r) => r.key !== 'fh12').forEach((r) => {
+        const peak = (y) => (y ? Math.max(y.now, y.ahead ? y.ahead.mins : 0) : 0);
+        const b = P ? peak(P.rows.find((k) => k.key === r.key)) : 0;
+        const a = peak(r);
+        line(a > r.limit ? 'is-warning' : r.complete ? 'is-ok' : 'is-neutral', r.label, `Peak ${hm(b)} &rarr; <b>${hm(a)}</b> of ${hm(r.limit)}${r.complete ? '' : ' (a roster month is missing)'}`);
+      });
+    }
+    const L0 = W.before.legal;
+    const L1 = W.after.legal;
+    if (L0 && L1) {
+      const lost = [...L0.off.keys()].filter((d) => !L1.off.has(d)).sort();
+      const worse = (L1.least && L1.least.n < 8) || L1.run.n > 7 || L1.late.length > L0.late.length;
+      line(worse ? 'is-warning' : 'is-ok', 'Days off', `${lost.length ? `Loses ${lost.map((d) => esc(shortDay(d))).join(', ')}` : 'None lost'}${L1.least ? `. Fewest in 4 weeks: ${L1.least.n} (min 8)` : ''}`);
+    }
+    return `<div class="rst-callout ${bad ? 'is-warning' : 'is-ok'}"><b>${bad ? `${bad} item${bad === 1 ? '' : 's'} outside the limits` : 'No limit exceeded on what is loaded here'}</b></div><div class="leg-grid">${items.join('')}</div>`;
+  }
+
+  function render0G() {
+    const box = $('cu-list');
+    if (!box) return;
+    const z = baseZone();
+    const t = (ms) => {
+      const p = utcToLocalParts(ms, z);
+      return `${shortDay(p.date)} ${p.hhmm}`;
+    };
+    const clk = (ms) => utcToLocalParts(ms, z).hhmm;
+    const xs = Object.values(store.extras || {}).filter((x) => x && x.id).sort((a, b) => (b.startMs || b.reportMs) - (a.startMs || a.reportMs));
+    box.innerHTML = xs.length
+      ? xs
+          .map((x) => `<div class="leg-row cu-item"><span class="leg-text">${x.called ? `<b>Call-up</b> ${esc(t(x.reportMs))}${Number.isFinite(x.startMs) ? `, standby from ${esc(clk(x.startMs))}` : ''}` : `<b>Standby</b> ${esc(t(x.startMs))}&ndash;${esc(clk(x.endMs))}${standbyWeight(x) === 0.5 ? ' (counts half)' : ''}`}</span><button type="button" class="btn btn-sm btn-danger-ghost" data-cu-del="${esc(x.id)}">Remove</button></div>`)
+          .join('')
+      : '<p class="field-hint">No standby or call-up saved.</p>';
+    if ($('cu-date') && !$('cu-date').value) $('cu-date').value = utcToLocalParts(Date.now(), z).date;
+    const called = $('cu-type') && $('cu-type').value === 'called';
+    document.querySelectorAll('[data-cu-for]').forEach((e) => (e.hidden = (e.getAttribute('data-cu-for') === 'called') !== called));
+    if ($('cu-zone')) $('cu-zone').textContent = `Times in ${baseStn()} local, as HHMM`;
+  }
+
+  function runCallForm(save) {
+    loadStore();
+    const res = $('cu-result');
+    const { x, err } = readCallForm();
+    if (err) {
+      res.innerHTML = `<div class="rst-callout is-caution">${esc(err)}</div>`;
+      return;
+    }
+    if (!save) {
+      res.innerHTML = callResultHtml(x);
+      return;
+    }
+    store.extras = Object.assign({}, store.extras, { [x.id]: x });
+    if (!saveStore()) {
+      delete store.extras[x.id];
+      toast('Could not save (storage full?).');
+      return;
+    }
+    res.innerHTML = '';
+    render();
+    toast(x.called ? 'Call-up saved. It counts now, and is replaced by your flights once you close them.' : 'Standby saved. It counts in the limits.');
   }
 
   function renderRules() {
@@ -2110,9 +2494,25 @@
 
   function bindUi() {
     const root = $('tab-roster');
+    if ($('cu-type')) {
+      $('cu-type').addEventListener('change', () => {
+        $('cu-result').innerHTML = '';
+        render0G();
+      });
+    }
     const rules = $('panel-settings-roster');
     if (root) {
       root.addEventListener('click', (e) => {
+        const cuDel = e.target.closest('[data-cu-del]');
+        if (cuDel) {
+          loadStore();
+          delete store.extras[cuDel.getAttribute('data-cu-del')];
+          saveStore();
+          render();
+          return;
+        }
+        if (e.target.closest('#btn-cu-check')) return void runCallForm(false);
+        if (e.target.closest('#btn-cu-save')) return void runCallForm(true);
         const mb = e.target.closest('[data-rst-month]');
         if (mb) {
           ui.month = mb.getAttribute('data-rst-month');
@@ -2272,6 +2672,8 @@
     buildCrewLog,
     cumulativeBefore,
     limitStatus,
+    dutyLegality,
+    whatIf,
     rollingForMonth,
     pairingFor,
     nextPairing,
