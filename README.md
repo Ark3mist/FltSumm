@@ -15,6 +15,7 @@
 - **Bottom Tab Bar & Jump-to-Item:** tabs sit at the bottom of the screen for thumb reach; every outstanding item on the Summary tab (and in the Close Flight error banner) is a tappable row that jumps to and flashes the field.
 - **ASR / FTL Commander's Discretion:** tick boxes (with optional reference) on the Summary tab; printed on the PDF log only when raised.
 
+- **Device Sync (SETT 5F, `sync.js`, optional):** keeps closed flights, rosters and preferences the same across devices through the user's own private GitHub repository. One file, encrypted on the device (PBKDF2-SHA256, AES-256-GCM); three-way merge per item; crew names off by default; the open flight is not synced. The access key and encryption key stay in this browser's IndexedDB.
 - **Monthly Roster (ROST tab, `roster.js`):** upload the roster PDF (ROST 0A or the OFP intake). All times are converted from station local time to UTC offline (IANA zones, DST-aware). Duties are cross-checked against the roster footer. `738…` / `B738…` items and duties with no airport pair count as ground duty (rules in SETT 5E).
   - Closed History sectors replace the roster times as you fly (your log > company actual > plan). A difference from the company actual above 5 min is flagged, never overwritten.
   - The ROST 0B timeline marks Early starts (report 0500–0659), Night duties (any part 0200–0459) and Late finishes (end 0100–0159) on the report station's local time. A standalone copy for other apps is in [`extras/roster-timeline`](./extras/roster-timeline/README.md).

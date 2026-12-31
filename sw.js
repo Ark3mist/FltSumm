@@ -2,7 +2,7 @@
  * FltSumm Service Worker (sw.js)
  * Offline-first precaching of core app shell + opportunistic caching of CDN libraries (pdf.js & jsPDF).
  */
-const CACHE_NAME = 'fltsumm-efb-v100';
+const CACHE_NAME = 'fltsumm-efb-v101';
 const MAX_CACHE_BYTES = 20 * 1024 * 1024; // 20 MB offline app cache budget
 
 const CORE_ASSETS = [
@@ -15,6 +15,7 @@ const CORE_ASSETS = [
   './announcements.js',
   './ftl.js',
   './roster.js',
+  './sync.js',
   './app.js',
   './manifest.json',
   './icon.svg'
@@ -132,6 +133,8 @@ async function cacheFirst(request) {
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
-  const sameOrigin = new URL(request.url).origin === self.location.origin;
+  const url = new URL(request.url);
+  if (url.hostname === 'api.github.com') return; // device sync: always live, never cached
+  const sameOrigin = url.origin === self.location.origin;
   event.respondWith(sameOrigin ? appShell(request) : cacheFirst(request));
 });

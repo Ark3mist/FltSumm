@@ -1399,6 +1399,7 @@
       if (pane) pane.hidden = !on;
     });
     if (activeTab === 'roster' && name !== 'roster') renderLimitChip(); // roster or its settings may have changed
+    if (window.FltSync) window.FltSync.changed();
     activeTab = name;
     if (name === 'summary' && typeof renderDaySummary === 'function') renderDaySummary();
     if (name === 'settings' && typeof renderStorageUsage === 'function') renderStorageUsage();
@@ -1663,6 +1664,7 @@
     if (L.rows.some((r) => !r.complete)) notes.push('INCOMPLETE: a roster month is not loaded, so the real total may be higher. Load it in ROST.');
     if (L.assumed) notes.push(`${L.assumed} past sector${L.assumed === 1 ? '' : 's'} not closed here: roster times used.`);
     if (L.rows[0].now > L.rows[0].limit) notes.push('Duty 7 days may reach 60:00 only for unforeseen delays once the rostered series has begun.');
+    if (window.FltSync && window.FltSync.connected()) notes.push(`${window.FltSync.summary()}. Flights closed on another device count only once synced.`);
     return `<div class="limit-box"><table class="limit-table"><thead><tr><th>Limits to ${limitDay(L.today)}</th><th>Now</th><th>Left</th><th>Peak ahead</th></tr></thead><tbody>${rows}</tbody></table>${notes
       .map((n) => `<p class="limit-note">${escapeHtml(n)}</p>`)
       .join('')}</div>`;
@@ -3780,6 +3782,7 @@
     if (activeTab === 'settings') renderCacheInfo();
     if (window.RosterApp) window.RosterApp.refresh();
     renderLimitChip();
+    if (window.FltSync) window.FltSync.changed();
     return true;
   }
 
@@ -6032,7 +6035,7 @@
   }
 
   /** App shell files re-downloaded (bypassing the HTTP cache) when the cache is cleared. */
-  const APP_SHELL_FILES = ['./', './index.html', './styles.css', './airports.js', './parser.js', './crew_report.js', './announcements.js', './app.js', './manifest.json', './icon.svg', './sw.js'];
+  const APP_SHELL_FILES = ['./', './index.html', './styles.css', './airports.js', './parser.js', './crew_report.js', './announcements.js', './ftl.js', './roster.js', './sync.js', './app.js', './manifest.json', './icon.svg', './sw.js'];
 
   /** Caches owned by this app (the origin can be shared with other GitHub Pages projects). */
   const isAppCacheName = (k) => k.startsWith('fltsumm');
@@ -8810,6 +8813,71 @@
     return out;
   }
 
+  /* ---- Bridge for sync.js (device sync through the user's private GitHub repository) ---- */
+  const SYNC_CREW_FIELDS = ['picName', 'picStaffNo', 'picLicence', 'foName', 'foStaffNo', 'iccName', 'iccStaffNo', 'thirdCrewName', 'thirdCrewStaffNo'];
+
+  /** Copy without other people's names. The PIC is the device owner except when the owner rode as OBS. */
+  function syncStrip(rec) {
+    const out = stripCrewNames(rec);
+    if ('picLicence' in out) out.picLicence = '';
+    if (out.ownerDuty === 'OBS') {
+      ['picName', 'picStaffNo'].forEach((k) => {
+        if (k in out) out[k] = '';
+      });
+    }
+    return out;
+  }
+
+  /** Synced version of a flight, keeping crew names this device already has where the synced one has none. */
+  function syncKeepNames(rec, cur) {
+    if (!cur) return rec;
+    const out = Object.assign({}, rec);
+    SYNC_CREW_FIELDS.forEach((k) => {
+      if (k in out && !out[k] && cur[k]) out[k] = cur[k];
+    });
+    ['cabinCrew', 'cabinPositionsReassign'].forEach((k) => {
+      if (Array.isArray(out[k]) && !out[k].length && Array.isArray(cur[k]) && cur[k].length) out[k] = cur[k];
+    });
+    if (out.cabinPositions && cur.cabinPositions) {
+      out.cabinPositions = Object.fromEntries(Object.keys(out.cabinPositions).map((k) => [k, out.cabinPositions[k] || cur.cabinPositions[k] || '']));
+    }
+    return out;
+  }
+
+  function initDeviceSync() {
+    if (!window.FltSync) return;
+    window.FltSync.init({
+      history: () => historyRecords,
+      setHistory: (list) => {
+        const before = historyRecords;
+        historyRecords = list.map(slimHistoryRecord).sort((a, b) => String(b.closedAt || '').localeCompare(String(a.closedAt || '')));
+        if (saveHistory()) return true;
+        historyRecords = before;
+        return false;
+      },
+      slim: slimHistoryRecord,
+      strip: syncStrip,
+      keepNames: syncKeepNames,
+      reload: () => {
+        loadSettings();
+        syncSettingsUI();
+        loadPAPrefs();
+        loadAirportNames();
+        loadLogbookPrefs();
+        loadMsSettings();
+        renderSopSettings();
+        if (!isEditingPA) renderPACard();
+        if (window.RosterEngine) window.RosterEngine.loadStore();
+        if (window.RosterApp) window.RosterApp.refresh();
+        renderLimitChip();
+      },
+      idbGet,
+      idbPut,
+      idbDelete,
+      toast: showToast
+    }).catch((err) => console.warn('Sync init failed:', err));
+  }
+
   function utcMsNear(dateIso, hhmm, refMs) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso || '') || !isValidHHMM(hhmm)) return null;
     const [y, m, d] = dateIso.split('-').map(Number);
@@ -10716,6 +10784,7 @@
         console.warn('Roster init failed:', err);
       }
     }
+    initDeviceSync();
     renderLimitChip();
     const limitChip = document.getElementById('limit-chip');
     if (limitChip) limitChip.addEventListener('click', openLimits);

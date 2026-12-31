@@ -7290,3 +7290,78 @@ input.ms-time.is-invalid {
   max-height: calc(100dvh - 2rem);
   overflow-y: auto;
 }
+
+/* SETT 5F: device sync */
+#sync-setup[hidden],
+#sync-live[hidden],
+#sync-deletes[hidden],
+#btn-sync-modal-now[hidden] {
+  display: none;
+}
+
+.sync-intro {
+  margin: 0 0 0.6rem;
+}
+
+.sync-steps {
+  margin: 0 0 0.9rem;
+  padding-left: 1.3rem;
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.sync-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 0.75rem;
+}
+
+.sync-grid .input-control {
+  min-height: 44px;
+  font-size: 16px;
+}
+
+.sync-form-msg {
+  margin: 0.4rem 0;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--color-status-caution);
+}
+
+.sync-form-msg:empty {
+  display: none;
+}
+
+.sync-when {
+  margin: 0 0 0.2rem;
+  font-weight: 700;
+}
+
+.sync-chip {
+  padding: 0.12rem 0.5rem;
+  border-radius: 6px;
+  border: 1px solid var(--color-border);
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--color-text-secondary);
+}
+
+.sync-chip.is-ok {
+  color: var(--color-status-nominal);
+  background: var(--color-status-nominal-bg);
+  border-color: var(--color-status-nominal-border);
+}
+
+.sync-chip.is-wait,
+.sync-chip.is-busy {
+  color: var(--color-transit-late);
+  background: var(--color-transit-late-bg);
+  border-color: var(--color-transit-late-border);
+}
+
+.sync-chip.is-error,
+.sync-chip.is-deletes {
+  color: var(--color-status-warning);
+  background: var(--color-status-warning-bg);
+  border-color: var(--color-status-warning-border);
+}

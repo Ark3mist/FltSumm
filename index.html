@@ -25,6 +25,7 @@
   <script defer src="./announcements.js"></script>
   <script defer src="./ftl.js"></script>
   <script defer src="./roster.js"></script>
+  <script defer src="./sync.js"></script>
   <script defer src="./app.js"></script>
 </head>
 <body>
@@ -1577,7 +1578,7 @@
           <label class="rst-toggle"><input type="checkbox" id="rst-rule-company"> Unlogged past sectors use the company actual from the roster in the limits</label>
           <label class="rst-toggle"><input type="checkbox" id="rst-rule-share"> Include crew names (FO, ICC, cabin crew) when sharing History to another device</label>
           <div class="settings-actions">
-            <span class="field-hint" id="rst-rule-status">Ground-duty rules apply to the next roster import. Rosters and the crew log stay on this device and are never shared.</span>
+            <span class="field-hint" id="rst-rule-status">Ground-duty rules apply to the next roster import. Rosters and the crew log stay on this device unless you turn on Sync (5F).</span>
           </div>
         </div>
       </section>
@@ -1613,6 +1614,64 @@
               <span class="hold-btn-fill" id="clear-cache-fill" aria-hidden="true"></span>
               <span class="hold-btn-label" id="clear-cache-label">Hold 2s to clear cache &amp; reload</span>
             </button>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" id="panel-settings-sync" aria-labelledby="heading-settings-sync">
+        <div class="panel-header">
+          <div class="panel-heading-group">
+            <span class="section-tag mono">5F</span>
+            <h2 class="panel-title" id="heading-settings-sync">Sync Devices</h2>
+          </div>
+          <span class="sync-chip mono is-off" id="sync-chip">OFF</span>
+        </div>
+        <div class="panel-body">
+          <div id="sync-setup">
+            <p class="field-hint sync-intro">Keeps closed flights, rosters and settings the same on your devices, through a <b>private</b> GitHub repository of yours. Everything is encrypted with your passphrase before it leaves this device. The flight you are working on is not synced.</p>
+            <ol class="sync-steps">
+              <li>On GitHub, create a new <b>private</b> repository, for example <span class="mono">fltsumm-data</span>.</li>
+              <li>In GitHub Settings &rsaquo; Developer settings &rsaquo; Fine-grained tokens, generate a token for <b>only that repository</b>, with <b>Contents: Read and write</b>.</li>
+              <li>Fill in the boxes below. On your other devices, use the same repository and passphrase.</li>
+            </ol>
+            <div class="sync-grid">
+              <div class="field-group">
+                <label class="field-label" for="sync-repo">Repository</label>
+                <input type="text" id="sync-repo" class="input-control mono" placeholder="yourname/fltsumm-data" autocomplete="off" autocapitalize="off" spellcheck="false">
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="sync-token">Access key (token)</label>
+                <input type="password" id="sync-token" class="input-control mono" placeholder="github_pat_&hellip;" autocomplete="off" autocapitalize="off" spellcheck="false">
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="sync-pass">Passphrase (12 or more characters)</label>
+                <input type="password" id="sync-pass" class="input-control" autocomplete="off" autocapitalize="off" spellcheck="false">
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="sync-pass2">Repeat passphrase (first device only)</label>
+                <input type="password" id="sync-pass2" class="input-control" autocomplete="off" autocapitalize="off" spellcheck="false">
+              </div>
+            </div>
+            <label class="rst-toggle"><input type="checkbox" id="sync-crew-new"> Also sync crew names and staff numbers (first device only)</label>
+            <p class="sync-form-msg" id="sync-form-msg" role="alert"></p>
+            <div class="settings-actions">
+              <span class="field-hint">If you forget the passphrase, the online copy cannot be opened. Your devices keep their own data.</span>
+              <button type="button" class="btn btn-primary" id="btn-sync-connect">Connect</button>
+            </div>
+          </div>
+          <div id="sync-live" hidden>
+            <p class="sync-when" id="sync-when"></p>
+            <p class="field-hint mono" id="sync-where"></p>
+            <p class="sync-form-msg" id="sync-note" role="status"></p>
+            <div class="settings-actions" id="sync-deletes" hidden>
+              <button type="button" class="btn btn-primary" id="btn-sync-del-no">Bring them back</button>
+              <button type="button" class="btn btn-danger" id="btn-sync-del-yes">Delete on every device</button>
+            </div>
+            <label class="rst-toggle"><input type="checkbox" id="sync-crew"> Sync crew names and staff numbers (applies to all your devices)</label>
+            <div class="settings-actions">
+              <button type="button" class="btn btn-primary" id="btn-sync-now">Sync Now</button>
+              <button type="button" class="btn btn-danger-ghost" id="btn-sync-off">Disconnect</button>
+            </div>
           </div>
         </div>
       </section>
@@ -1741,6 +1800,8 @@
       <h3 class="choice-modal-title" id="sync-title">Share / Import History</h3>
       <p class="choice-modal-msg">Share sends your History to another device (AirDrop, Messages, Mail, Files). On the other device open FltSumm &rsaquo; History &rsaquo; this symbol &rsaquo; Import.</p>
       <div class="choice-modal-actions sync-actions">
+        <p class="field-hint" id="sync-modal-status" hidden></p>
+        <button type="button" class="btn btn-lg" id="btn-sync-modal-now" hidden>Sync Now</button>
         <button type="button" class="btn btn-lg btn-primary" id="btn-history-share">Share History</button>
         <button type="button" class="btn btn-lg" id="btn-history-import">Import History</button>
         <button type="button" class="btn btn-lg" data-sync-close>Cancel</button>
