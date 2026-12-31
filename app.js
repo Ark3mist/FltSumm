@@ -1610,8 +1610,11 @@
       document.addEventListener('keydown', onKey, true);
       dom.askModal.hidden = false;
       setTimeout(() => {
+        // Keep the top of a long box (warnings) in view: focus must not scroll down to the buttons
         const first = dom.askActions.querySelector('.btn');
-        if (first) first.focus();
+        if (first) first.focus({ preventScroll: true });
+        const panel = dom.askModal.querySelector('.choice-modal-panel');
+        if (panel) panel.scrollTop = 0;
       }, 0);
     });
   }
