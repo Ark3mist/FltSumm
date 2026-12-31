@@ -212,6 +212,30 @@
     return /\d{2}-[A-Z]{3}-\d{4} to \d{2}-[A-Z]{3}-\d{4}/i.test(t) && /Duty Start/i.test(t) && /Block Hrs/i.test(t) && /Station\s+local/i.test(t);
   }
 
+  /**
+   * A month's roster can start on the last day of the month before (31-DEC to 31-JAN). File it under the
+   * month it is for, and drop up to 7 days of overhang, keeping a duty that runs past midnight into the month.
+   */
+  function clipToMonth(rec, zone) {
+    const p = rec.period;
+    if (!p || !p.from || !p.to) return Object.assign({}, rec, { month: '' });
+    const span = Math.round((Date.parse(p.to) - Date.parse(p.from)) / DAY);
+    const month = addDaysIso(p.from, Math.floor(span / 2)).slice(0, 7);
+    const first = `${month}-01`;
+    const last = addDaysIso(`${addDaysIso(first, 31).slice(0, 7)}-01`, -1);
+    const over = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / DAY);
+    if (over(p.from, first) > 7 || over(last, p.to) > 7) return Object.assign({}, rec, { month: p.from.slice(0, 7) });
+    const from = p.from < first ? first : p.from;
+    const to = p.to > last ? last : p.to;
+    const start = localToUtc(from, '00:00', zone);
+    return Object.assign({}, rec, {
+      month,
+      period: { from, to },
+      days: (rec.days || []).filter((d) => d.date >= from && d.date <= to),
+      duties: (rec.duties || []).filter((d) => d.date <= to && (d.date >= from || d.endMs > start))
+    });
+  }
+
   function parseRosterText(text, rules) {
     rules = Object.assign({}, DEFAULT_RULES, rules || {});
     const prefixes = groundPrefixList(rules);
@@ -398,7 +422,7 @@
     });
 
     // Build duties in UTC
-    const duties = [];
+    const allDuties = [];
     rawDuties.forEach((rd, idx) => {
       const first = rd.items[0];
       const last = rd.items[rd.items.length - 1];
@@ -468,8 +492,12 @@
           audit.push({ level: 'info', text: `${s.flt} ${s.dep}–${s.arr} (${fmtDay(s.date)}): block ${hm(s.blockRoster)} on the roster ≠ ${hm(s.blockCalc)} from the times. Totals use the times.` });
         }
       });
-      duties.push(d);
+      allDuties.push(d);
     });
+
+    // Lead-in / run-out days belong to the neighbouring month's roster, and the footer leaves them out
+    const cut = clipToMonth({ period, days: Object.values(days), duties: allDuties }, zoneFor(owner.base || 'KUL'));
+    const duties = cut.duties;
 
     // Parse-completeness checks against the roster's own footer
     const sumBlockCol = duties.reduce((n, d) => n + d.sectors.reduce((k, s) => k + (s.blockRoster || 0), 0), 0);
@@ -491,10 +519,10 @@
     return {
       ok,
       owner,
-      period,
-      month: period ? period.from.slice(0, 7) : '',
+      period: cut.period,
+      month: cut.month,
       generated,
-      days: Object.values(days),
+      days: cut.days,
       duties,
       stats,
       checks,
@@ -517,6 +545,17 @@
       const s = raw ? JSON.parse(raw) : null;
       store = Object.assign(blankStore(), s || {});
       store.rules = Object.assign({}, DEFAULT_RULES, store.rules || {});
+      // Rosters saved under the wrong month by v108 and earlier
+      Object.keys(store.rosters).forEach((mk) => {
+        const rec = store.rosters[mk];
+        if (!rec || !rec.period) return;
+        const fixed = clipToMonth(rec, zoneFor((rec.owner && rec.owner.base) || 'KUL'));
+        if (fixed.month === mk || !fixed.month) return;
+        delete store.rosters[mk];
+        const there = store.rosters[fixed.month];
+        if (!there || String(there.importedAt || '') < String(rec.importedAt || '')) store.rosters[fixed.month] = fixed;
+        if (store.lastImport && store.lastImport.month === mk) store.lastImport = { month: fixed.month, at: rec.importedAt, changes: null, previousGenerated: '' };
+      });
     } catch (e) {
       store = blankStore();
     }
@@ -634,6 +673,8 @@
     months.forEach((mk) => {
       const r = store.rosters[mk];
       r.duties.forEach((d) => {
+        // Overnight duty from the month before: that month's own roster has it
+        if (d.date.slice(0, 7) < mk && store.rosters[d.date.slice(0, 7)]) return;
         const out = {
           id: d.id,
           month: mk,
