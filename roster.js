@@ -1085,7 +1085,30 @@
       const on = inCover.filter((d) => dutyStart(d) < b && d.endMs > a);
       state[iso] = off.has(iso) ? 'off' : on.length ? (on.every((d) => d.item === 'STANDBY') ? 'standby' : 'duty') : 'free';
     });
-    return { cover, today, off, state, run, late, due, least, short, tight, home };
+    /** Running counts at the end of one day, across month ends. */
+    const on = (iso) => {
+      const from28 = addDaysIso(iso, -27);
+      let streak = 0;
+      let k = iso;
+      while (k >= cover.from && !off.has(k)) {
+        streak++;
+        k = addDaysIso(k, -1);
+      }
+      let pair = '';
+      for (let d = iso; !pair && addDaysIso(d, -1) >= cover.from; d = addDaysIso(d, -1)) if (isPair(addDaysIso(d, -1))) pair = d;
+      return {
+        date: iso,
+        from28,
+        off28: n28(iso),
+        full28: from28 >= cover.from,
+        streak,
+        streakOpen: k < cover.from, // no day off found since the first loaded roster
+        lastOff: k >= cover.from ? k : '',
+        pair,
+        pairDue: pair ? addDaysIso(pair, 14) : ''
+      };
+    };
+    return { cover, today, asOf: today < cover.from ? cover.from : today > cover.to ? cover.to : today, off, state, run, late, due, least, short, tight, home, on };
   }
 
   /** Before / after figures for a standby or call-up that is not saved yet. */
@@ -2326,13 +2349,34 @@
       el.innerHTML = '<p class="field-hint">Load a roster to check rest and days off.</p>';
       return;
     }
-    const months = Object.keys(store.rosters).sort();
-    const mk = ui.month && store.rosters[ui.month] ? ui.month : months[months.length - 1];
-    const days = Object.keys(G.state).filter((d) => d.slice(0, 7) === mk);
+    const first = addDaysIso(G.asOf, -27) > G.cover.from ? addDaysIso(G.asOf, -27) : G.cover.from;
+    const days = Object.keys(G.state).filter((d) => d >= first);
+    if (!days.includes(ui.legalDay)) ui.legalDay = '';
+    const pick = ui.legalDay || G.asOf;
+    const R = G.on(pick);
     const word = { off: 'day off', duty: 'duty', standby: 'standby', free: 'free, but not a full day off' };
-    const cal = days.length
-      ? `<div class="leg-cal" role="list" aria-label="Days off ${esc(mk)}">${days.map((d) => `<span role="listitem" class="leg-day is-${G.state[d]}${d === G.today ? ' is-today' : ''}" title="${esc(shortDay(d))}: ${word[G.state[d]]}">${+d.slice(8)}</span>`).join('')}</div><p class="leg-key"><span class="leg-day is-off"></span>Day off <span class="leg-day is-duty"></span>Duty <span class="leg-day is-standby"></span>Standby <span class="leg-day is-free"></span>Free, not a full day off</p>`
-      : '';
+    // Under each date: days in a row since the last day off
+    let prevMonth = '';
+    const cells = days
+      .map((d) => {
+        const n = G.on(d).streak;
+        const m = d.slice(0, 7);
+        const head = m !== prevMonth ? `<span class="leg-month">${MON_ABBR[+d.slice(5, 7) - 1]} ${d.slice(0, 4)}</span>` : '';
+        prevMonth = m;
+        return `${head}<button type="button" data-leg-day="${d}" class="leg-day is-${G.state[d]}${d === G.today ? ' is-today' : ''}${d === pick ? ' is-pick' : ''}${d >= R.from28 && d <= pick ? ' in-28' : ''}" aria-pressed="${d === pick}" aria-label="${esc(shortDay(d))}: ${word[G.state[d]]}${n ? `, day ${n} since the last day off` : ''}"><b>${+d.slice(8)}</b><i>${n || 'OFF'}</i></button>`;
+      })
+      .join('');
+    const tile = (label, value, sub, lv) => `<div class="leg-run ${lv}"><span class="icc-meta-label">${label}</span><strong class="mono">${value}</strong><span class="field-hint">${sub}</span></div>`;
+    const late = R.pairDue && pick > R.pairDue;
+    const cal = `<p class="rs-sub-head">Running to ${esc(fmtDay(pick))}${pick === G.today ? ' (today)' : ''}</p>
+      <div class="leg-runs">
+        ${tile('Days off, last 28 days', `${R.full28 ? '' : '&ge;'}${R.off28} / 8`, `${esc(shortDay(R.from28))} to ${esc(shortDay(pick))}${R.full28 ? '' : '. Earlier roster not loaded'}`, R.off28 >= 8 ? 'is-ok' : R.full28 ? 'is-warning' : 'is-neutral')}
+        ${tile('Days since last day off', `${R.streakOpen ? '&ge;' : ''}${R.streak} / 7`, R.lastOff ? `Last day off ${esc(shortDay(R.lastOff))}` : 'None since the first loaded roster', R.streak > 7 ? 'is-warning' : R.streakOpen ? 'is-neutral' : 'is-ok')}
+        ${tile('Last 2 days off together', R.pair ? `${esc(shortDay(addDaysIso(R.pair, -1)))} &ndash; ${esc(shortDay(R.pair))}` : '--', R.pair ? `Next pair due by ${esc(shortDay(R.pairDue))}` : 'None since the first loaded roster', late ? 'is-warning' : R.pair ? 'is-ok' : 'is-neutral')}
+      </div>
+      <div class="leg-cal" role="group" aria-label="Days, tap one to see the running counts">${cells}</div>
+      <p class="leg-key"><span class="leg-day is-off"></span>Day off <span class="leg-day is-duty"></span>Duty <span class="leg-day is-standby"></span>Standby <span class="leg-day is-free"></span>Free, not a full day off. Underlined = the 28 days counted. Small number = days since the last day off. Tap a day to count to it.</p>
+      <p class="rs-sub-head">Whole period checked</p>`;
     el.innerHTML = `${cal}<div class="leg-grid">${legalRows(G)}</div>
       <p class="field-hint">Checked ${esc(shortDay(G.cover.from))} to ${esc(shortDay(G.cover.to))}. A day off is 34 h free of duty with 2 local nights; AD days count as off when nothing was assigned. QUERY means the roster looks outside the rule as written: ask crew control. Days off owed after 5 or more days away, and early / late / night runs, are not checked.</p>`;
   }
@@ -2503,6 +2547,14 @@
     const rules = $('panel-settings-roster');
     if (root) {
       root.addEventListener('click', (e) => {
+        const ld0 = e.target.closest('[data-leg-day]');
+        if (ld0) {
+          ui.legalDay = ld0.getAttribute('data-leg-day');
+          render();
+          const again = root.querySelector(`[data-leg-day="${ui.legalDay}"]`);
+          if (again) again.focus({ preventScroll: true });
+          return;
+        }
         const cuDel = e.target.closest('[data-cu-del]');
         if (cuDel) {
           loadStore();

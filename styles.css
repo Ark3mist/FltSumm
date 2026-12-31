@@ -7587,3 +7587,95 @@ input.ms-time.is-invalid {
   gap: 0.6rem;
   margin-bottom: 0.4rem;
 }
+
+/* 0F running counts across months */
+.leg-runs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 0.6rem;
+  margin-bottom: 0.7rem;
+}
+
+.leg-run {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+}
+
+.leg-run strong {
+  font-size: 1.25rem;
+}
+
+.leg-run.is-ok {
+  border-color: var(--color-status-nominal-border);
+}
+
+.leg-run.is-ok strong {
+  color: var(--color-status-nominal);
+}
+
+.leg-run.is-warning {
+  border-color: var(--color-status-warning-border);
+}
+
+.leg-run.is-warning strong {
+  color: var(--color-status-warning);
+}
+
+.leg-cal .leg-day {
+  flex-direction: column;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  background-color: var(--color-surface-input);
+  font: inherit;
+  font-size: 0.85rem;
+  line-height: 1.15;
+  cursor: pointer;
+}
+
+.leg-cal .leg-day.is-off {
+  background: var(--color-status-nominal-bg);
+}
+
+.leg-cal .leg-day.is-duty {
+  background: var(--color-status-advisory-bg);
+}
+
+.leg-cal .leg-day.is-standby {
+  background: var(--color-status-purple-bg);
+}
+
+.leg-day i {
+  font-style: normal;
+  font-size: 0.66rem;
+  font-weight: 600;
+  opacity: 0.85;
+}
+
+.leg-day.in-28 b {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.leg-cal .leg-day.is-pick {
+  outline: 2px solid var(--color-text-primary);
+  outline-offset: 1px;
+}
+
+.leg-cal .leg-day.is-today:not(.is-pick) {
+  outline: 1px dashed var(--color-text-primary);
+  outline-offset: 1px;
+}
+
+.leg-month {
+  flex: 1 0 100%;
+  margin-top: 0.25rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--color-text-secondary);
+}
