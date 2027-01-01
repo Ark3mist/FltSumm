@@ -1882,6 +1882,18 @@
     return `<span class="rst-chip ${cls}">${txt}</span>`;
   }
 
+  /** Month switcher shown in 0A, 0G and 0H; every copy drives the same ui.month. */
+  function monthSwitchHtml(months, mk, where) {
+    if (months.length < 2) {
+      const only = `${MON_ABBR[+mk.slice(5) - 1]} ${mk.slice(0, 4)}`;
+      return `<div class="rst-meta"><span class="rst-chip is-neutral">Showing ${only}</span><span class="field-hint">Only this month's roster is loaded. Upload another month's roster in 0A to see it here.</span></div>`;
+    }
+    const btns = months
+      .map((m) => `<button type="button" class="seg-btn mono" data-rst-month="${m}" aria-pressed="${m === mk}">${MON_ABBR[+m.slice(5) - 1]} ${m.slice(0, 4)}</button>`)
+      .join('');
+    return `<div class="segmented-toggle rst-months" role="group" aria-label="Roster month${where ? ` (${where})` : ''}">${btns}</div>`;
+  }
+
   function render0A(list) {
     const el = $('roster-0a-body');
     if (!el) return;
@@ -2343,6 +2355,7 @@
            .join('')}</div>`
       : '';
     el.innerHTML = `
+      ${monthSwitchHtml(months, mk, 'month summary')}
       <div class="rst-meta">
         <span class="rst-chip ${S.final ? 'is-ok' : 'is-advisory'}">${S.final ? 'Final' : `Provisional · ${S.unresolved} sector${S.unresolved === 1 ? '' : 's'} still planned or not logged`}</span>
         ${chips}
@@ -2573,7 +2586,9 @@
       .join('');
     const tile = (label, val, sub) => `<div class="rst-tile"><span class="rst-tile-label">${label}</span><strong class="mono">${val}</strong><span class="rst-tile-sub">${sub}</span></div>`;
     el.innerHTML = `
+      ${monthSwitchHtml(months, mk, 'allowances')}
       <div class="rst-meta">
+        <span class="rst-chip is-neutral">${MONTH_FULL[+mk.slice(5) - 1]} ${mk.slice(0, 4)}</span>
         <span class="rst-chip is-ok">${esc(AS.grade)} ${esc(AS.gradeLabel)} · PA ${A.rm(AS.rate)}/h</span>
         <span class="rst-chip ${AS.provisional ? 'is-advisory' : 'is-ok'}">${AS.provisional ? 'Provisional · includes planned duties or open layovers' : 'Final'}</span>
         ${AS.unmapped.length ? `<span class="rst-chip is-caution">choose a region for ${esc([...new Set(AS.unmapped)].join(', '))}</span>` : ''}
@@ -3125,7 +3140,10 @@
         const mb = e.target.closest('[data-rst-month]');
         if (mb) {
           ui.month = mb.getAttribute('data-rst-month');
+          const panel = mb.closest('.panel');
           render();
+          const again = panel && panel.id ? document.querySelector(`#${panel.id} [data-rst-month="${ui.month}"]`) : null;
+          if (again) again.focus({ preventScroll: true });
           return;
         }
         const vb = e.target.closest('[data-rst-view]');
