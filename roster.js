@@ -2594,6 +2594,7 @@
     render0H();
     render0F(list, now);
     render0G();
+    renderMinis(list, log, now);
     renderRules();
     const tag = $('tabbtn-roster-dot');
     if (tag) {
@@ -2601,6 +2602,129 @@
       tag.hidden = !notLogged;
     }
     if (bridge && bridge.onRender) bridge.onRender();
+  }
+
+  /* ======================================================================
+     Minimised panels: the key figure of each, in its header
+     ====================================================================== */
+  /** items: [text, level, big] — level ok | caution | warning | advisory | neutral. */
+  function setMini(panelId, items) {
+    const panel = $(panelId);
+    const group = panel && panel.querySelector('.panel-heading-group');
+    if (!group) return;
+    let box = panel.querySelector('.panel-mini');
+    if (!box) {
+      box = document.createElement('div');
+      box.className = 'panel-mini';
+      group.after(box);
+    }
+    box.innerHTML = items.map(([text, lv, big]) => `<span class="rst-chip mono is-${lv || 'neutral'}${big ? ' is-big' : ''}">${esc(text)}</span>`).join('');
+  }
+
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many || `${one}s`}`;
+
+  function miniItems(list, log, now) {
+    const months = Object.keys(store.rosters).sort();
+    const none = [['No roster loaded']];
+    const mk = ui.month && store.rosters[ui.month] ? ui.month : months[months.length - 1];
+    const r = store.rosters[mk];
+    const mon = mk ? `${MON_ABBR[+mk.slice(5) - 1]} ${mk.slice(0, 4)}` : '';
+    const clk = (ms) => utcToLocalParts(ms, baseZone());
+    const rank = (x) => (x.lv === 'warning' ? 0 : 1);
+    const found = alerts(now).filter((x) => x.tag).sort((x, y) => rank(x) - rank(y));
+    /** The two most serious alerts of a panel by name, then how many more. */
+    const tagged = (panel) => {
+      const xs = found.filter((x) => x.panel === panel);
+      const out = xs.slice(0, 2).map((x) => [x.tag, x.lv]);
+      if (xs.length > 2) out.push([`+${xs.length - 2} more`, xs[2].lv]);
+      return out;
+    };
+    return {
+      'panel-roster-import': () => {
+        if (!r) return none;
+        const bad = (r.checks || []).filter((c) => !c.ok).length + (r.audit || []).filter((a) => a.level === 'caution').length;
+        const age = r.generated ? Math.max(0, Math.round((now - Date.parse(`${r.generated}T00:00:00Z`)) / DAY)) : null;
+        return [[mon], age === null ? null : [age ? `${plural(age, 'day')} old` : 'Issued today', age > 7 ? 'caution' : 'neutral'], bad ? [`${bad} to check`, 'caution'] : ['Checks OK', 'ok']];
+      },
+      'panel-roster-legal': () => {
+        const G = dutyLegality(now, list);
+        if (!G) return none;
+        const R = G.on(G.asOf);
+        const out = [[`${R.full4 ? '' : '≥'}${R.off4}/8 days off`, R.off4 >= 8 ? 'ok' : R.full4 ? 'warning' : 'neutral']];
+        const tags = tagged('panel-roster-legal');
+        const next = [...G.off.keys()].filter((d) => d > G.today).sort()[0];
+        out.push(...tags);
+        if (next && !tags.some((t) => t[0].startsWith(shortDay(next)))) out.push([`Next off ${shortDay(next)}`]);
+        return out;
+      },
+      'panel-roster-callup': () => {
+        const xs = Object.values(store.extras || {})
+          .filter((x) => x && x.id && x.endMs > now)
+          .sort((a, b) => (a.startMs || a.reportMs) - (b.startMs || b.reportMs));
+        if (!xs.length) return [['None coming up']];
+        const p = clk(Number.isFinite(xs[0].startMs) ? xs[0].startMs : xs[0].reportMs);
+        return [[`${xs[0].called ? 'Call-up' : 'Standby'} ${shortDay(p.date)} ${p.hhmm}`, 'advisory'], xs.length > 1 ? [`+${xs.length - 1} more`] : null];
+      },
+      'panel-roster-duties': () => {
+        if (!r) return none;
+        const out = [];
+        const d = list.filter((x) => !x.cancelled && !x.flown && x.endMs > now && Number.isFinite(x.reportMs)).sort((a, b) => a.reportMs - b.reportMs)[0];
+        if (d) {
+          const p = utcToLocalParts(d.reportMs, zoneFor(d.reportStn) || baseZone());
+          const flts = (d.sectors || []).filter((s) => s.status !== 'cancelled').map((s) => s.flt);
+          out.push([`${d.reportMs <= now ? 'Now' : 'Next'} ${shortDay(p.date)} ${p.hhmm}`, 'advisory']);
+          out.push([flts.length > 2 ? `${flts[0]} +${flts.length - 1}` : flts.join(' / ') || d.item || 'Duty']);
+        } else out.push(['No duty ahead']);
+        const open = list.reduce((n, x) => n + (x.date >= r.period.from && x.date <= r.period.to ? (x.sectors || []).filter((s) => s.status === 'not-logged').length : 0), 0);
+        out.push(...tagged('panel-roster-duties'));
+        if (open) out.push([`${open} not closed`, 'caution']);
+        return out;
+      },
+      'panel-roster-limits': () => {
+        const L = r ? limitStatus(now) : null;
+        if (!L) return none;
+        const rows = L.rows.filter((x) => x.key !== 'fh12' || x.level === 'over');
+        const peak = (x) => Math.max(x.now, x.ahead ? x.ahead.mins : 0);
+        const over = (x) => x.level === 'over' || x.aheadOver;
+        const top = rows.slice().sort((a, b) => over(b) - over(a) || peak(b) / b.limit - peak(a) / a.limit)[0];
+        const lv = (v) => (v > top.limit ? 'warning' : v > 0.9 * top.limit ? 'caution' : 'ok');
+        const out = [[`${top.short} ${hm(top.now)}/${Math.round(top.limit / 60)}`, top.complete || top.now > 0.9 * top.limit ? lv(top.now) : 'neutral']];
+        if (top.ahead && top.ahead.mins > top.now) out.push([`Peak ${hm(top.ahead.mins)} · ${shortDay(top.ahead.date)}`, lv(top.ahead.mins)]);
+        if (!top.complete) out.push(['Month missing', 'caution']);
+        return out;
+      },
+      'panel-roster-crew': () => {
+        const people = [...log.people.values()];
+        if (!people.length) return [['No crew yet']];
+        const flown = people.filter((p) => p.flownSectors).length;
+        return [[plural(flown, 'person flown with', 'people flown with')], log.sinceDate ? [`Since ${shortDay(log.sinceDate)}`] : null];
+      },
+      'panel-roster-summary': () => {
+        const S = r && ui.summary;
+        if (!S) return none;
+        return [[mon], [`Block ${hm(S.T.block.final)}`], [`Duty ${hm(S.T.duty.final)}`], [plural(S.T.sectors.final, 'sector')]];
+      },
+      'panel-roster-allowances': () => {
+        const A = global.Allowances;
+        const AS = r && A ? allowanceSummary(mk, now) : null;
+        if (!AS) return none;
+        return [[mon], [A.rm(AS.total), 'ok', true], AS.unmapped.length ? ['Region needed', 'caution'] : AS.provisional ? ['Provisional', 'advisory'] : ['Final', 'ok']];
+      }
+    };
+  }
+
+  function renderMinis(list, log, now) {
+    const all = miniItems(list, log, now);
+    Object.keys(all).forEach((id) => {
+      let items;
+      try {
+        items = all[id]().filter(Boolean);
+      } catch (err) {
+        console.warn(`Header figure for ${id} failed:`, err);
+        items = [['Not available', 'caution']];
+      }
+      setMini(id, items);
+    });
   }
 
   /* ======================================================================
@@ -2674,15 +2798,15 @@
     const now = Number.isFinite(nowMs) ? nowMs : Date.now();
     const out = [];
     const list = buildTimeline(now);
-    const add = (lv, panel, title, text, ref) => out.push({ lv, panel, html: `<b>${title}.</b> ${text}${ref ? ` ${omaRef(ref)}` : ''}` });
+    const add = (lv, panel, title, text, ref, tag) => out.push({ lv, panel, tag: tag || '', html: `<b>${title}.</b> ${text}${ref ? ` ${omaRef(ref)}` : ''}` });
     const G = dutyLegality(now, list);
     if (G) {
       const strip = (h) => h.replace(/^<div class="[^"]*">|<\/div>$/g, '');
-      G.lost.filter((t) => t.next > now).forEach((t) => out.push({ lv: 'warning', panel: 'panel-roster-legal', html: strip(dayOffAlerts(G, (x) => x === t, () => false)) }));
-      G.thin.forEach((t) => out.push({ lv: 'caution', panel: 'panel-roster-legal', html: strip(dayOffAlerts(G, () => false, (x) => x === t)) }));
+      G.lost.filter((t) => t.next > now).forEach((t) => out.push({ lv: 'warning', panel: 'panel-roster-legal', tag: `${shortDay(t.date)} off lost`, html: strip(dayOffAlerts(G, (x) => x === t, () => false)) }));
+      G.thin.forEach((t) => out.push({ lv: 'caution', panel: 'panel-roster-legal', tag: `${shortDay(t.date)} off: ${t.margin ? `${t.margin} min margin` : 'no margin'}`, html: strip(dayOffAlerts(G, () => false, (x) => x === t)) }));
       G.short
         .filter((r) => r.date >= G.today)
-        .forEach((r) => add('warning', 'panel-roster-legal', `Short rest before ${esc(shortDay(r.date))}`, `${hm(r.rest)} free, minimum ${hm(r.min)}: 12 h, or as long as the duty before if longer.`, '7.5.12(2)'));
+        .forEach((r) => add('warning', 'panel-roster-legal', `Short rest before ${esc(shortDay(r.date))}`, `${hm(r.rest)} free, minimum ${hm(r.min)}: 12 h, or as long as the duty before if longer.`, '7.5.12(2)', `Short rest ${shortDay(r.date)}`));
       const told = G.lost.filter((t) => t.next > now);
       let run = null;
       for (let d = G.today; d <= G.cover.to; d = addDaysIso(d, 1)) {
@@ -2690,21 +2814,21 @@
         if (!x) continue;
         if (x.streak > 7 && (!run || x.streak > run.n)) run = { n: x.streak, to: d };
         if (d === x.to4 && x.full4 && x.off4 < 8 && !told.some((t) => t.blocks.includes(d))) {
-          add('warning', 'panel-roster-legal', `Only ${x.off4} days off in 4 weeks`, `${esc(shortDay(x.from4))} to ${esc(shortDay(d))}, minimum 8. Ask crew control.`, '7.5.15(3)c');
+          add('warning', 'panel-roster-legal', `Only ${x.off4} days off in 4 weeks`, `${esc(shortDay(x.from4))} to ${esc(shortDay(d))}, minimum 8. Ask crew control.`, '7.5.15(3)c', `${x.off4}/8 off by ${shortDay(d)}`);
         }
       }
       if (run && !told.some((t) => t.run.n > 7 && t.run.to >= run.to && t.run.from <= run.to)) {
-        add('warning', 'panel-roster-legal', `${run.n} days without a day off`, `Up to ${esc(shortDay(run.to))}, maximum 7. Ask crew control.`, '7.5.15(3)a');
+        add('warning', 'panel-roster-legal', `${run.n} days without a day off`, `Up to ${esc(shortDay(run.to))}, maximum 7. Ask crew control.`, '7.5.15(3)a', `${run.n} days no day off`);
       }
       G.late
         .filter((l) => l.limit >= G.today || (G.on(G.today) || {}).pair === l.last)
-        .forEach((l) => add('warning', 'panel-roster-legal', '2 days off together overdue', `Last pair ended ${esc(shortDay(l.last))}; the next was due by ${esc(shortDay(l.limit))}. Ask crew control.`, '7.5.15(3)b'));
+        .forEach((l) => add('warning', 'panel-roster-legal', '2 days off together overdue', `Last pair ended ${esc(shortDay(l.last))}; the next was due by ${esc(shortDay(l.limit))}. Ask crew control.`, '7.5.15(3)b', '2 off together overdue'));
     }
     list.forEach((d) => {
       const m = d.metrics || {};
       if (d.flown || d.cancelled || d.kind === 'ground' || !Number.isFinite(m.fdpMarginMins) || m.fdpMarginMins >= 60 || !(d.endMs > now)) return;
       const over = m.fdpMarginMins < 0;
-      add(over ? 'warning' : 'caution', 'panel-roster-duties', `FDP ${over ? `over by ${hm(-m.fdpMarginMins)}` : `margin only ${hm(m.fdpMarginMins)}`} on ${esc(shortDay(d.date))}`, `${esc(d.sectors.map((s) => s.flt).join(' / '))}: ${hm(m.fdpMins)} of ${hm(m.maxFdpMins)}.`, '7.5.8');
+      add(over ? 'warning' : 'caution', 'panel-roster-duties', `FDP ${over ? `over by ${hm(-m.fdpMarginMins)}` : `margin only ${hm(m.fdpMarginMins)}`} on ${esc(shortDay(d.date))}`, `${esc(d.sectors.map((s) => s.flt).join(' / '))}: ${hm(m.fdpMins)} of ${hm(m.maxFdpMins)}.`, '7.5.8', `FDP ${shortDay(d.date)} ${over ? `over ${hm(-m.fdpMarginMins)}` : `margin ${hm(m.fdpMarginMins)}`}`);
     });
     const r28 = addDaysIso(utcToLocalParts(now, baseZone()).date, -27);
     const open = list.reduce((a, d) => a.concat(d.date >= r28 ? (d.sectors || []).filter((s) => s.status === 'not-logged') : []), []);

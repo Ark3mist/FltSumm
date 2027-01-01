@@ -5504,6 +5504,32 @@ input.ms-time.is-invalid {
   display: none;
 }
 
+/* Minimised ROST panels: key figures in the header */
+.panel-mini {
+  display: none;
+}
+
+.panel.is-collapsed > .panel-header > .panel-mini {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.panel-mini .rst-chip.is-big {
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+@media (max-width: 640px) {
+  .panel.is-collapsed > .panel-header.has-collapse > .panel-mini {
+    flex: 1 1 100%;
+    justify-content: flex-start;
+    order: 3;
+  }
+}
+
 /* ==========================================================================
    Duty Time banner (SUMM: Duty Summary — All Sectors, and Duty Summary Report)
    Reporting & End Duty highlighted; Duty Time = report -> last IN + 30 min
