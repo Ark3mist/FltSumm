@@ -6591,6 +6591,30 @@
     btn.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
+  /**
+   * iPad rotation: if Safari is left zoomed in (e.g. after focusing a field), snap back to
+   * 1:1 by briefly pinning maximum-scale, then release it so pinch-zoom still works.
+   */
+  function bindRotationScaleReset() {
+    const meta = document.querySelector('meta[name="viewport"]');
+    if (!meta) return;
+    const base = meta.getAttribute('content');
+    let timer = null;
+    const reset = () => {
+      if (document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) {
+        document.activeElement.blur();
+      }
+      meta.setAttribute('content', `${base}, maximum-scale=1.0`);
+      clearTimeout(timer);
+      timer = setTimeout(() => meta.setAttribute('content', base), 400);
+    };
+    if (window.screen && window.screen.orientation && window.screen.orientation.addEventListener) {
+      window.screen.orientation.addEventListener('change', reset);
+    } else {
+      window.addEventListener('orientationchange', reset);
+    }
+  }
+
   function registerServiceWorker() {
     if ('serviceWorker' in navigator && window.location.protocol !== 'file:') {
       // When an updated service worker takes over, reload once so HTML, CSS and JS
@@ -11003,6 +11027,7 @@
     restoreActiveTab();
     renderCacheInfo();
     reportCacheClearResult();
+    bindRotationScaleReset();
     renderHistoryDrawer();
     requestPersistentStorage();
     hydrateFromIndexedDB();

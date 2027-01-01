@@ -189,7 +189,18 @@
 html {
   font-size: 16px;
   -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
   scroll-behavior: smooth;
+}
+
+/* iPadOS/iOS zoom in when a field under 16px is focused, and that zoom survives
+   rotation. Keep every typing control at >= 16px so the scale never drifts. */
+@media (pointer: coarse) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']),
+  select,
+  textarea {
+    font-size: max(16px, 1em) !important;
+  }
 }
 
 body {
@@ -1467,7 +1478,7 @@ body {
   border: 1px solid var(--color-border);
   background-color: var(--color-surface-input);
   color: var(--color-text-primary);
-  font-size: 0.8125rem;
+  font-size: 1rem;
   line-height: 1.45;
   resize: vertical;
 }
@@ -1873,6 +1884,7 @@ body {
   position: relative;
   width: min(560px, 100%);
   max-height: calc(100vh - 2rem);
+  max-height: calc(100dvh - 2rem);
   overflow-y: auto;
   background-color: var(--color-surface-raised);
   border: 2px solid var(--color-status-caution);
@@ -2152,7 +2164,7 @@ body {
 .crew-compact .input-control {
   min-height: 44px;
   padding: 0.4rem 0.7rem;
-  font-size: 0.95rem;
+  font-size: 1rem;
 }
 
 .crew-compact .field-source-badge {
