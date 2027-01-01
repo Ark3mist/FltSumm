@@ -1685,6 +1685,22 @@
       layovers.push(row);
     });
 
+    // Table 3.1(2): block hours above 80 in the month, final block (your log > company > plan), OBS = 0
+    let blockMins = 0;
+    let blockPlanned = false;
+    list.forEach((d) => {
+      if (!inPeriod(d.date)) return;
+      (d.sectors || []).forEach((s) => {
+        const b = effBlock(s);
+        blockMins += b;
+        if (b && !s.mine && !s.companyTimes && s.status !== 'flown') blockPlanned = true;
+      });
+    });
+    const excessRate = A.paExcessRate(grade);
+    const threshold = A.PA_EXCESS.thresholdMins;
+    const excessMins = Math.max(0, blockMins - threshold);
+    const excessAmount = (excessMins / 60) * excessRate;
+
     const paTotal = pa.reduce((n, x) => n + x.amount, 0);
     const mealTotal = layovers.reduce((n, x) => n + x.amount, 0);
     const paidMins = pa.reduce((n, x) => n + (x.obsOnly || x.dutyMins === null ? 0 : x.dutyMins), 0);
@@ -1698,10 +1714,16 @@
       layovers,
       paTotal,
       mealTotal,
-      total: paTotal + mealTotal,
+      blockMins,
+      blockPlanned,
+      threshold,
+      excessRate,
+      excessMins,
+      excessAmount,
+      total: paTotal + excessAmount + mealTotal,
       paidMins,
       unmapped: layovers.filter((x) => !x.region).map((x) => x.stn),
-      provisional: pa.some((x) => x.source === 'plan' || x.future) || layovers.some((x) => x.open || x.future)
+      provisional: blockPlanned || pa.some((x) => x.source === 'plan' || x.future) || layovers.some((x) => x.open || x.future)
     };
   }
 
@@ -1710,7 +1732,7 @@
     if (!AS || !A) return [];
     const L = [];
     L.push(`ALLOWANCES (${AS.grade} ${AS.gradeLabel}, PA ${A.rm(AS.rate)}/h)${AS.provisional ? ' (PROVISIONAL)' : ''}`);
-    L.push(`PA ${hm(AS.paidMins)} duty = ${A.rm(AS.paTotal)} · Meals ${A.rm(AS.mealTotal)} · Total ${A.rm(AS.total)}`);
+    L.push(`PA ${hm(AS.paidMins)} duty = ${A.rm(AS.paTotal)} · Block ${hm(AS.blockMins)}${AS.excessMins ? `, ${hm(AS.excessMins)} over 80 h × ${A.rm(AS.excessRate)}/h = ${A.rm(AS.excessAmount)}` : ' (not over 80 h)'} · Meals ${A.rm(AS.mealTotal)} · Total ${A.rm(AS.total)}`);
     AS.layovers.forEach((x) => {
       if (!x.startLocal) return;
       L.push(`  ${x.stn} ${x.regionName || 'region ?'} ${x.startLocal.date} ${x.startLocal.hhmm}-${x.endLocal.date} ${x.endLocal.hhmm} LT: ${x.meals.map((m) => m.key).join('') || 'no meals'} ${A.rm(x.amount)}`);
@@ -2558,6 +2580,7 @@
       </div>
       <div class="rst-tiles">
         ${tile('Productivity (PA)', A.rm(AS.paTotal), `${hm(AS.paidMins)} duty × ${A.rm(AS.rate)}/h`)}
+        ${tile('Block over 80 h', A.rm(AS.excessAmount), AS.excessMins ? `${hm(AS.excessMins)} over × ${A.rm(AS.excessRate)}/h` : `${hm(AS.blockMins)} block · ${hm(AS.threshold - AS.blockMins)} to go`)}
         ${tile('Meals (layovers)', A.rm(AS.mealTotal), `${AS.layovers.length} layover${AS.layovers.length === 1 ? '' : 's'}`)}
         ${tile('Total', A.rm(AS.total), AS.provisional ? 'provisional' : 'this month')}
       </div>
@@ -2567,13 +2590,18 @@
         <tbody>${paRows}</tbody>
         <tfoot><tr><td>Total</td><td></td><td class="mono"><b>${hm(AS.paidMins)}</b></td><td class="mono"><b>${A.rm(AS.paTotal)}</b></td><td></td></tr></tfoot>
       </table></div>` : '<p class="field-hint">No flight duties this month.</p>'}
+      <div class="rst-sub">Block hours above 80 · Table 3.1(2) · ${A.rm(AS.excessRate)} per hour above 80 h, by the minute</div>
+      <div class="alw-block">
+        <div class="alw-bar" role="img" aria-label="${hm(AS.blockMins)} block of 80:00"><span style="width:${Math.min(100, (AS.blockMins / AS.threshold) * 100).toFixed(1)}%"></span></div>
+        <div class="mono alw-block-line"><b>${hm(AS.blockMins)}</b> block this month${AS.blockPlanned ? ' (includes planned sectors)' : ''} · ${AS.excessMins ? `<b>${hm(AS.excessMins)}</b> over 80 h × ${A.rm(AS.excessRate)}/h = <b>${A.rm(AS.excessAmount)}</b>` : `${hm(AS.threshold - AS.blockMins)} below 80 h · no additional PA`}</div>
+      </div>
       <div class="rst-sub">Meals · from duty end at the layover station to the next report, station local time (B 0701–0900 · L 1201–1400 · D 1901–2100)</div>
       ${AS.layovers.length ? `<div class="rst-table-wrap"><table class="rst-table alw-table">
         <thead><tr><th>Layover</th><th>Duty end → next report</th><th>B</th><th>L</th><th>D</th><th>Meals</th></tr></thead>
         <tbody>${loRows}</tbody>
         <tfoot><tr><td>Total</td><td></td><td></td><td></td><td></td><td class="mono"><b>${A.rm(AS.mealTotal)}</b></td></tr></tfoot>
       </table></div>` : '<p class="field-hint">No layovers away from base this month.</p>'}
-      <p class="field-hint">Rates: Table 3.1(1) and Daily Allowance effective ${esc(`${+A.DAILY_EFFECTIVE.slice(8)} ${MON_ABBR[+A.DAILY_EFFECTIVE.slice(5, 7) - 1]} ${A.DAILY_EFFECTIVE.slice(0, 4)}`)}. A meal counts when the layover covers ${AS.mealRule === 'any' ? 'any part of' : 'the whole of'} its window (Settings → Roster Rules). Estimate only: check against your payslip.</p>`;
+      <p class="field-hint">Rates: Table 3.1(1) and Daily Allowance effective ${esc(`${+A.DAILY_EFFECTIVE.slice(8)} ${MON_ABBR[+A.DAILY_EFFECTIVE.slice(5, 7) - 1]} ${A.DAILY_EFFECTIVE.slice(0, 4)}`)}. PA is paid on the month's total actual duty hours; block above 80 h uses the month's total actual block (OBS counts as 0). A meal counts when the layover covers ${AS.mealRule === 'any' ? 'any part of' : 'the whole of'} its window (Settings → Roster Rules). Estimate only: check against your payslip.</p>`;
   }
 
   function maskId(id) {

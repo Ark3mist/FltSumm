@@ -19,6 +19,15 @@
   };
   const DEFAULT_GRADE = 'C2-P';
 
+  /**
+   * Table 3.1(2): additional PA for every actual block hour and minute above 80 block hours
+   * in the month (flying block hours summed at month end).
+   */
+  const PA_EXCESS = {
+    thresholdMins: 80 * 60,
+    rates: { 'C2-P': 95, 'C1-P': 75, 'D2-P': 75, 'D1-P': 75 }
+  };
+
   const DAILY_EFFECTIVE = '2024-02-26';
 
   /** Meal windows, station local time (inclusive minutes of the day). */
@@ -69,6 +78,10 @@
     return COUNTRY_REGION[String(cc || '').toUpperCase()] || null;
   }
 
+  function paExcessRate(grade) {
+    return PA_EXCESS.rates[grade] || PA_EXCESS.rates[DEFAULT_GRADE];
+  }
+
   function paRate(grade) {
     return (PA_RATES[grade] || PA_RATES[DEFAULT_GRADE]).rate;
   }
@@ -78,6 +91,8 @@
   global.Allowances = {
     PA_RATES,
     DEFAULT_GRADE,
+    PA_EXCESS,
+    paExcessRate,
     DAILY_EFFECTIVE,
     MEAL_WINDOWS,
     REGIONS,

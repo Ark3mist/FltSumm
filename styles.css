@@ -8226,3 +8226,28 @@ p.brf-note {
     grid-row: 2;
   }
 }
+
+.alw-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin: 0.3rem 0 0.9rem;
+}
+
+.alw-bar {
+  height: 8px;
+  border-radius: 999px;
+  background-color: var(--color-surface-input);
+  border: 1px solid var(--color-border);
+  overflow: hidden;
+}
+
+.alw-bar > span {
+  display: block;
+  height: 100%;
+  background-color: var(--color-status-nominal);
+}
+
+.alw-block-line {
+  font-size: 0.85rem;
+}
