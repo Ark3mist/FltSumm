@@ -8251,3 +8251,72 @@ p.brf-note {
 .alw-block-line {
   font-size: 0.85rem;
 }
+
+/* Plan vs log (ROST 0G, 0H) */
+.cmp-table {
+  max-width: 40rem;
+}
+
+.cmp-table th[scope="row"] {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 0.82rem;
+  color: var(--color-text-primary);
+}
+
+.cmp-table th:not(:first-child),
+.cmp-table td,
+.cmp-rows th:nth-child(n + 3),
+.cmp-rows tr + tr th,
+.cmp-rows td:nth-child(n + 3) {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.cmp-table tfoot th,
+.cmp-table tfoot td {
+  border-top: 1px solid var(--color-border);
+}
+
+.cmp-diff {
+  color: var(--color-status-advisory);
+}
+
+.cmp-more > summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+  font-size: 0.85rem;
+  color: var(--color-text-secondary);
+}
+
+.cmp-more > summary::before {
+  content: "+";
+  width: 1.2rem;
+  font-weight: 700;
+}
+
+.cmp-more[open] > summary::before {
+  content: "\2212";
+}
+
+.cmp-more > summary::-webkit-details-marker {
+  display: none;
+}
+
+.cmp-rows th[colspan] {
+  text-align: center;
+}
+
+@media (max-width: 1000px) {
+  .alw-tiles .rst-tile strong {
+    font-size: 1.1rem;
+  }
+}
+
+@media (max-width: 640px) {
+  .alw-tiles .rst-tile strong {
+    font-size: 0.95rem;
+  }
+}

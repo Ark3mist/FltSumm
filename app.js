@@ -9207,6 +9207,8 @@
         const outMs = utcMsNear(dateIso, sec.out, stdMs);
         let inMs = utcMsNear(dateIso, sec.in, Number.isFinite(outMs) ? outMs : stdMs);
         if (Number.isFinite(inMs) && Number.isFinite(outMs)) while (inMs <= outMs) inMs += 86400000;
+        let staMs = utcMsNear(dateIso, sec.sta, stdMs);
+        if (Number.isFinite(staMs) && Number.isFinite(stdMs)) while (staMs <= stdMs) staMs += 86400000;
         const m = computeDerivedMetrics(sec);
         return {
           flt: sec.flightNumber,
@@ -9215,6 +9217,7 @@
           dep: sec.depIata || sec.depIcao,
           arr: sec.arrIata || sec.arrIcao,
           stdMs,
+          staMs,
           outMs,
           inMs,
           blockMins: Number.isFinite(outMs) && Number.isFinite(inMs) ? Math.round((inMs - outMs) / 60000) : Number.isFinite(m.blockMins) ? m.blockMins : null,

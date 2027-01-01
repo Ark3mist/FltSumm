@@ -582,12 +582,20 @@
     if (old) old.duties.forEach((d) => d.sectors.forEach((s) => oldSecs.push(s)));
     const changes = [];
     const usedOld = new Set();
+    const dutyOf = new Map();
+    if (old) old.duties.forEach((d) => d.sectors.forEach((s) => dutyOf.set(s, d)));
     parsed.duties.forEach((d) => {
-      d.sectors.forEach((s) => {
+      d.sectors.forEach((s, si) => {
         const o = oldSecs.find((x) => !usedOld.has(x) && canonFlt(x.flt) === canonFlt(s.flt) && x.dep === s.dep && Math.abs((x.plan ? x.plan.depMs : x.depMs) - s.depMs) < 12 * 3600000);
         if (o) {
           usedOld.add(o);
           s.plan = o.plan || (!o.company ? { depMs: o.depMs, arrMs: o.arrMs } : null);
+          // Flown rows carry actual times: keep the last published plan beside them
+          if (s.company) s.pub = o.company ? o.pub || o.plan || null : { depMs: o.depMs, arrMs: o.arrMs };
+          const od = dutyOf.get(o);
+          if (d.company && od && si === d.sectors.length - 1 && od.sectors.indexOf(o) === od.sectors.length - 1) {
+            d.pub = od.company ? od.pub || null : { reportMs: od.reportMs, endMs: od.endMs };
+          }
           if (o.depMs !== s.depMs || o.arrMs !== s.arrMs) changes.push(`${s.flt} ${fmtDay(s.date)}: ${zClock(o.depMs)}–${zClock(o.arrMs)} → ${zClock(s.depMs)}–${zClock(s.arrMs)}${s.company ? ' (actual)' : ''}`);
         } else if (old) {
           changes.push(`${s.flt} ${s.dep}–${s.arr} ${fmtDay(s.date)}: new`);
@@ -730,7 +738,7 @@
             best.h.used = true;
             out.histIdx.add(best.h.hi);
             const hs = best.h.s;
-            sec.mine = { outMs: hs.outMs, inMs: hs.inMs, blockMins: hs.blockMins, arr: toIata(hs.arr), ref: hs.ref };
+            sec.mine = { outMs: hs.outMs, inMs: hs.inMs, blockMins: hs.blockMins, arr: toIata(hs.arr), ref: hs.ref, stdMs: hs.stdMs, staMs: hs.staMs };
             sec.status = 'logged';
             sec.crew = hs.crew || [];
             if (sec.mine.arr && sec.mine.arr !== s.arr) sec.flags.push({ level: 'caution', text: `diverted to ${sec.mine.arr}` });
@@ -1411,6 +1419,174 @@
     return p;
   }
 
+  /* ======================================================================
+     Plan against log: what was rostered, and what you closed
+     ====================================================================== */
+  /** Planned duty: {reportMs, endMs, block, known}. known is false where only actual times were ever loaded. */
+  function planOf(rd, d, fleet) {
+    const block = (x) => (Number.isFinite(x.depMs) && Number.isFinite(x.arrMs) && x.arrMs > x.depMs ? Math.round((x.arrMs - x.depMs) / MIN) : 0);
+    if (rd.kind === 'ground') return { reportMs: rd.reportMs, endMs: rd.endMs, block: 0, known: true };
+    let known = true;
+    let log = false;
+    let sum = 0;
+    let lastArr = null;
+    rd.sectors.forEach((s) => {
+      let t = s.company ? s.pub || s.plan : s;
+      if (!t && d) {
+        // The schedule your own log carries for that flight
+        const m = (d.sectors.find((x) => x.key === sectorKey(s)) || {}).mine;
+        if (m && Number.isFinite(m.stdMs) && Number.isFinite(m.staMs)) {
+          t = { depMs: m.stdMs, arrMs: m.staMs };
+          log = true;
+        }
+      }
+      if (!t) {
+        known = false;
+        t = s;
+      }
+      lastArr = t.arrMs;
+      if (s.wt !== 'OBS') sum += block(t);
+    });
+    if (rd.pub) return { reportMs: rd.pub.reportMs, endMs: rd.pub.endMs, block: sum, known, log };
+    const endMs = rd.company && known && Number.isFinite(lastArr) ? lastArr + postFlight(fleet) * MIN : rd.endMs;
+    return { reportMs: rd.reportMs, endMs, block: sum, known, log };
+  }
+
+  const isAway = (stn, base) => !!toIata(stn) && toIata(stn) !== toIata(base);
+
+  /**
+   * One row per flight duty of the month, with both sides, and totals over the duties you have closed.
+   * Only fully closed (or dropped) duties with a known plan count, on both sides, so a part-flown
+   * month compares like with like. month = the whole month as planned.
+   */
+  function planVsLog(mk, nowMs, timeline) {
+    const r = store.rosters[mk];
+    if (!r) return null;
+    const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+    const list = timeline || buildTimeline(now);
+    const inPeriod = (iso) => iso && iso >= r.period.from && iso <= r.period.to;
+    const base = toIata((r.owner && r.owner.base) || 'KUL');
+    const A = global.Allowances;
+    const rate = A ? A.paRate(store.rules.allowanceGrade) : 0;
+    const byId = new Map(list.map((d) => [d.id, d]));
+    const mins = (x) => (Number.isFinite(x.reportMs) && Number.isFinite(x.endMs) ? Math.round((x.endMs - x.reportMs) / MIN) : 0);
+    const paid = (secs) => secs.some((s) => s.wt !== 'OBS');
+    const isLogged = (d) => {
+      const live = d.sectors.filter((s) => s.status !== 'cancelled');
+      return live.length > 0 && Number.isFinite(d.dutyMins) && live.every((s) => s.mine && Number.isFinite(s.mine.blockMins));
+    };
+    // The planned sequence, across month ends, gives the planned layovers
+    const seq = [];
+    Object.keys(store.rosters).sort().forEach((m) => {
+      const R = store.rosters[m];
+      R.duties.forEach((rd) => {
+        if (rd.date.slice(0, 7) < m && store.rosters[rd.date.slice(0, 7)]) return;
+        seq.push({ rd, m, plan: planOf(rd, byId.get(rd.id), R.owner && R.owner.fleet) });
+      });
+    });
+    seq.sort((a, b) => a.plan.reportMs - b.plan.reportMs);
+    const meals = (stn, from, to) => (A && Number.isFinite(from) && Number.isFinite(to) ? layoverMeals(stn, from, to).amount : 0);
+
+    const month = { flightDuties: 0, groundDuties: 0, sectors: 0, block: 0, duty: 0, pa: 0, meals: 0, noPlan: 0 };
+    const rows = [];
+    const callUp = (p) => list.some((d) => d.extra && d.item === 'CALL-UP' && clash(d.reportMs, d.endMs, p.reportMs, p.endMs));
+    const logMeals = (d) => {
+      if (!isAway(d.endStn, base)) return 0;
+      const next = list[list.indexOf(d) + 1];
+      if (!next || !(next.kind === 'ground' || isLogged(next))) return null; // the layover is not finished in your log
+      return meals(d.endStn, d.endMs, dutyStart(next));
+    };
+    seq.forEach(({ rd, m, plan }, i) => {
+      if (m !== mk || !inPeriod(rd.date)) return;
+      const next = seq[i + 1];
+      const away = isAway(rd.endStn, base);
+      const planMeals = away ? (next ? meals(rd.endStn, plan.endMs, next.plan.reportMs) : 0) : 0;
+      const duty = mins(plan);
+      month.duty += duty;
+      month.meals += planMeals;
+      if (rd.kind === 'ground') {
+        month.groundDuties++;
+        return;
+      }
+      const pa = paid(rd.sectors) ? (duty / 60) * rate : 0;
+      month.flightDuties++;
+      month.sectors += rd.sectors.length;
+      month.block += plan.block;
+      month.pa += pa;
+      if (!plan.known) month.noPlan++;
+      const d = byId.get(rd.id);
+      const row = {
+        id: rd.id,
+        date: rd.date,
+        flights: rd.sectors.map((s) => s.flt).join(' '),
+        plan: { duties: 1, sectors: rd.sectors.length, duty, block: plan.block, pa, meals: away && !next ? null : planMeals },
+        known: plan.known,
+        fromLog: !!plan.log,
+        log: null,
+        state: ''
+      };
+      if (!d) {
+        if (callUp(plan)) row.state = 'open';
+        else {
+          row.state = 'dropped';
+          row.log = { duties: 0, sectors: 0, duty: 0, block: 0, pa: 0, meals: 0 };
+        }
+      } else if (isLogged(d)) {
+        const live = d.sectors.filter((s) => s.status !== 'cancelled');
+        row.state = 'logged';
+        row.flights = d.sectors.map((s) => s.flt).join(' ');
+        row.log = { duties: 1, sectors: live.length, duty: d.dutyMins, block: d.sectors.reduce((n, s) => n + effBlock(s), 0), pa: paid(live) ? (d.dutyMins / 60) * rate : 0, meals: logMeals(d) };
+      } else row.state = d.sectors.some((s) => s.mine) ? 'part' : d.endMs > now ? 'ahead' : 'open';
+      rows.push(row);
+    });
+    list.forEach((d) => {
+      if (!d.historyOnly || !inPeriod(d.date) || !isLogged(d)) return;
+      rows.push({
+        id: d.id,
+        date: d.date,
+        flights: d.sectors.map((s) => s.flt).join(' '),
+        plan: { duties: 0, sectors: 0, duty: 0, block: 0, pa: 0, meals: 0 },
+        known: true,
+        log: { duties: 1, sectors: d.sectors.length, duty: d.dutyMins, block: d.sectors.reduce((n, s) => n + effBlock(s), 0), pa: paid(d.sectors) ? (d.dutyMins / 60) * rate : 0, meals: logMeals(d) },
+        state: 'extra'
+      });
+    });
+    rows.sort((a, b) => a.date.localeCompare(b.date));
+    const zero = () => ({ duties: 0, sectors: 0, duty: 0, block: 0, pa: 0, meals: 0 });
+    const T = { plan: zero(), log: zero() };
+    let counted = 0;
+    let mealsOpen = 0;
+    rows.forEach((x) => {
+      x.counts = !!x.log && x.known;
+      if (!x.counts) return;
+      counted++;
+      ['duties', 'sectors', 'duty', 'block', 'pa'].forEach((k) => {
+        T.plan[k] += x.plan[k];
+        T.log[k] += x.log[k];
+      });
+      x.mealsCount = x.plan.meals !== null && x.log.meals !== null;
+      if (x.mealsCount) {
+        T.plan.meals += x.plan.meals;
+        T.log.meals += x.log.meals;
+      } else mealsOpen++;
+    });
+    if (A) {
+      month.excess = (Math.max(0, month.block - A.PA_EXCESS.thresholdMins) / 60) * A.paExcessRate(store.rules.allowanceGrade);
+      month.total = month.pa + month.excess + month.meals;
+    }
+    return {
+      rows,
+      T,
+      month,
+      counted,
+      mealsOpen,
+      notClosed: rows.filter((x) => x.state === 'open' || x.state === 'part').length,
+      ahead: rows.filter((x) => x.state === 'ahead').length,
+      noPlan: rows.filter((x) => x.log && !x.known).length,
+      planById: new Map(seq.map((x) => [x.rd.id, x.plan]))
+    };
+  }
+
   /**
    * Duty-day payload in the Crew Trip Report shape the app already understands, plus UTC times
    * and station offsets from the roster (so duty / FDP work before any OFP is loaded).
@@ -1497,7 +1673,7 @@
     const list = buildTimeline(now);
     const log = buildCrewLog(list, now);
     const inMonth = list.filter((d) => d.date >= r.period.from && d.date <= r.period.to);
-    const rosterDuties = r.duties;
+    const PL = planVsLog(mk, now, list);
     const rows = [];
     const T = {
       flightDuties: { roster: 0, final: 0 },
@@ -1508,26 +1684,21 @@
       status: { logged: 0, company: 0, flown: 0, planned: 0, 'not-logged': 0, cancelled: 0, unrostered: 0 },
       flags: { night: 0, early: 0, late: 0 }
     };
-    rosterDuties.forEach((d) => {
-      if (d.kind === 'ground') T.groundDuties.roster++;
-      else T.flightDuties.roster++;
-      T.duty.roster += d.dutyCalc || 0;
-      d.sectors.forEach((s) => {
-        T.sectors.roster++;
-        T.block.roster += s.wt === 'OBS' ? 0 : s.blockCalc || 0;
-      });
-    });
+    T.flightDuties.roster = PL.month.flightDuties;
+    T.groundDuties.roster = PL.month.groundDuties;
+    T.sectors.roster = PL.month.sectors;
+    T.block.roster = PL.month.block;
+    T.duty.roster = PL.month.duty;
     let tightest = null;
     let minRest = null;
     inMonth.forEach((d) => {
       const m = d.metrics || {};
-      const rosterDur = Number.isFinite(d.rosterReportMs) && Number.isFinite(d.rosterEndMs) ? Math.round((d.rosterEndMs - d.rosterReportMs) / MIN) : null;
-      let blkRoster = 0;
+      const plan = PL.planById.get(d.id);
+      const rosterDur = plan && Number.isFinite(plan.reportMs) && Number.isFinite(plan.endMs) ? Math.round((plan.endMs - plan.reportMs) / MIN) : null;
       let blkFinal = 0;
       const live = (d.sectors || []).filter((s) => s.status !== 'cancelled');
       (d.sectors || []).forEach((s) => {
         T.status[s.status] = (T.status[s.status] || 0) + 1;
-        if (s.status !== 'unrostered') blkRoster += s.wt === 'OBS' ? 0 : s.blockCalc || 0;
         blkFinal += effBlock(s);
       });
       if (d.kind === 'ground') T.groundDuties.final++;
@@ -1554,7 +1725,7 @@
         endLocal: m.endLocal || '',
         dutyRoster: rosterDur,
         dutyFinal: d.dutyMins,
-        blockRoster: d.kind === 'ground' ? null : blkRoster,
+        blockRoster: d.kind === 'ground' || !plan ? null : plan.block,
         blockFinal: d.kind === 'ground' ? null : blkFinal,
         fdpMargin: Number.isFinite(m.fdpMarginMins) ? m.fdpMarginMins : null,
         source: d.kind === 'ground' ? 'ground' : d.historyOnly ? 'log' : d.actualSource || 'plan',
@@ -1597,6 +1768,7 @@
       final: unresolved === 0 && now >= monthEndMs,
       unresolved,
       T,
+      cmp: PL,
       codes,
       peaks,
       tightest,
@@ -1610,6 +1782,33 @@
   /* ======================================================================
      Allowances: Productivity Allowance (per duty hour) and layover meals
      ====================================================================== */
+  /** Meals covered by one layover, at the station's region rate. */
+  function layoverMeals(stn, startMs, endMs) {
+    const A = global.Allowances;
+    const any = store.rules.mealRule === 'any';
+    const cc = iataCountry(stn);
+    const region = (store.rules.allowRegionByStn || {})[stn] || A.regionForCountry(cc);
+    const R = region ? A.REGIONS[region] : null;
+    const zone = zoneFor(stn);
+    const row = { stn, cc, region, regionName: R ? R.name : '', startMs, endMs, meals: [], amount: 0, open: false, noZone: !zone };
+    if (Number.isFinite(endMs) && endMs > startMs && zone) {
+      row.startLocal = utcToLocalParts(startMs, zone);
+      row.endLocal = utcToLocalParts(endMs, zone);
+      for (let day = row.startLocal.date; day <= row.endLocal.date; day = addDaysIso(day, 1)) {
+        A.MEAL_WINDOWS.forEach((w) => {
+          const wFrom = localToUtc(day, w.from, zone);
+          const wTo = localToUtc(day, w.to, zone);
+          if (!Number.isFinite(wFrom) || !Number.isFinite(wTo)) return;
+          const covered = any ? Math.min(endMs, wTo) > Math.max(startMs, wFrom) : startMs <= wFrom && endMs >= wTo;
+          if (covered) row.meals.push({ day, key: w.key, amount: R ? R[w.key] : 0 });
+        });
+      }
+      row.amount = row.meals.reduce((n, m) => n + m.amount, 0);
+      row.hours = Math.round((endMs - startMs) / MIN);
+    }
+    return row;
+  }
+
   /**
    * PA: every flight duty in the month with at least one non-OBS sector, paid on its final duty
    * time (your log > company actual > plan) at the grade's hourly rate.
@@ -1626,7 +1825,6 @@
     const grade = A.PA_RATES[rules.allowanceGrade] ? rules.allowanceGrade : A.DEFAULT_GRADE;
     const rate = A.paRate(grade);
     const mealRule = rules.mealRule === 'any' ? 'any' : 'whole';
-    const regionOverride = rules.allowRegionByStn || {};
     const list = buildTimeline(now);
     const inPeriod = (iso) => iso && iso >= r.period.from && iso <= r.period.to;
     const ownerBase = toIata((r.owner && r.owner.base) || 'KUL');
@@ -1661,27 +1859,9 @@
       const next = list[i + 1];
       const startMs = d.endMs;
       const endMs = next ? dutyStart(next) : null;
-      const cc = iataCountry(stn);
-      const region = regionOverride[stn] || A.regionForCountry(cc);
-      const R = region ? A.REGIONS[region] : null;
-      const zone = zoneFor(stn);
-      const row = { stn, cc, region, regionName: R ? R.name : '', startMs, endMs, meals: [], amount: 0, open: !next, noZone: !zone };
-      if (next && endMs > startMs && zone) {
-        row.startLocal = utcToLocalParts(startMs, zone);
-        row.endLocal = utcToLocalParts(endMs, zone);
-        for (let day = row.startLocal.date; day <= row.endLocal.date; day = addDaysIso(day, 1)) {
-          A.MEAL_WINDOWS.forEach((w) => {
-            const wFrom = localToUtc(day, w.from, zone);
-            const wTo = localToUtc(day, w.to, zone);
-            if (!Number.isFinite(wFrom) || !Number.isFinite(wTo)) return;
-            const covered = mealRule === 'any' ? Math.min(endMs, wTo) > Math.max(startMs, wFrom) : startMs <= wFrom && endMs >= wTo;
-            if (covered) row.meals.push({ day, key: w.key, amount: R ? R[w.key] : 0 });
-          });
-        }
-        row.amount = row.meals.reduce((n, m) => n + m.amount, 0);
-        row.hours = Math.round((endMs - startMs) / MIN);
-        row.future = startMs > now;
-      }
+      const row = layoverMeals(stn, startMs, endMs);
+      row.open = !next;
+      if (row.startLocal) row.future = startMs > now;
       layovers.push(row);
     });
 
@@ -1706,6 +1886,7 @@
     const paidMins = pa.reduce((n, x) => n + (x.obsOnly || x.dutyMins === null ? 0 : x.dutyMins), 0);
     return {
       month: mk,
+      cmp: planVsLog(mk, now, list),
       grade,
       gradeLabel: A.PA_RATES[grade].label,
       rate,
@@ -1733,6 +1914,9 @@
     const L = [];
     L.push(`ALLOWANCES (${AS.grade} ${AS.gradeLabel}, PA ${A.rm(AS.rate)}/h)${AS.provisional ? ' (PROVISIONAL)' : ''}`);
     L.push(`PA ${hm(AS.paidMins)} duty = ${A.rm(AS.paTotal)} · Block ${hm(AS.blockMins)}${AS.excessMins ? `, ${hm(AS.excessMins)} over 80 h × ${A.rm(AS.excessRate)}/h = ${A.rm(AS.excessAmount)}` : ' (not over 80 h)'} · Meals ${A.rm(AS.mealTotal)} · Total ${A.rm(AS.total)}`);
+    const C = AS.cmp;
+    L.push(`Whole month as planned ${A.rm(C.month.total)}`);
+    if (C.counted) L.push(`Plan vs log, closed duties: PA ${A.rm(C.T.plan.pa)} vs ${A.rm(C.T.log.pa)} · Meals ${A.rm(C.T.plan.meals)} vs ${A.rm(C.T.log.meals)}`);
     AS.layovers.forEach((x) => {
       if (!x.startLocal) return;
       L.push(`  ${x.stn} ${x.regionName || 'region ?'} ${x.startLocal.date} ${x.startLocal.hhmm}-${x.endLocal.date} ${x.endLocal.hhmm} LT: ${x.meals.map((m) => m.key).join('') || 'no meals'} ${A.rm(x.amount)}`);
@@ -1747,13 +1931,26 @@
     L.push(`${[o.name, o.staffNo, o.fleet, o.rank, o.base].filter(Boolean).join(' · ')} · roster generated ${S.generated || '?'}`);
     L.push(`Status: ${S.T.status.logged} logged, ${S.T.status.company} company actual, ${S.T.status.flown} marked flown, ${S.T.status.planned} planned, ${S.T.status['not-logged']} not logged, ${S.T.status.cancelled} cancelled, ${S.T.status.unrostered} unrostered`);
     L.push('');
-    L.push(`                 ROSTER    FINAL`);
+    L.push(`                   PLAN    FINAL`);
     const row = (lbl, a, b) => L.push(`${lbl.padEnd(16)} ${String(a).padStart(7)}  ${String(b).padStart(7)}`);
     row('Flight duties', S.T.flightDuties.roster, S.T.flightDuties.final);
     row('Ground duties', S.T.groundDuties.roster, S.T.groundDuties.final);
     row('Sectors', S.T.sectors.roster, S.T.sectors.final);
     row('Block', hm(S.T.block.roster), hm(S.T.block.final));
     row('Duty', hm(S.T.duty.roster), hm(S.T.duty.final));
+    const C = S.cmp;
+    if (C.counted) {
+      const sg = (a, b, f) => (a === b ? '0' : `${b > a ? '+' : '-'}${f(Math.abs(b - a))}`);
+      const cr = (lbl, k, f) => L.push(`${lbl.padEnd(16)} ${f(C.T.plan[k]).padStart(7)}  ${f(C.T.log[k]).padStart(7)}  ${sg(C.T.plan[k], C.T.log[k], f).padStart(7)}`);
+      L.push('');
+      L.push(`PLAN VS LOG, ${C.counted} closed ${C.counted === 1 ? 'duty' : 'duties'}`);
+      L.push('                   PLAN      LOG     DIFF');
+      cr('Flight duties', 'duties', String);
+      cr('Sectors', 'sectors', String);
+      cr('Block', 'block', hm);
+      cr('Duty', 'duty', hm);
+      L.push('');
+    }
     L.push(`Night ${S.T.flags.night} · Early ${S.T.flags.early} · Late ${S.T.flags.late} · Days off ${S.codes.D} · AD ${S.codes.AD} · Layovers ${S.codes.LO}`);
     const pk = S.peaks;
     L.push(`Peaks: 7D ${hm(pk.d7.mins)}/${hm(pk.d7.limit)} (${pk.d7.date}) · 14D ${hm(pk.d14.mins)}/${hm(pk.d14.limit)} · 28D ${hm(pk.d28.mins)}/${hm(pk.d28.limit)} · 28D flying ${hm(pk.fh28.mins)}/${hm(pk.fh28.limit)}`);
@@ -1775,7 +1972,7 @@
       allowanceText(AS).forEach((x) => L.push(x));
     }
     L.push('');
-    L.push('Final = your log > company actual > plan. Roster = latest roster loaded. Duty includes ground duties. Times UTC unless LT.');
+    L.push('Final = your log > company actual > plan. Plan = roster before the flight. Duty includes ground duties. Times UTC unless LT.');
     return L.join('\n');
   }
 
@@ -2292,6 +2489,68 @@
   }
 
   /** ROST 0G: month summary, roster as published vs final values. */
+  /** RM amount without the unit, for columns already headed RM. */
+  const amt = (n) => global.Allowances.rm(n).slice(2);
+
+  /** Plan | Log | Difference, for 0G (hours) and 0H (money). cols: [label, key, format]. */
+  function compareHtml(C, kind, cols, sumRows) {
+    const diff = (a, b, f) => {
+      const d = Math.round((b - a) * 100) / 100;
+      return d ? `${d > 0 ? '+' : '−'}${f(Math.abs(d))}` : '0';
+    };
+    const notes = [];
+    if (C.notClosed) notes.push(`${plural(C.notClosed, 'past duty', 'past duties')} not fully closed`);
+    if (C.ahead) notes.push(`${plural(C.ahead, 'duty', 'duties')} still to fly`);
+    if (C.noPlan) notes.push(`${plural(C.noPlan, 'closed duty', 'closed duties')} with no plan kept`);
+    if (kind === 'allow' && C.mealsOpen) notes.push(`meals for ${plural(C.mealsOpen, 'layover')} (next duty not closed)`);
+    const left = notes.length ? ` Left out of both sides: ${notes.join(', ')}.` : '';
+    if (!C.counted) return `<div class="rst-sub">Plan vs log</div><p class="field-hint">No closed duty to compare yet.${left}</p>`;
+    const sum = sumRows
+      .map(([label, k, f]) => `<tr><th scope="row">${label}</th><td class="mono">${f(C.T.plan[k])}</td><td class="mono"><b>${f(C.T.log[k])}</b></td><td class="mono cmp-diff">${diff(C.T.plan[k], C.T.log[k], f)}</td></tr>`)
+      .join('');
+    const total = kind === 'allow'
+      ? (() => {
+          const a = C.T.plan.pa + C.T.plan.meals;
+          const b = C.T.log.pa + C.T.log.meals;
+          const f = amt;
+          return `<tfoot><tr><th scope="row">Total</th><td class="mono">${f(a)}</td><td class="mono"><b>${f(b)}</b></td><td class="mono cmp-diff"><b>${diff(a, b, f)}</b></td></tr></tfoot>`;
+        })()
+      : '';
+    const chip = { extra: ['is-caution', 'not on roster'], dropped: ['is-neutral', 'not flown'], logged: ['is-caution', 'no plan kept'] };
+    const body = C.rows
+      .filter((x) => x.log)
+      .map((x) => {
+        const c = x.state === 'logged' && x.known ? null : chip[x.state];
+        const cells = cols
+          .map(([, k, f]) => {
+            const p = x.known ? x.plan[k] : null;
+            const l = x.log[k];
+            const both = p !== null && l !== null;
+            return `<td class="mono">${p === null ? '—' : f(p)}</td><td class="mono"><b>${l === null ? '—' : f(l)}</b></td><td class="mono cmp-diff">${both ? diff(p, l, f) : '—'}</td>`;
+          })
+          .join('');
+        return `<tr><td class="mono">${esc(fmtDay(x.date))}</td><td><b class="mono">${esc(x.flights)}</b>${c ? `<div><span class="rst-chip ${c[0]}">${c[1]}</span></div>` : ''}</td>${cells}</tr>`;
+      })
+      .join('');
+    return `
+      <div class="rst-sub">Plan vs log · ${plural(C.counted, 'closed duty', 'closed duties')}</div>
+      <div class="rst-table-wrap"><table class="rst-table cmp-table">
+        <thead><tr><th>${kind === 'allow' ? 'RM' : ''}</th><th>Plan</th><th>Log</th><th>Diff</th></tr></thead>
+        <tbody>${sum}</tbody>${total}
+      </table></div>
+      <details class="cmp-more" data-cmp="${kind}" ${ui[`cmp_${kind}`] ? 'open' : ''}>
+        <summary>Duty by duty</summary>
+        <div class="rst-table-wrap"><table class="rst-table cmp-rows">
+          <thead>
+            <tr><th rowspan="2">Date</th><th rowspan="2">Flights</th>${cols.map(([label]) => `<th colspan="3" scope="colgroup">${label}</th>`).join('')}</tr>
+            <tr>${cols.map(() => '<th>Plan</th><th>Log</th><th>Diff</th>').join('')}</tr>
+          </thead>
+          <tbody>${body}</tbody>
+        </table></div>
+      </details>
+      <p class="field-hint">Plan = the roster before the flight${C.rows.some((x) => x.counts && x.fromLog) ? ', or the scheduled times in your log where the roster only has actual times' : ''}. Log = flights you closed.${left}</p>`;
+  }
+
   function render0E() {
     const el = $('roster-0e-body');
     if (!el) return;
@@ -2308,10 +2567,10 @@
     const delta = (a, b, fmt) => {
       const d = b - a;
       if (!d) return '';
-      return `<span class="rst-tile-sub ${d > 0 ? 'is-up' : 'is-down'}">${d > 0 ? '+' : '−'}${fmt ? hm(Math.abs(d)) : Math.abs(d)} vs roster</span>`;
+      return `<span class="rst-tile-sub ${d > 0 ? 'is-up' : 'is-down'}">${d > 0 ? '+' : '−'}${fmt ? hm(Math.abs(d)) : Math.abs(d)} vs plan</span>`;
     };
     const tile = (label, a, b, fmt) =>
-      `<div class="rst-tile"><span class="rst-tile-label">${label}</span><strong class="mono">${fmt ? hm(b) : b}</strong><span class="rst-tile-sub">roster ${fmt ? hm(a) : a}</span>${delta(a, b, fmt)}</div>`;
+      `<div class="rst-tile"><span class="rst-tile-label">${label}</span><strong class="mono">${fmt ? hm(b) : b}</strong><span class="rst-tile-sub">plan ${fmt ? hm(a) : a}</span>${delta(a, b, fmt)}</div>`;
     const st = T.status;
     const chips = [
       [st.logged, 'logged', 'is-ok'],
@@ -2366,6 +2625,7 @@
         ${tile('Sectors', T.sectors.roster, T.sectors.final)}
         ${tile('Flight duties', T.flightDuties.roster, T.flightDuties.final)}
       </div>
+      ${compareHtml(S.cmp, 'hours', [['Duty', 'duty', hm], ['Block', 'block', hm]], [['Duty', 'duty', hm], ['Block', 'block', hm], ['Sectors', 'sectors', String], ['Flight duties', 'duties', String]])}
       <div class="rst-meta">
         <span class="rst-chip is-neutral">${T.groundDuties.final} ground</span>
         <span class="rst-chip is-neutral">${T.flags.night} night · ${T.flags.early} early · ${T.flags.late} late</span>
@@ -2386,7 +2646,7 @@
         <button type="button" class="btn btn-sm" data-rst-sum="copy">Copy text</button>
         <button type="button" class="btn btn-sm btn-primary" data-rst-sum="pdf">Export PDF</button>
       </div>
-      <p class="field-hint">Final = your log &gt; company actual &gt; plan; struck-through = roster value. Roster = the latest roster loaded for ${esc(S.label)}. Duty includes ground duties. Updates as you close flights.</p>`;
+      <p class="field-hint">Final = your log &gt; company actual &gt; plan; struck-through = plan. Top figures cover the whole month: closed flights from your log, the rest as planned.${S.cmp.month.noPlan ? ` ${plural(S.cmp.month.noPlan, 'duty has', 'duties have')} no plan kept, so the roster's actual times stand in.` : ''} Duty includes ground duties. Updates as you close flights.</p>`;
   }
 
   async function copySummary() {
@@ -2450,7 +2710,7 @@
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(10);
     doc.setTextColor(...INK);
-    doc.text(`DUTY ${hm(T.duty.final)} (roster ${hm(T.duty.roster)})   BLOCK ${hm(T.block.final)} (roster ${hm(T.block.roster)})   SECTORS ${T.sectors.final} (roster ${T.sectors.roster})   FLIGHT DUTIES ${T.flightDuties.final}   GROUND ${T.groundDuties.final}`, M, y);
+    doc.text(`DUTY ${hm(T.duty.final)} (plan ${hm(T.duty.roster)})   BLOCK ${hm(T.block.final)} (plan ${hm(T.block.roster)})   SECTORS ${T.sectors.final} (plan ${T.sectors.roster})   FLIGHT DUTIES ${T.flightDuties.final}   GROUND ${T.groundDuties.final}`, M, y);
     y += 5.5;
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9);
@@ -2593,12 +2853,14 @@
         <span class="rst-chip ${AS.provisional ? 'is-advisory' : 'is-ok'}">${AS.provisional ? 'Provisional · includes planned duties or open layovers' : 'Final'}</span>
         ${AS.unmapped.length ? `<span class="rst-chip is-caution">choose a region for ${esc([...new Set(AS.unmapped)].join(', '))}</span>` : ''}
       </div>
-      <div class="rst-tiles">
+      <div class="rst-tiles alw-tiles">
         ${tile('Productivity (PA)', A.rm(AS.paTotal), `${hm(AS.paidMins)} duty × ${A.rm(AS.rate)}/h`)}
         ${tile('Block over 80 h', A.rm(AS.excessAmount), AS.excessMins ? `${hm(AS.excessMins)} over × ${A.rm(AS.excessRate)}/h` : `${hm(AS.blockMins)} block · ${hm(AS.threshold - AS.blockMins)} to go`)}
         ${tile('Meals (layovers)', A.rm(AS.mealTotal), `${AS.layovers.length} layover${AS.layovers.length === 1 ? '' : 's'}`)}
-        ${tile('Total', A.rm(AS.total), AS.provisional ? 'provisional' : 'this month')}
+        ${tile('Total', A.rm(AS.total), `plan ${A.rm(AS.cmp.month.total)}`)}
       </div>
+      ${compareHtml(AS.cmp, 'allow', [['PA (RM)', 'pa', amt], ['Meals (RM)', 'meals', amt]], [['PA', 'pa', amt], ['Meals', 'meals', amt]])}
+      <p class="field-hint">Block over 80 h is settled on the whole month, so it is only in the Total above: plan ${A.rm(AS.cmp.month.excess)}, now ${A.rm(AS.excessAmount)}.</p>
       <div class="rst-sub">Productivity Allowance · per actual duty hour, operating and positioning flights (not OBS)</div>
       ${AS.pa.length ? `<div class="rst-table-wrap"><table class="rst-table alw-table">
         <thead><tr><th>Date</th><th>Flights</th><th>Duty</th><th>PA</th><th>Source</th></tr></thead>
@@ -3118,6 +3380,14 @@
         saveStore();
         render();
       });
+    document.addEventListener(
+      'toggle',
+      (e) => {
+        const k = e.target.getAttribute && e.target.getAttribute('data-cmp');
+        if (k) ui[`cmp_${k}`] = e.target.open; // keep it open when the panel is redrawn
+      },
+      true
+    );
       root.addEventListener('click', (e) => {
         const ld0 = e.target.closest('[data-leg-day]');
         if (ld0) {
