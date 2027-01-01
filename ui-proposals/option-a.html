@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Option A: Single-page sector (FltSumm mockup)</title>
+<!-- Static mockup. Fictional data. No JavaScript, no external files. Not loaded by the app. -->
+<style>
+:root{
+  
+  --color-surface-base: #090A0F;
+  --color-surface-raised: #12151E;
+  --color-surface-elevated: #181C26;
+  --color-surface-input: #0D1017;
+  --color-surface-disabled: #10131A;
+  --color-surface-subtle: #1E2330;
+  --color-border-subtle: #1F2430;
+  --color-border: #262B38;
+  --color-border-strong: #3A4254;
+
+  
+  --color-text-primary: #E2E8F0;
+  --color-text-secondary: #A8B3C4;
+  --color-text-muted: #9AA5B6;
+
+  
+  --color-status-nominal: #22C55E;
+  --color-status-nominal-bg: rgba(34, 197, 94, 0.12);
+  --color-status-nominal-border: rgba(34, 197, 94, 0.45);
+  --color-text-on-nominal: #04130D;
+
+  --color-status-advisory: #38BDF8;
+  --color-status-advisory-hover: #7DD3FC;
+  --color-status-advisory-bg: rgba(56, 189, 248, 0.12);
+  --color-text-on-advisory: #04121B;
+
+  --color-status-caution: #F59E0B;
+  --color-status-caution-bg: rgba(245, 158, 11, 0.12);
+  --color-status-caution-border: rgba(245, 158, 11, 0.5);
+  --color-transit-late: #FACC15;
+  --color-transit-late-bg: rgba(250, 204, 21, 0.16);
+  --color-transit-late-border: rgba(250, 204, 21, 0.6);
+  --color-text-on-caution: #1A1002;
+
+  
+  --color-status-fdp: #F472B6;
+  --color-status-fdp-bg: rgba(244, 114, 182, 0.13);
+  --color-status-fdp-border: rgba(244, 114, 182, 0.5);
+  --color-status-purple: #C4B5FD;
+  --color-status-purple-bg: rgba(167, 139, 250, 0.14);
+  --color-status-purple-border: rgba(167, 139, 250, 0.55);
+  --color-sync-a: #38BDF8;
+  --color-sync-b: #A855F7;
+  --color-sync-glow: rgba(139, 92, 246, 0.55);
+
+  --color-status-warning: #F87171;
+  --color-status-warning-bg: rgba(248, 113, 113, 0.13);
+  --color-status-warning-border: rgba(248, 113, 113, 0.55);
+  --color-status-warning-solid: #B91C1C;
+  --color-text-on-warning: #FEF2F2;
+
+  --color-data-external: #EE90FB;
+  --color-data-external-bg: rgba(238, 144, 251, 0.1);
+  --color-data-external-border: rgba(238, 144, 251, 0.5);
+
+  
+  --shadow-panel: none;
+  --shadow-drawer: none;
+  --backdrop-overlay: rgba(0, 0, 0, 0.72);
+--bar:42px;--mono:"SF Mono","JetBrains Mono",ui-monospace,Menlo,Consolas,monospace}
+:root:has(#day:checked){
+  --color-surface-base: #F1F4F8;
+  --color-surface-raised: #FFFFFF;
+  --color-surface-elevated: #F8FAFC;
+  --color-surface-input: #FFFFFF;
+  --color-surface-disabled: #E9EDF2;
+  --color-surface-subtle: #E5EAF0;
+  --color-border-subtle: #DCE2EA;
+  --color-border: #C5CDD8;
+  --color-border-strong: #8C97A6;
+
+  --color-text-primary: #0F172A;
+  --color-text-secondary: #334155;
+  --color-text-muted: #3F4B5E;
+
+  --color-status-nominal: #14532D;
+  --color-status-nominal-bg: rgba(21, 128, 61, 0.1);
+  --color-status-nominal-border: rgba(21, 128, 61, 0.45);
+  --color-text-on-nominal: #F0FDF4;
+
+  --color-status-advisory: #0C4A6E;
+  --color-status-advisory-hover: #082F49;
+  --color-status-advisory-bg: rgba(3, 105, 161, 0.1);
+  --color-text-on-advisory: #F8FAFC;
+
+  --color-status-caution: #92400E;
+  --color-status-caution-bg: rgba(180, 83, 9, 0.1);
+  --color-status-caution-border: rgba(180, 83, 9, 0.5);
+  --color-transit-late: #713F12;
+  --color-transit-late-bg: #FEF08A;
+  --color-transit-late-border: #CA8A04;
+  --color-text-on-caution: #FFFBEB;
+
+  --color-status-fdp: #9D174D;
+  --color-status-fdp-bg: rgba(190, 24, 93, 0.08);
+  --color-status-fdp-border: rgba(190, 24, 93, 0.45);
+  --color-status-purple: #5B21B6;
+  --color-status-purple-bg: rgba(109, 40, 217, 0.08);
+  --color-status-purple-border: rgba(109, 40, 217, 0.45);
+  --color-sync-a: #0284C7;
+  --color-sync-b: #7C3AED;
+  --color-sync-glow: rgba(124, 58, 237, 0.3);
+
+  --color-status-warning: #991B1B;
+  --color-status-warning-bg: rgba(185, 28, 28, 0.08);
+  --color-status-warning-border: rgba(185, 28, 28, 0.5);
+  --color-status-warning-solid: #991B1B;
+  --color-text-on-warning: #FEF2F2;
+
+  --color-data-external: #86198F;
+  --color-data-external-bg: rgba(162, 28, 175, 0.07);
+  --color-data-external-border: rgba(162, 28, 175, 0.45);
+
+  --shadow-panel: none;
+  --shadow-drawer: none;
+  --backdrop-overlay: rgba(15, 23, 42, 0.45);
+color-scheme:light}
+:root{color-scheme:dark;scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){:root{scroll-behavior:auto}}
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;background:var(--color-surface-base);color:var(--color-text-primary);font:16px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased;padding-bottom:calc(var(--bar) + 28px + env(safe-area-inset-bottom,0px))}
+.m{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;margin:0}
+.wrap{max-width:1120px;margin:0 auto;padding:0 20px}
+h1,h2,h3,p{margin:0}
+/* review bar: not part of the design */
+.review{background:var(--color-surface-subtle);border-bottom:1px solid var(--color-border);font-size:13px;color:var(--color-text-secondary)}
+.review .wrap{display:flex;gap:6px 18px;flex-wrap:wrap;align-items:center;padding-top:6px;padding-bottom:6px}
+.review b{color:var(--color-text-primary)}.review label{display:inline-flex;gap:6px;align-items:center;min-height:28px;cursor:pointer}
+.review .links{margin-left:auto;display:flex;gap:12px}.review a{color:var(--color-status-advisory)}
+.from{display:none;font:600 11px/1 var(--mono);color:var(--color-data-external);border:1px dashed var(--color-data-external-border);padding:4px 6px;border-radius:4px;white-space:nowrap}
+:root:has(#origin:checked) .from{display:inline-block}
+/* header */
+.hdr{position:sticky;top:0;z-index:30;background:var(--color-surface-raised);border-bottom:1px solid var(--color-border-subtle)}
+.hdr .wrap{display:flex;align-items:center;gap:8px;min-height:60px}
+.hdr h1{font-size:18px;margin-right:auto}.hdr small{display:block;font-size:12px;font-weight:500;color:var(--color-text-muted)}
+.clock{font:700 20px/1 var(--mono);color:var(--color-transit-late);background:#05070b;border:1px solid var(--color-border);border-radius:8px;padding:10px 12px;color:#ffd84a}
+.clock small{display:inline;color:inherit;font:inherit;font-size:12px}
+.ic{width:44px;height:44px;border-radius:9px;border:1px solid var(--color-border);background:var(--color-surface-elevated);color:var(--color-text-secondary);display:grid;place-items:center}
+.ic.c{color:var(--color-status-caution);border-color:var(--color-status-caution-border)}
+.ic svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+/* duty strip */
+.strip{background:var(--color-surface-raised);border:1px solid var(--color-border-subtle);border-radius:12px;padding:10px 14px;margin:12px 0;display:grid;gap:9px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.push{margin-left:auto}
+.chip{font:600 13px/1 var(--mono);padding:6px 8px;border-radius:6px;border:1px solid var(--color-border-strong);color:var(--color-text-secondary);white-space:nowrap}
+.chip.g{color:var(--color-status-nominal);border-color:var(--color-status-nominal-border);background:var(--color-status-nominal-bg)}
+.chip.a{color:var(--color-status-caution);border-color:var(--color-status-caution-border);background:var(--color-status-caution-bg)}
+.chip.p{color:var(--color-status-purple);border-color:var(--color-status-purple-border);background:var(--color-status-purple-bg)}
+.chip.k{color:var(--color-status-fdp);border-color:var(--color-status-fdp-border);background:var(--color-status-fdp-bg)}
+.secs{display:flex;gap:8px;align-items:center;overflow-x:auto;scrollbar-width:none}
+.sec{flex:none;min-height:42px;border:1px solid var(--color-border);border-radius:9px;padding:4px 12px;background:var(--color-surface-elevated);color:inherit;font:700 13px/1.25 var(--mono);text-align:left}
+.sec small{display:block;font-weight:500;font-size:12px;color:var(--color-text-muted)}.sec.on{border-color:var(--color-status-advisory);background:var(--color-status-advisory-bg)}
+.trn{flex:none;font:500 12px var(--mono);color:var(--color-text-muted)}
+/* panels */
+.panel{background:var(--color-surface-raised);border:1px solid var(--color-border-subtle);border-radius:12px;min-width:0}
+.ph{display:flex;align-items:center;gap:8px 10px;flex-wrap:wrap;padding:10px 16px;min-height:52px;border-bottom:1px solid var(--color-border-subtle)}
+.ph h2{font-size:16px;font-weight:700}.ph .push{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.tag{font:700 12px/22px var(--mono);padding:0 7px;border-radius:5px;background:var(--color-surface-subtle);border:1px solid var(--color-border);color:var(--color-status-advisory)}
+.pb{padding:14px 16px;display:grid;gap:14px}
+details.panel>summary{list-style:none;cursor:pointer}details.panel>summary::-webkit-details-marker{display:none}
+details.panel>summary::after{content:"+";font:700 16px/30px var(--mono);width:32px;height:32px;text-align:center;border:1px solid var(--color-border);border-radius:7px;background:var(--color-surface-elevated)}
+details.panel[open]>summary::after{content:"\2212"}details.panel:not([open])>summary{border-bottom:0}
+details.panel>summary:not(:has(.push))::after{margin-left:auto}
+.more>summary{cursor:pointer;color:var(--color-text-secondary);font-size:14px;font-weight:600;min-height:36px;display:flex;align-items:center;gap:8px}
+.more>summary::before{content:"\203A";transition:transform .12s;font-size:18px}.more[open]>summary::before{transform:rotate(90deg)}
+.more>div{padding-top:10px;display:grid;gap:12px}
+/* buttons + fields */
+.btn{min-height:42px;border-radius:8px;border:1px solid var(--color-border);background:var(--color-surface-elevated);color:var(--color-text-primary);font-family:inherit;font-weight:600;font-size:14px;line-height:1.2;padding:8px 14px;cursor:pointer}
+.btn.pri{background:var(--color-status-advisory);border-color:var(--color-status-advisory);color:var(--color-text-on-advisory)}
+.btn.ok{background:var(--color-status-nominal);border-color:var(--color-status-nominal);color:var(--color-text-on-nominal)}
+.btn.quiet{background:transparent;color:var(--color-text-secondary)}.btn.big{min-height:52px;font-size:16px}
+.btn.wait{background:transparent;border:1.5px solid var(--color-status-caution-border);color:var(--color-status-caution)}
+:is(button,input,select,textarea,summary,a):focus-visible,input.sr:focus-visible+label{outline:2px solid var(--color-status-advisory);outline-offset:2px}
+.grid{display:grid;gap:12px 14px;grid-template-columns:repeat(4,minmax(0,1fr))}
+.g2{grid-template-columns:repeat(2,minmax(0,1fr))}.g3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.f{display:grid;gap:5px;min-width:0;align-content:start}.f>span{font-size:13px;font-weight:600;color:var(--color-text-secondary);display:flex;justify-content:space-between;gap:6px;align-items:baseline}
+.f input,.f select,textarea{width:100%;min-height:46px;border-radius:8px;border:1px solid var(--color-border);background:var(--color-surface-input);color:var(--color-text-primary);font:500 16px var(--mono);padding:8px 10px;min-width:0}
+.f.big input{font-size:22px;font-weight:600;text-align:center;min-height:54px}
+.f.act input{border:2px solid var(--color-text-primary)}.f.plan input{color:var(--color-text-muted);border-style:dashed}
+.f.late input{border:2px solid var(--color-status-caution);background:var(--color-status-caution-bg);color:var(--color-status-caution)}
+.f em{font:600 12px var(--mono);font-style:normal;color:var(--color-text-muted)}
+.pair{display:grid;grid-template-columns:minmax(0,1fr) 50px;gap:6px}.now{border:1px solid var(--color-border);background:var(--color-surface-elevated);color:var(--color-status-advisory);border-radius:8px;font:700 13px var(--mono)}
+.hint{font-size:13px;color:var(--color-text-muted)}
+.link{display:flex;justify-content:space-between;gap:10px;align-items:center;width:100%;text-align:left;min-height:44px;padding:8px 12px;border-radius:8px;border:1px solid var(--color-border);background:var(--color-surface-elevated);color:inherit;font-family:inherit;font-weight:500;font-size:14px;line-height:1.35}
+.link.a{border-color:var(--color-status-caution-border);background:var(--color-status-caution-bg);color:var(--color-status-caution)}.link b{white-space:nowrap}
+.ok-note{font-size:14px;padding:10px 12px;border-radius:8px;border:1px solid var(--color-status-nominal-border);background:var(--color-status-nominal-bg);color:var(--color-status-nominal)}
+.fig{display:flex;flex-wrap:wrap;gap:6px 24px;border-top:1px solid var(--color-border-subtle);padding-top:12px}.fig div{font-size:13px;color:var(--color-text-secondary)}
+.fig b{display:block;font:700 18px var(--mono);color:var(--color-text-primary)}.fig b.am{color:var(--color-status-caution)}.fig b.mu{color:var(--color-text-muted)}
+.chk{display:flex;gap:10px;align-items:center;min-height:44px;font-size:14px}.chk input{width:22px;height:22px;accent-color:var(--color-status-advisory)}
+/* flight card */
+.card{border:2px solid var(--color-data-external-border);border-radius:12px;padding:14px 16px;background:var(--color-surface-raised);display:grid;gap:10px}
+.card .t{font:700 38px/1 var(--mono)}.card .leg{display:grid;grid-template-columns:1fr auto 1fr;gap:12px;align-items:center}.card .leg div:last-child{text-align:right}.card .leg b{display:block;font-size:16px;line-height:1.25}
+.tasks{display:grid}.tasks div{display:grid;grid-template-columns:1fr 64px 64px;gap:8px;align-items:center;min-height:42px;border-bottom:1px solid var(--color-border-subtle);font-size:14px}.tasks div:last-child{border:0}.tasks .m{text-align:right;font-size:14px}
+.script{font-size:17px;line-height:1.55;background:var(--color-surface-input);border-radius:8px;padding:12px 14px;max-width:70ch}.script i{font-style:normal;color:var(--color-data-external);font-weight:600}
+.seg{display:flex;gap:6px;flex-wrap:wrap}.seg .btn[aria-pressed=true]{border-color:var(--color-status-advisory);color:var(--color-status-advisory);background:var(--color-status-advisory-bg)}
+.tbl{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}th{font-size:12px;text-align:left;color:var(--color-text-muted);font-weight:600}th,td{padding:9px 10px 9px 0;border-bottom:1px solid var(--color-border-subtle);white-space:nowrap}td{font-family:var(--mono)}td.w{white-space:normal;min-width:150px;font-family:inherit}
+.stack{display:grid;gap:12px;align-content:start;min-width:0}.cols{display:grid;gap:12px;align-items:start}
+.am{color:var(--color-status-caution)}.gr{color:var(--color-status-nominal)}.mu{color:var(--color-text-muted)}
+.sub{font-size:14px;font-weight:700;color:var(--color-text-secondary);padding:10px 2px 0}
+/* bar */
+.bar{position:fixed;inset:auto 0 0;z-index:40;background:var(--color-surface-raised);border-top:1px solid var(--color-border);padding-bottom:env(safe-area-inset-bottom,0px)}
+.bar .in{max-width:1120px;margin:0 auto;display:grid}
+.bar label,.bar a{position:relative;display:flex;align-items:center;justify-content:center;gap:7px;min-height:var(--bar);font:700 13px var(--mono);letter-spacing:.05em;color:var(--color-text-secondary);border-top:2px solid transparent;cursor:pointer;text-decoration:none}
+.bar svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.view{display:none}
+@media (max-width:640px){.wrap{padding:0 12px}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.g3{grid-template-columns:1fr}.hdr .wrap{min-height:54px;gap:6px}.hdr small{display:none}.ic{width:40px;height:40px}.clock{font-size:15px;padding:10px 8px}.ic.opt{display:none}.pb{padding:12px}.ph{padding:8px 12px}.review .links{margin-left:0}.chip{font-size:12px}.f.big input{font-size:19px}}
+:root:has(#v-duty:checked) .view.duty{display:block}:root:has(#v-duty:checked) .bar label[for=v-duty]{color:var(--color-text-primary);border-top-color:var(--color-status-advisory);background:var(--color-status-advisory-bg)}:root:has(#v-duty:focus-visible) .bar label[for=v-duty]{outline:2px solid var(--color-status-advisory);outline-offset:-3px}:root:has(#v-sector:checked) .view.sector{display:block}:root:has(#v-sector:checked) .bar label[for=v-sector]{color:var(--color-text-primary);border-top-color:var(--color-status-advisory);background:var(--color-status-advisory-bg)}:root:has(#v-sector:focus-visible) .bar label[for=v-sector]{outline:2px solid var(--color-status-advisory);outline-offset:-3px}:root:has(#v-setup:checked) .view.setup{display:block}:root:has(#v-setup:checked) .bar label[for=v-setup]{color:var(--color-text-primary);border-top-color:var(--color-status-advisory);background:var(--color-status-advisory-bg)}:root:has(#v-setup:focus-visible) .bar label[for=v-setup]{outline:2px solid var(--color-status-advisory);outline-offset:-3px}
+.two .grid:not(.g2){grid-template-columns:repeat(auto-fit,minmax(136px,1fr))}.two{grid-template-columns:minmax(0,1fr)}@media(min-width:961px){.two{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.bar .in{grid-template-columns:repeat(3,1fr)}
+.rail{position:sticky;top:61px;z-index:20;background:var(--color-surface-base);padding:8px 0;margin-bottom:4px;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}
+.rail a{flex:1 0 auto;min-height:40px;display:flex;align-items:center;justify-content:center;padding:0 14px;border:1px solid var(--color-border);border-radius:8px;background:var(--color-surface-raised);color:var(--color-text-secondary);font-family:inherit;font-weight:600;font-size:14px;text-decoration:none}
+.rail a.cl{color:var(--color-status-caution);border-color:var(--color-status-caution-border)}
+.view.sector .panel,.view.sector .card{scroll-margin-top:128px}.sector .stack{gap:10px}
+@media(max-width:640px){.rail{top:55px}}
+@media(min-width:961px){.cl2{display:grid;grid-template-columns:1fr 1fr;gap:14px}}
+</style></head><body>
+<input class="sr" type="radio" name="v" id="v-duty" aria-label="Roster"><input class="sr" type="radio" name="v" id="v-sector" checked aria-label="Sector"><input class="sr" type="radio" name="v" id="v-setup" aria-label="Settings">
+<div class="review"><div class="wrap"><span><b>Mockup A</b> One scrolling sector page with accordions and a jump rail.</span><label><input type="checkbox" id="day">Day mode</label><label><input type="checkbox" id="origin">Show where each panel came from</label><span class="links"><b>A</b> <a href="option-b.html">B</a> <a href="option-c.html">C</a></span></div></div>
+<header class="hdr"><div class="wrap"><h1>FltSumm<small>Cached for offline use</small></h1><div class="clock" aria-label="UTC 03:26:40">03:26:40<small> Z</small></div>
+<button class="ic c" aria-label="Warnings and cautions: 1 caution"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4M12 17v.5"/></svg></button><button class="ic" aria-label="Flight history"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg></button><button class="ic opt" aria-label="Sync devices"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14 4l2-2M20 20v-5h-5"/></svg></button><button class="ic" aria-label="Day mode"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg></button></div></header>
+<main class="wrap"><div class="view duty"><div style="height:12px"></div><div class="cols two"><div class="stack"><section class="panel"><div class="ph"><span class="tag">0A</span><h2>Next duty and roster import</h2><span class="from">was ROST 0A</span></div><div class="pb"><button class="link"><span><b>16 Jan • XX201 / XX202</b><br><span class="hint">Report 06:30 LT, 2 sectors, KUL–BKK–KUL</span></span></button><div class="row"><button class="btn pri">Load next duty</button><button class="btn">Upload roster PDF</button></div></div></section><section class="panel"><div class="ph"><span class="tag">0B</span><h2>Rest and days off</h2><span class="from">was ROST 0B</span></div><div class="pb"><div class="link a"><span>Day off on 20 Jan keeps only 00:40 margin if the 19 Jan duty finishes late.</span></div><div class="fig"><div><b>10:55</b>Minimum rest</div><div><b>13:25</b>Planned rest</div><div><b>8</b>Days off this month</div></div></div></section><section class="panel"><div class="ph"><span class="tag">0D</span><h2>Duties, planned and flown</h2><span class="from">was ROST 0D</span></div><div class="pb"><div class="tbl"><table><tbody><tr><td>14 Jan</td><td>XX101 102 103</td><td class="am">In progress</td></tr><tr><td>16 Jan</td><td>XX201 202</td><td>Planned</td></tr><tr><td>18 Jan</td><td>XX305 306</td><td>Planned</td></tr></tbody></table></div></div></section></div><div class="stack"><section class="panel"><div class="ph"><span class="tag">0E</span><h2>Cumulative limits</h2><span class="from">was ROST 0E</span></div><div class="pb"><div class="tbl"><table><thead><tr><th>Window</th><th>Now</th><th>Limit</th><th>Left</th></tr></thead><tbody><tr><td>Duty 7 d</td><td>21:40</td><td>55:00</td><td>33:20</td></tr><tr><td>Duty 14 d</td><td>48:10</td><td>95:00</td><td>46:50</td></tr><tr><td>Duty 28 d</td><td>102:30</td><td>190:00</td><td>87:30</td></tr><tr><td>Flying 28 d</td><td>54:15</td><td>100:00</td><td>45:45</td></tr></tbody></table></div></div></section><details class="panel"><summary class="ph"><span class="tag">0C</span><h2>Standby and call-up</h2><span class="from">was ROST 0C</span></summary><div class="pb"><p class="hint">Check FDP limits for a call-out.</p></div></details><details class="panel"><summary class="ph"><span class="tag">0F</span><h2>Crew log</h2><span class="from">was ROST 0F</span></summary><div class="pb"><p class="hint">Who you have flown with.</p></div></details><details class="panel"><summary class="ph"><span class="tag">0G</span><h2>Month summary</h2><span class="from">was ROST 0G</span></summary><div class="pb"><p class="hint">Roster against final, by month.</p></div></details><details class="panel"><summary class="ph"><span class="tag">0H</span><h2>Allowances</h2><span class="from">was ROST 0H</span></summary><div class="pb"><p class="hint">Productivity allowance and layover meals.</p></div></details></div></div></div><div class="view sector"><section class="strip" aria-label="Duty day"><div class="row"><b>Day 1 • 14/01/2027</b><span class="chip g">RPT 08:00 LT</span><span class="chip p">FDP 12:30</span><span class="chip k">Latest IN 20:30 LT</span><span class="chip">7d 21:40 / 55:00</span><span class="row push"><button class="btn pri">Day 1</button><button class="btn">Day 2</button><button class="btn quiet">Exit day</button></span></div>
+<div class="secs"><button class="sec">✓ XX101 KUL→PEN<small>0100-0200Z • OTP</small></button><span class="trn">00:59</span><button class="sec on">● XX102 PEN→KUL<small>0245-0345Z • DLY</small></button><span class="trn">00:45</span><button class="sec">○ XX103 KUL→LGK<small>0430-0535Z</small></button><button class="btn quiet">+ Sector</button></div></section><nav class="rail" aria-label="Sector sections"><a href="#load">Load</a><a href="#crew">Crew</a><a href="#pa">PA</a><a href="#times">Times</a><a href="#fuel">Fuel</a><a class="cl" href="#close">Close</a><a href="#report">Report</a></nav><div class="stack"><details class="panel" id="load"><summary class="ph"><span class="tag">1</span><h2>Load OFP or crew report</h2><span class="from">was OFP 1</span></summary><div class="pb"><div class="row"><button class="btn pri" style="flex:1 1 220px">Select OFP / Crew Report PDF</button><button class="btn" style="flex:1 1 180px">Select image / screenshot</button></div>
+<div class="ok-note"><b>OFP parsed, 12/12 fields filled.</b> Matched to sector 2, XX102 PEN–KUL.</div>
+<details class="more"><summary>Paste text, clear parser, test samples</summary><div><textarea rows="4" aria-label="Paste raw OFP text" placeholder="Paste OFP or Crew Trip Report text"></textarea><div class="row"><button class="btn">Parse pasted text</button><button class="btn quiet">Clear parser</button></div><div class="row"><span class="hint">Test samples</span><button class="btn quiet">Crew report</button><button class="btn quiet">LIDO</button><button class="btn quiet">Jeppesen</button><button class="btn quiet">Sabre</button></div></div></details></div></details><details class="panel" id="ident"><summary class="ph"><span class="tag">2</span><h2>Flight identification (UTC)</h2><span class="from">was OFP 2</span></summary><div class="pb"><div class="grid"><label class="f "><span>Date (UTC)</span><input type="text" value="14/01/2027"></label><label class="f "><span>Flight no</span><input type="text" value="XX102"></label><label class="f "><span>Registration</span><input type="text" value="9M-XXX"></label><label class="f "><span>Route (ICAO)</span><input type="text" value="WMKP → WMKK"></label><label class="f "><span>STD</span><input type="text" value="02:45"></label><label class="f "><span>STA</span><input type="text" value="03:45"></label><label class="f "><span>Flight time</span><input type="text" value="00:40"></label><label class="f "><span>Block time</span><input type="text" value="01:00"></label></div></div></details><section class="card" aria-label="Flight reference card"><div class="row"><span><span class="t">00:40</span> <span class="hint">flight time</span></span><span class="push m" style="text-align:right"><b>XX102</b><br><span class="hint">9M-XXX</span></span></div>
+<div class="leg"><div><span class="hint">From</span><b>Penang International Airport</b><span class="m mu">WMKP • STD 02:45Z</span></div><span class="mu">→</span><div><span class="hint">To</span><b>Kuala Lumpur International Airport</b><span class="m mu">WMKK • STA 03:45Z</span></div></div><div class="row"><span class="from">was FLT card</span></div></section><details class="panel" id="crew"><summary class="ph"><span class="tag">2A</span><h2>Crew and persons on board</h2><span class="from">was FLT 2A</span></summary><div class="pb"><div class="grid"><label class="f "><span>PIC</span><input type="text" value="CAPT A. SAMPLE"></label><label class="f "><span>Staff no</span><input type="text" value="0000001"></label><label class="f "><span>FO</span><input type="text" value="F/O B. SAMPLE"></label><label class="f "><span>Staff no</span><input type="text" value="0000002"></label><label class="f "><span>Crew</span><input type="text" value="7"></label><label class="f "><span>Pax</span><input type="text" value="142"></label><label class="f "><span>POB<em>auto</em></span><input type="text" value="149"></label><label class="f"><span>FO role</span><select><option>FO</option><option>SO</option><option>RHS</option><option>CMD Training</option></select></label></div><details class="more"><summary>Cabin positions (5), licence no, other crew</summary><div class="grid"><label class="f"><span>P1 (ICC)</span><select><option>C. SAMPLE</option><option>D. SAMPLE</option><option>Unassigned</option></select></label><label class="f"><span>P2</span><select><option>C. SAMPLE</option><option>D. SAMPLE</option><option>Unassigned</option></select></label><label class="f"><span>P3</span><select><option>C. SAMPLE</option><option>D. SAMPLE</option><option>Unassigned</option></select></label><label class="f"><span>P4</span><select><option>C. SAMPLE</option><option>D. SAMPLE</option><option>Unassigned</option></select></label></div></details></div></details><details class="panel" id="tasks"><summary class="ph"><span class="tag">2B</span><h2>Pre-departure</h2><span class="from">was FLT 2B</span></summary><div class="pb"><div class="tasks"><div><span>Cabin crew briefing</span><span class="m mu">−45m</span><span class="m gr">02:00Z</span></div><div><span>Boarding clearance</span><span class="m mu">−35m</span><span class="m gr">02:10Z</span></div><div><span>Load sheet</span><span class="m mu">−10m</span><span class="m gr">02:35Z</span></div><div><span>Doors closed</span><span class="m mu">−05m</span><span class="m gr">02:40Z</span></div></div></div></details><details class="panel" id="pa"><summary class="ph"><span class="tag">2C</span><h2>Announcements</h2><span class="from">was FLT 2C</span></summary><div class="pb"><div class="seg"><button class="btn" aria-pressed="false">Welcome</button><button class="btn" aria-pressed="true">Cruise</button><button class="btn" aria-pressed="false">Descent</button><button class="btn" aria-pressed="false">Delay</button></div><p class="script">Ladies and gentlemen, this is Captain <i>A. Sample</i>. Our flight time to <i>Kuala Lumpur</i> is <i>40 minutes</i>, and we expect to arrive at <i>11:54 local time</i>.</p><details class="more"><summary>All announcements, edit wording</summary><div><label class="f"><span>Announcement</span><select><option>Cruise</option><option>Welcome</option><option>Descent</option><option>Delay on ground</option></select></label><button class="btn">Edit wording</button></div></details></div></details><details class="panel" id="times" open><summary class="ph"><span class="tag">3A</span><h2>OOOI times</h2><span class="from">was OOOI 3A</span></summary><div class="pb"><div class="grid"><div class="f big late"><span>OUT<em>+12m</em></span><div class="pair"><input aria-label="OUT" value="02:57"><button class="now" aria-label="Set OUT to now">NOW</button></div></div><div class="f big act"><span>OFF<em>actual</em></span><div class="pair"><input aria-label="OFF" value="03:09"><button class="now" aria-label="Set OFF to now">NOW</button></div></div><div class="f big plan"><span>ON<em>plan ✓</em></span><div class="pair"><input aria-label="ON" value="03:49"><button class="now" aria-label="Set ON to now">NOW</button></div></div><div class="f big plan"><span>IN<em>plan ✓</em></span><div class="pair"><input aria-label="IN" value="03:54"><button class="now" aria-label="Set IN to now">NOW</button></div></div></div><button class="link a"><b>+12m DELAY • Tap to enter reason</b></button><div class="fig"><div><b class="am">+00:12</b>Departure vs STD</div><div><b class="mu">+00:09</b>Arrival vs STA (plan)</div></div></div></details><details class="panel" id="fuel" open><summary class="ph"><span class="tag">3B</span><h2>Fuel record</h2><span class="from">was OOOI 3B</span></summary><div class="pb"><div class="grid"><label class="f act"><span>Block fuel<em>KG</em></span><input type="text" value="5,600"></label><label class="f act"><span>Take-off<em>KG</em></span><input type="text" value="5,420"></label><label class="f plan"><span>Landing<em>plan ✓</em></span><input type="text" value="3,120"></label><label class="f plan"><span>On-chocks<em>plan ✓</em></span><input type="text" value="3,050"></label></div><div class="fig"><div><b>180</b>Taxi-out</div><div><b class="mu">2,300</b>Trip (plan)</div><div><b class="mu">70</b>Taxi-in (plan)</div><div><b class="mu">2,550</b>Block used (plan)</div></div><details class="more"><summary>OFP fuel reference: block, sector, trip, taxi</summary><div class="grid"><label class="f "><span>OFP block</span><input type="text" value="5,600"></label><label class="f "><span>Sector fuel</span><input type="text" value="2,500"></label><label class="f "><span>OFP trip</span><input type="text" value="2,300"></label><label class="f "><span>OFP taxi</span><input type="text" value="200"></label></div></details></div></details><details class="panel" id="close" open><summary class="ph"><span class="tag">4C</span><h2>Close out XX102 PEN–KUL</h2><span class="from">was SUMM 4C</span></summary><div class="pb"><button class="link a"><span>Departure delay reason is required: OUT is 12 min after STD.</span><b>OOOI ›</b></button><div class="stack" style="gap:2px"><label class="chk"><input type="checkbox">ASR raised</label><label class="chk"><input type="checkbox">FTL commander’s discretion used</label></div><label class="f "><span>Remarks (optional)</span><input type="text" value=""></label><button class="btn big wait" style="width:100%">Close Flight</button><button class="btn" style="width:100%">Export duty report PDF</button></div></details><details class="panel" id="report"><summary class="ph"><span class="tag">4A</span><h2>Delay report for ICC</h2><span class="from">was SUMM 4A</span></summary><div class="pb"><div class="row"><button class="btn pri">Show ICC</button><button class="btn">Copy text</button><button class="btn">Export PDF</button></div><div class="fig" style="border:0;padding:0"><div><b>08:00 LT</b>Report, KUL</div><div><b class="mu">14:05 LT</b>End duty (planned)</div><div><b class="mu">06:05</b>Duty time (planned)</div></div>
+<div class="tbl"><table><thead><tr><th>Flight</th><th>Sector</th><th>STD / ATD (LT)</th><th>Dep delay and reason</th><th>STA / ATA (LT)</th><th>Pax</th></tr></thead><tbody><tr><td>XX101</td><td>KUL-PEN</td><td>0900 / 0900</td><td class="w">On time</td><td>1000 / 0958</td><td>151</td></tr><tr><td>XX102</td><td>PEN-KUL</td><td>1045 / <span class="am">1057</span></td><td class="w"><span class="am">+12, reason required</span></td><td>1145 / --</td><td>142</td></tr><tr><td>XX103</td><td>KUL-LGK</td><td>1230 / --</td><td class="w">--</td><td>1335 / --</td><td>--</td></tr></tbody></table></div></div></details><details class="panel"><summary class="ph"><span class="tag">4B</span><h2>Duty summary, all sectors</h2><span class="from">was SUMM 4B</span></summary><div class="pb"><div class="tbl"><table><thead><tr><th>Flight</th><th>OUT</th><th>OFF</th><th>ON</th><th>IN</th><th>Block</th><th>Fuel used</th></tr></thead><tbody><tr><td>XX101</td><td>0100</td><td>0112</td><td>0153</td><td>0158</td><td>0:58</td><td>2,480</td></tr><tr><td>XX102</td><td>0257</td><td>0309</td><td class="mu">--</td><td class="mu">--</td><td class="mu">--</td><td class="mu">--</td></tr></tbody></table></div></div></details></div></div><div class="view setup"><div class="cols two"><div class="stack"><h3 class="sub">Tools</h3><details class="panel" open><summary class="ph"><span class="tag">5A</span><h2>FTL calculator</h2><span class="from">was SETT 5A</span></summary><div class="pb"><div class="row"><button class="btn">Load current duty</button><button class="btn">Cumulative from roster</button></div><div class="grid g2"><label class="f "><span>Report (LT)</span><input type="text" value="08:00"></label><label class="f "><span>Sectors</span><input type="text" value="3"></label></div><div class="fig"><div><b>12:30</b>Allowable FDP</div><div><b>20:30 LT</b>Latest on-chocks</div></div></div></details><h3 class="sub">Flight defaults</h3><details class="panel"><summary class="ph"><span class="tag">5B</span><h2>Standard taxi time and fuel</h2><span class="from">was SETT 5B</span></summary><div class="pb"><div class="grid g2"><label class="f "><span>Taxi-out<em>min</em></span><input type="text" value="15"></label><label class="f "><span>Taxi-in<em>min</em></span><input type="text" value="5"></label></div></div></details><details class="panel"><summary class="ph"><span class="tag">5C</span><h2>Pre-departure tasks</h2><span class="from">was SETT 5C</span></summary><div class="pb"><p class="hint">Default task list and T-minus offsets.</p></div></details></div><div class="stack"><h3 class="sub">Roster</h3><details class="panel"><summary class="ph"><span class="tag">5E</span><h2>Roster rules</h2><span class="from">was SETT 5E</span></summary><div class="pb"><p class="hint">Ground duty codes, allowance grade, sharing.</p></div></details><h3 class="sub">This device</h3><details class="panel"><summary class="ph"><span class="tag">5F</span><h2>Sync devices</h2><span class="from">was SETT 5F</span></summary><div class="pb"><p class="hint">Encrypted copy in your private GitHub repository.</p></div></details><details class="panel"><summary class="ph"><span class="tag">5D</span><h2>Storage and app cache</h2><span class="from">was SETT 5D</span></summary><div class="pb"><p class="hint">1.8 MB of 20 MB used.</p></div></details><div class="row"><button class="btn quiet">Start fresh</button><span class="from">was header icon</span></div></div></div></div></main>
+<nav class="bar" aria-label="Main"><div class="in"><label for="v-duty">ROST</label><label for="v-sector">SECTOR</label><label for="v-setup">SETT</label></div></nav>
+</body></html>
