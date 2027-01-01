@@ -20,7 +20,10 @@
     diffThresholdMins: 5,
     useCompanyActual: true,
     keepMonths: 6,
-    shareCrewNames: false
+    shareCrewNames: false,
+    allowanceGrade: 'C2-P',
+    mealRule: 'whole',
+    allowRegionByStn: {}
   };
   const MONTHS = { JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUN: 6, JUL: 7, AUG: 8, SEP: 9, OCT: 10, NOV: 11, DEC: 12 };
   const MONTH_FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -1604,6 +1607,117 @@
     };
   }
 
+  /* ======================================================================
+     Allowances: Productivity Allowance (per duty hour) and layover meals
+     ====================================================================== */
+  /**
+   * PA: every flight duty in the month with at least one non-OBS sector, paid on its final duty
+   * time (your log > company actual > plan) at the grade's hourly rate.
+   * Meals: each layover away from base runs from duty end to the next report; a meal is paid for
+   * each local-time meal window at that station that the layover covers ('whole' window, or
+   * 'any' overlap per the rule setting), at the station region's rate.
+   */
+  function allowanceSummary(mk, nowMs) {
+    const A = global.Allowances;
+    const r = store.rosters[mk];
+    if (!A || !r) return null;
+    const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+    const rules = store.rules;
+    const grade = A.PA_RATES[rules.allowanceGrade] ? rules.allowanceGrade : A.DEFAULT_GRADE;
+    const rate = A.paRate(grade);
+    const mealRule = rules.mealRule === 'any' ? 'any' : 'whole';
+    const regionOverride = rules.allowRegionByStn || {};
+    const list = buildTimeline(now);
+    const inPeriod = (iso) => iso && iso >= r.period.from && iso <= r.period.to;
+    const ownerBase = toIata((r.owner && r.owner.base) || 'KUL');
+
+    const pa = [];
+    list.forEach((d) => {
+      if (!inPeriod(d.date) || d.kind === 'ground') return;
+      const live = (d.sectors || []).filter((s) => s.status !== 'cancelled');
+      if (!live.length) return;
+      const paid = live.filter((s) => s.wt !== 'OBS');
+      const mins = Number.isFinite(d.dutyMins) ? d.dutyMins : null;
+      const amount = paid.length && mins !== null ? (mins / 60) * rate : 0;
+      pa.push({
+        date: d.date,
+        flights: live.map((s) => s.flt).join(' '),
+        route: [live[0].dep].concat(live.map((s) => (s.mine && s.mine.arr) || s.arr)).join('-'),
+        dutyMins: mins,
+        amount,
+        obsOnly: !paid.length,
+        someObs: paid.length > 0 && paid.length < live.length,
+        source: d.historyOnly ? 'log' : d.actualSource || 'plan',
+        future: Number.isFinite(d.reportMs) && d.reportMs > now
+      });
+    });
+
+    const layovers = [];
+    list.forEach((d, i) => {
+      if (!inPeriod(d.date)) return;
+      const base = toIata(d.base || ownerBase);
+      const stn = toIata(d.endStn);
+      if (!stn || stn === base || !Number.isFinite(d.endMs)) return;
+      const next = list[i + 1];
+      const startMs = d.endMs;
+      const endMs = next ? dutyStart(next) : null;
+      const cc = iataCountry(stn);
+      const region = regionOverride[stn] || A.regionForCountry(cc);
+      const R = region ? A.REGIONS[region] : null;
+      const zone = zoneFor(stn);
+      const row = { stn, cc, region, regionName: R ? R.name : '', startMs, endMs, meals: [], amount: 0, open: !next, noZone: !zone };
+      if (next && endMs > startMs && zone) {
+        row.startLocal = utcToLocalParts(startMs, zone);
+        row.endLocal = utcToLocalParts(endMs, zone);
+        for (let day = row.startLocal.date; day <= row.endLocal.date; day = addDaysIso(day, 1)) {
+          A.MEAL_WINDOWS.forEach((w) => {
+            const wFrom = localToUtc(day, w.from, zone);
+            const wTo = localToUtc(day, w.to, zone);
+            if (!Number.isFinite(wFrom) || !Number.isFinite(wTo)) return;
+            const covered = mealRule === 'any' ? Math.min(endMs, wTo) > Math.max(startMs, wFrom) : startMs <= wFrom && endMs >= wTo;
+            if (covered) row.meals.push({ day, key: w.key, amount: R ? R[w.key] : 0 });
+          });
+        }
+        row.amount = row.meals.reduce((n, m) => n + m.amount, 0);
+        row.hours = Math.round((endMs - startMs) / MIN);
+        row.future = startMs > now;
+      }
+      layovers.push(row);
+    });
+
+    const paTotal = pa.reduce((n, x) => n + x.amount, 0);
+    const mealTotal = layovers.reduce((n, x) => n + x.amount, 0);
+    const paidMins = pa.reduce((n, x) => n + (x.obsOnly || x.dutyMins === null ? 0 : x.dutyMins), 0);
+    return {
+      month: mk,
+      grade,
+      gradeLabel: A.PA_RATES[grade].label,
+      rate,
+      mealRule,
+      pa,
+      layovers,
+      paTotal,
+      mealTotal,
+      total: paTotal + mealTotal,
+      paidMins,
+      unmapped: layovers.filter((x) => !x.region).map((x) => x.stn),
+      provisional: pa.some((x) => x.source === 'plan' || x.future) || layovers.some((x) => x.open || x.future)
+    };
+  }
+
+  function allowanceText(AS) {
+    const A = global.Allowances;
+    if (!AS || !A) return [];
+    const L = [];
+    L.push(`ALLOWANCES (${AS.grade} ${AS.gradeLabel}, PA ${A.rm(AS.rate)}/h)${AS.provisional ? ' (PROVISIONAL)' : ''}`);
+    L.push(`PA ${hm(AS.paidMins)} duty = ${A.rm(AS.paTotal)} · Meals ${A.rm(AS.mealTotal)} · Total ${A.rm(AS.total)}`);
+    AS.layovers.forEach((x) => {
+      if (!x.startLocal) return;
+      L.push(`  ${x.stn} ${x.regionName || 'region ?'} ${x.startLocal.date} ${x.startLocal.hhmm}-${x.endLocal.date} ${x.endLocal.hhmm} LT: ${x.meals.map((m) => m.key).join('') || 'no meals'} ${A.rm(x.amount)}`);
+    });
+    return L;
+  }
+
   function monthSummaryText(S) {
     const o = S.owner;
     const L = [];
@@ -1631,6 +1745,12 @@
     if (S.people.length) {
       L.push('');
       L.push(`Crew flown with: ${S.people.length} (${S.people.filter((p) => p.firstTime).length} first time)`);
+    }
+    L.push('');
+    const AS = allowanceSummary(S.month, Date.now());
+    if (AS) {
+      L.push('');
+      allowanceText(AS).forEach((x) => L.push(x));
     }
     L.push('');
     L.push('Final = your log > company actual > plan. Roster = latest roster loaded. Duty includes ground duties. Times UTC unless LT.');
@@ -2381,6 +2501,81 @@
     doc.save(`${S.month.replace('-', '')}_Roster_Summary.pdf`);
   }
 
+  function render0H() {
+    const el = $('roster-0h-body');
+    const A = global.Allowances;
+    if (!el) return;
+    const months = Object.keys(store.rosters).sort();
+    if (!months.length || !A) {
+      el.innerHTML = '<p class="field-hint">Load a roster to calculate the month\'s allowances.</p>';
+      return;
+    }
+    const mk = ui.month && store.rosters[ui.month] ? ui.month : months[months.length - 1];
+    const AS = allowanceSummary(mk, Date.now());
+    if (!AS) return;
+    const srcLbl = { log: 'your log', company: 'company', plan: 'plan' };
+    const paRows = AS.pa
+      .map((x) => `<tr class="${x.obsOnly ? 'rst-ground' : ''}">
+          <td class="mono">${esc(fmtDay(x.date))}</td>
+          <td><b class="mono">${esc(x.flights)}</b><div class="muted mono rst-route">${esc(x.route)}</div></td>
+          <td class="mono">${x.dutyMins === null ? '—' : hm(x.dutyMins)}</td>
+          <td class="mono"><b>${x.obsOnly ? '—' : A.rm(x.amount)}</b></td>
+          <td><span class="rst-chip ${x.source === 'log' ? 'is-ok' : x.source === 'plan' ? 'is-advisory' : 'is-neutral'}">${srcLbl[x.source] || x.source}</span>${x.obsOnly ? '<span class="rst-chip is-neutral">OBS · no PA</span>' : ''}${x.someObs ? '<span class="rst-chip is-caution">part OBS · paid in full</span>' : ''}</td>
+        </tr>`)
+      .join('');
+    const regionSelect = (x) =>
+      `<select class="input-control alw-region" data-alw-stn="${esc(x.stn)}" aria-label="Region for ${esc(x.stn)}">
+        <option value="">${x.region ? 'Auto' : 'Choose region…'}</option>
+        ${Object.keys(A.REGIONS).map((k) => `<option value="${k}" ${(store.rules.allowRegionByStn || {})[x.stn] === k ? 'selected' : ''}>${esc(A.REGIONS[k].name)}</option>`).join('')}
+      </select>`;
+    const mealCell = (x, key) => {
+      const n = x.meals.filter((m) => m.key === key).length;
+      return `<td class="mono alw-meal ${n ? 'is-on' : ''}">${n ? (n > 1 ? `✓×${n}` : '✓') : '—'}</td>`;
+    };
+    const loRows = AS.layovers
+      .map((x) => {
+        const when = x.startLocal
+          ? `${esc(fmtDay(x.startLocal.date))} ${x.startLocal.hhmm} → ${x.endLocal.date !== x.startLocal.date ? `${esc(fmtDay(x.endLocal.date))} ` : ''}${x.endLocal.hhmm} LT<div class="muted mono">${hm(x.hours)} on layover</div>`
+          : x.open
+          ? '<span class="rst-chip is-advisory">awaiting next duty</span>'
+          : x.noZone
+          ? '<span class="rst-chip is-caution">station time zone unknown</span>'
+          : '—';
+        return `<tr>
+          <td><b class="mono">${esc(x.stn)}</b><div class="muted">${x.regionName ? esc(x.regionName) : '<span class="rst-chip is-caution">region?</span>'}</div>${regionSelect(x)}</td>
+          <td class="mono">${when}</td>
+          ${mealCell(x, 'B')}${mealCell(x, 'L')}${mealCell(x, 'D')}
+          <td class="mono"><b>${x.startLocal ? A.rm(x.amount) : '—'}</b></td>
+        </tr>`;
+      })
+      .join('');
+    const tile = (label, val, sub) => `<div class="rst-tile"><span class="rst-tile-label">${label}</span><strong class="mono">${val}</strong><span class="rst-tile-sub">${sub}</span></div>`;
+    el.innerHTML = `
+      <div class="rst-meta">
+        <span class="rst-chip is-ok">${esc(AS.grade)} ${esc(AS.gradeLabel)} · PA ${A.rm(AS.rate)}/h</span>
+        <span class="rst-chip ${AS.provisional ? 'is-advisory' : 'is-ok'}">${AS.provisional ? 'Provisional · includes planned duties or open layovers' : 'Final'}</span>
+        ${AS.unmapped.length ? `<span class="rst-chip is-caution">choose a region for ${esc([...new Set(AS.unmapped)].join(', '))}</span>` : ''}
+      </div>
+      <div class="rst-tiles">
+        ${tile('Productivity (PA)', A.rm(AS.paTotal), `${hm(AS.paidMins)} duty × ${A.rm(AS.rate)}/h`)}
+        ${tile('Meals (layovers)', A.rm(AS.mealTotal), `${AS.layovers.length} layover${AS.layovers.length === 1 ? '' : 's'}`)}
+        ${tile('Total', A.rm(AS.total), AS.provisional ? 'provisional' : 'this month')}
+      </div>
+      <div class="rst-sub">Productivity Allowance · per actual duty hour, operating and positioning flights (not OBS)</div>
+      ${AS.pa.length ? `<div class="rst-table-wrap"><table class="rst-table alw-table">
+        <thead><tr><th>Date</th><th>Flights</th><th>Duty</th><th>PA</th><th>Source</th></tr></thead>
+        <tbody>${paRows}</tbody>
+        <tfoot><tr><td>Total</td><td></td><td class="mono"><b>${hm(AS.paidMins)}</b></td><td class="mono"><b>${A.rm(AS.paTotal)}</b></td><td></td></tr></tfoot>
+      </table></div>` : '<p class="field-hint">No flight duties this month.</p>'}
+      <div class="rst-sub">Meals · from duty end at the layover station to the next report, station local time (B 0701–0900 · L 1201–1400 · D 1901–2100)</div>
+      ${AS.layovers.length ? `<div class="rst-table-wrap"><table class="rst-table alw-table">
+        <thead><tr><th>Layover</th><th>Duty end → next report</th><th>B</th><th>L</th><th>D</th><th>Meals</th></tr></thead>
+        <tbody>${loRows}</tbody>
+        <tfoot><tr><td>Total</td><td></td><td></td><td></td><td></td><td class="mono"><b>${A.rm(AS.mealTotal)}</b></td></tr></tfoot>
+      </table></div>` : '<p class="field-hint">No layovers away from base this month.</p>'}
+      <p class="field-hint">Rates: Table 3.1(1) and Daily Allowance effective ${esc(`${+A.DAILY_EFFECTIVE.slice(8)} ${MON_ABBR[+A.DAILY_EFFECTIVE.slice(5, 7) - 1]} ${A.DAILY_EFFECTIVE.slice(0, 4)}`)}. A meal counts when the layover covers ${AS.mealRule === 'any' ? 'any part of' : 'the whole of'} its window (Settings → Roster Rules). Estimate only: check against your payslip.</p>`;
+  }
+
   function maskId(id) {
     const s = String(id || '');
     return s.length > 4 ? `${s.slice(0, 2)}•••${s.slice(-2)}` : s;
@@ -2396,6 +2591,7 @@
     render0C(list);
     render0D(log);
     render0E();
+    render0H();
     render0F(list, now);
     render0G();
     renderRules();
@@ -2713,6 +2909,8 @@
     set('rst-rule-company', 'checked', !!r.useCompanyActual);
     set('rst-rule-keep', 'value', r.keepMonths);
     set('rst-rule-share', 'checked', !!r.shareCrewNames);
+    set('rst-rule-grade', 'value', r.allowanceGrade || 'C2-P');
+    set('rst-rule-meal', 'value', r.mealRule === 'any' ? 'any' : 'whole');
   }
 
   /** Import roster text (from the OFP intake or the ROST upload). */
@@ -2741,6 +2939,18 @@
     }
     const rules = $('panel-settings-roster');
     if (root) {
+      root.addEventListener('change', (e) => {
+        const sel = e.target.closest('[data-alw-stn]');
+        if (!sel) return;
+        loadStore();
+        const map = Object.assign({}, store.rules.allowRegionByStn || {});
+        const stn = sel.getAttribute('data-alw-stn');
+        if (sel.value) map[stn] = sel.value;
+        else delete map[stn];
+        store.rules.allowRegionByStn = map;
+        saveStore();
+        render();
+      });
       root.addEventListener('click', (e) => {
         const ld0 = e.target.closest('[data-leg-day]');
         if (ld0) {
@@ -2879,6 +3089,8 @@
         if (v('rst-rule-company')) r.useCompanyActual = v('rst-rule-company').checked;
         if (v('rst-rule-keep')) r.keepMonths = Math.max(1, Math.min(24, parseInt(v('rst-rule-keep').value, 10) || DEFAULT_RULES.keepMonths));
         if (v('rst-rule-share')) r.shareCrewNames = v('rst-rule-share').checked;
+        if (v('rst-rule-grade')) r.allowanceGrade = v('rst-rule-grade').value;
+        if (v('rst-rule-meal')) r.mealRule = v('rst-rule-meal').value === 'any' ? 'any' : 'whole';
         saveStore();
         const st = $('rst-rule-status');
         if (st) st.textContent = 'Saved. Ground-duty rules apply to the next roster import.';
@@ -2929,6 +3141,7 @@
     dutyLoadPayload,
     monthSummary,
     monthSummaryText,
+    allowanceSummary,
     groundDutyByUtcDate,
     coversDates,
     nextDuty(nowMs) {

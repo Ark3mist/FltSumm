@@ -24,6 +24,7 @@
   <script defer src="./crew_report.js"></script>
   <script defer src="./announcements.js"></script>
   <script defer src="./ftl.js"></script>
+  <script defer src="./allowances.js"></script>
   <script defer src="./roster.js"></script>
   <script defer src="./sync.js"></script>
   <script defer src="./app.js"></script>
@@ -293,6 +294,16 @@
           <span class="field-hint">Roster vs final &bull; updates as you fly</span>
         </div>
         <div class="panel-body" id="roster-0e-body"></div>
+      </section>
+      <section class="panel" id="panel-roster-allowances" aria-labelledby="heading-roster-allowances">
+        <div class="panel-header">
+          <div class="panel-heading-group">
+            <span class="section-tag mono">0H</span>
+            <h2 class="panel-title" id="heading-roster-allowances">Allowances</h2>
+          </div>
+          <span class="field-hint">PA per duty hour &bull; layover meals &bull; same month as 0G</span>
+        </div>
+        <div class="panel-body" id="roster-0h-body"></div>
       </section>
     </div>
 
@@ -1621,6 +1632,22 @@
                 <input type="number" id="rst-rule-threshold" class="input-control mono" inputmode="numeric" min="0" max="60" step="1" placeholder="5">
                 <span class="input-unit-tag mono">MIN</span>
               </div>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="rst-rule-grade">Allowance grade (PA rate)</label>
+              <select id="rst-rule-grade" class="input-control">
+                <option value="C2-P">C2-P Captain · RM240/h</option>
+                <option value="C1-P">C1-P First Officer · RM130/h</option>
+                <option value="D2-P">D2-P · RM130/h</option>
+                <option value="D1-P">D1-P · RM105/h</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="rst-rule-meal">Layover meal counts when the layover covers</label>
+              <select id="rst-rule-meal" class="input-control">
+                <option value="whole">The whole meal window</option>
+                <option value="any">Any part of the meal window</option>
+              </select>
             </div>
             <div class="field-group">
               <label class="field-label" for="rst-rule-keep">Keep rosters for</label>

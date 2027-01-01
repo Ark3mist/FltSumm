@@ -6,6 +6,8 @@
 
 ## Key Capabilities
 
+- **Allowances (ROST 0H):** per roster month, Productivity Allowance = actual duty hours of every operating/positioning flight duty × the grade rate (C2-P Captain RM240/h, C1-P First Officer RM130/h, D2-P RM130/h, D1-P RM105/h; OBS-only duties unpaid), plus layover meals from duty end to the next report at the station's regional rates (Daily Allowance effective 26 Feb 2024; breakfast 0701–0900, lunch 1201–1400, dinner 1901–2100 station local time). Grade and whole-window / any-overlap meal rule are in Settings → Roster Rules; unmapped countries ask for a region once per station. Rates live in `allowances.js`.
+
 - **Five-Tab EFB Workflow:** `1 OFP` (parse) → `2 Flight` (**Flight Time PA card** with airport names, block time and est. landing; **Crew & POB** — PIC name / S/N / licence, FO name / S/N, ICC name, crew + pax with automatic POB; then Flight Identification) → `3 OOOI & Fuel` → `4 Summary` (readiness check, Close Flight, Export) → `5 Settings` (standard taxi-out/in time and taxi fuel, saved on-device). PIC name is read from the OFP; **New Sector** asks whether to keep the PIC, FO and ICC.
 - **Planned OOOI & Fuel (grey PLAN boxes):** after an OFP parse, OUT = STD, OFF = OUT + taxi-out, ON = OFF + flight time, IN = ON + taxi-in; Off-Chocks fuel = OFP block, Takeoff = block − taxi-out fuel, Landing = takeoff − OFP trip, On-Chocks = landing − taxi-in fuel. Planned values ripple forward as actuals are typed; tap **PLAN ✓** to confirm one as flown.
 - **Delay Highlighting:** a late OUT (vs STD) or IN (vs STA) turns the box pink; tap it to pick the IATA delay reason. On-time or early actuals turn green.

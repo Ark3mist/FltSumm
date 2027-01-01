@@ -7809,3 +7809,21 @@ input.ms-time.is-invalid {
   letter-spacing: 0.06em;
   color: var(--color-text-secondary);
 }
+
+/* ROST 0H Allowances */
+.alw-table td.alw-meal {
+  text-align: center;
+  color: var(--color-text-muted);
+}
+
+.alw-table td.alw-meal.is-on {
+  color: var(--color-status-nominal);
+  font-weight: 700;
+}
+
+.alw-table .alw-region {
+  margin-top: 0.3rem;
+  min-height: 32px;
+  padding: 0.15rem 0.4rem;
+  max-width: 14rem;
+}
