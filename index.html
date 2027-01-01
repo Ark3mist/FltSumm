@@ -21,6 +21,8 @@
   <!-- pdf.js, tesseract.js & jsPDF are loaded on demand (see OFPParser.loadLib); the service worker pre-caches them for offline use -->
   <script defer src="./airports.js"></script>
   <script defer src="./parser.js"></script>
+  <script defer src="./briefing.js"></script>
+  <script defer src="./briefing_ui.js"></script>
   <script defer src="./crew_report.js"></script>
   <script defer src="./announcements.js"></script>
   <script defer src="./ftl.js"></script>
@@ -333,7 +335,7 @@
               <div class="ofp-dropzone" id="ofp-dropzone">
                 <div class="ofp-dropzone-text">
                   <strong>Upload Crew Trip Report or OFP PDF</strong>
-                  Auto-detects Crew Report (loads all sectors &amp; cabin crew) or matches an OFP directly to its sector. 100% client-side.
+                  Auto-detects Crew Report (loads all sectors &amp; cabin crew) or matches an OFP directly to its sector. A full flight package (OFP, weather, NOTAM) also gets a brief in 1A to 1F. 100% client-side.
                 </div>
                 <div style="display:flex; flex-direction:column; gap:0.5rem;">
                   <input type="file" id="ofp-file-input" class="sr-only" accept=".pdf,.txt,.md,image/*,application/pdf,text/plain">
@@ -378,6 +380,73 @@
 
             <div class="ofp-parse-feedback" id="ofp-parse-feedback" hidden role="status" aria-live="polite"></div>
           </div>
+        </section>
+
+        <!-- 1A-1F: flight package analysis (briefing.js / briefing_ui.js), shown once a package is read -->
+        <section class="panel" id="panel-brief" aria-labelledby="heading-brief" hidden>
+          <div class="panel-header">
+            <div class="panel-heading-group">
+              <span class="section-tag mono">1A</span>
+              <h2 class="panel-title" id="heading-brief">Flight Brief: Threats</h2>
+            </div>
+            <span class="field-hint">Rules on this device • UTC</span>
+          </div>
+          <div class="panel-body" id="brief-body"></div>
+        </section>
+
+        <section class="panel" id="panel-brief-wx" aria-labelledby="heading-brief-wx" hidden>
+          <div class="panel-header">
+            <div class="panel-heading-group">
+              <span class="section-tag mono">1B</span>
+              <h2 class="panel-title" id="heading-brief-wx">Weather: Departure, Destination, Alternates</h2>
+            </div>
+            <span class="field-hint">Forecast at your time</span>
+          </div>
+          <div class="panel-body" id="brief-wx-body"></div>
+        </section>
+
+        <section class="panel" id="panel-brief-route" aria-labelledby="heading-brief-route" hidden>
+          <div class="panel-header">
+            <div class="panel-heading-group">
+              <span class="section-tag mono">1C</span>
+              <h2 class="panel-title" id="heading-brief-route">En-route Weather</h2>
+            </div>
+            <span class="field-hint">SIGMETs, map, airports</span>
+          </div>
+          <div class="panel-body" id="brief-route-body"></div>
+        </section>
+
+        <section class="panel" id="panel-brief-notam" aria-labelledby="heading-brief-notam" hidden>
+          <div class="panel-header">
+            <div class="panel-heading-group">
+              <span class="section-tag mono">1D</span>
+              <h2 class="panel-title" id="heading-brief-notam">NOTAM &amp; INTAM</h2>
+            </div>
+            <span class="field-hint">Checked against your time</span>
+          </div>
+          <div class="panel-body" id="brief-notam-body"></div>
+        </section>
+
+        <section class="panel" id="panel-brief-fuel" aria-labelledby="heading-brief-fuel" hidden>
+          <div class="panel-header">
+            <div class="panel-heading-group">
+              <span class="section-tag mono">1E</span>
+              <h2 class="panel-title" id="heading-brief-fuel">Fuel Advice</h2>
+            </div>
+            <span class="field-hint">Your decision</span>
+          </div>
+          <div class="panel-body" id="brief-fuel-body"></div>
+        </section>
+
+        <section class="panel" id="panel-brief-div" aria-labelledby="heading-brief-div" hidden>
+          <div class="panel-header">
+            <div class="panel-heading-group">
+              <span class="section-tag mono">1F</span>
+              <h2 class="panel-title" id="heading-brief-div">Diversion &amp; Fuel Gates</h2>
+            </div>
+            <span class="field-hint">From the OFP</span>
+          </div>
+          <div class="panel-body" id="brief-div-body"></div>
         </section>
 
         <!-- Item 2 under OFP Parse: Flight Identification & Schedule (UTC) -->

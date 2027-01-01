@@ -28,6 +28,10 @@
 - **Zero Backend / Privacy-First:** Runs entirely on-device in the browser. All active inputs and archived flight logs remain in `localStorage` on your EFB.
 - **Offline-First PWA (`manifest.json` + `sw.js`):** Precaches the core application shell and opportunistically caches `pdf.js` and `jsPDF` so the app runs seamlessly in flight Deck Airplane Mode.
 - **Instant Keystroke Persistence:** Every keystroke, unit toggle, and delay selection auto-saves to `localStorage` so accidental page refreshes never lose cockpit data.
+- **Flight package analysis (OFP 1A–1F, `briefing.js` + `briefing_ui.js`):** upload the full LIDO package PDF (OFP, weather, NOTAM). Every text page is read and checked on the device by fixed rules, with no server and no AI call.
+  - 1A ranked threats, 1B departure / destination / alternate weather at your own times, 1C SIGMETs against the route with a map, 1D NOTAM and INTAM sorted by effect on this flight, 1E fuel build-up with a suggested floor, 1F diversion options and minimum-fuel gates.
+  - Actual OUT / OFF times move every weather and NOTAM window. Thresholds are screening values, not operating minima.
+  - Chart pages (pictures) are not read and are listed by page number. Anything that fails to parse is stated in 1A. Lines with a device passcode or password are masked. The newest 6 packages stay in this browser's IndexedDB; they are not synced or shared.
 - **Flexible OFP Parser (`parser.js`):**
   - Supports **Paste Raw Text** and **Client-Side PDF Upload** (LIDO, Jeppesen, Sabre, ICAO ATS `(FPL-...` strips, and LIDO-style company OFPs with a `MH 180/27Nov26/1340/KUL-MAA` page header and `WMKK/KUL 1340 UTC` DEP/DEST block).
   - Extracts Date (UTC), Flight Number, Departure/Arrival ICAO, Aircraft Registration, STD, STA, and Planned Block/Trip Fuel.
@@ -51,6 +55,8 @@ FltSumm/
 ├── styles.css      # High-contrast Cockpit Dark Mode (default) + Day Mode CSS
 ├── app.js          # Core state, tabs, settings, auto-save, OOOI/delay/fuel validation, History & PDF export
 ├── airports.js     # Offline ICAO → airport name table (OurAirports, public domain)
+├── briefing.js     # Flight package engine: weather, SIGMET, NOTAM, fuel rules (no DOM)
+├── briefing_ui.js  # OFP 1A–1F panels for the package
 ├── parser.js       # Isolated OFP regex rules (LIDO, Jeppesen, Sabre, ICAO FPL) + PDF reader
 ├── roster.js       # Monthly roster parser, LT→UTC, roster/History merge, rolling limits, crew log (ROST tab)
 ├── extras/roster-timeline/  # Standalone month timeline (Early / Night / Late highlights) for reuse in other apps

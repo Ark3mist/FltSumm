@@ -358,6 +358,7 @@
       ftlDiscretion: false,
       ftlRef: '',
       ofpRawText: '',
+      briefingKey: '', // flight package analysed in OFP 1A-1F (text kept in IndexedDB)
       fieldSources: {}, // 'auto' | 'manual' | 'edited'
       isClosed: false,
       closedAt: null
@@ -3873,6 +3874,7 @@
     if (!rec || typeof rec !== 'object') return rec;
     const out = Object.assign({}, rec);
     delete out.ofpRawText;
+    delete out.briefingKey;
     delete out.deckCrew;
     return out;
   }
@@ -4217,10 +4219,18 @@
     dom.btnExportPdf.disabled = false;
   }
 
+  /** OFP 1A-1F follow the open sector and its actual OUT / OFF times (planned times stay the OFP's own). */
+  function refreshBriefing() {
+    if (!window.BriefingApp) return;
+    const act = (k) => (!isPlan(k) && isValidHHMM(state[k]) ? state[k] : '');
+    window.BriefingApp.refresh(state.briefingKey || '', { out: act('out'), off: act('off') });
+  }
+
   function recalculateAndRender() {
     refreshAlerts();
     applyPlanFill();
     renderPlanState();
+    refreshBriefing();
     const m = computeDerivedMetrics(state);
     const unitUpper = state.fuelUnit === 'lbs' ? 'LBS' : 'KG';
 
@@ -5579,7 +5589,8 @@
     plannedTripFuel: 'Planned Trip Fuel'
   };
 
-  function runOFPParse() {
+  /** @param {{text:string, briefing:string, pageCount:number, imagePages:number[]}} [pack] the uploaded PDF, all pages */
+  function runOFPParse(pack) {
     const raw = dom.ofpRawText.value;
 
     if (!raw.trim()) {
@@ -5703,6 +5714,13 @@
       }
     }
 
+    // Full flight package: weather, NOTAM and fuel analysis for 1A-1F. Pasted text gets the same check.
+    const fromPdf = Boolean(pack && pack.briefing);
+    const brief = window.BriefingApp
+      ? window.BriefingApp.attach(fromPdf ? pack.briefing : raw, { date: ext.date || '', pageCount: fromPdf ? pack.pageCount : 0, imagePages: fromPdf ? pack.imagePages : [] })
+      : null;
+    state.briefingKey = brief ? brief.key : '';
+
     state.fieldSources = newSources;
     clearValidationHighlights();
     syncInputsFromState();
@@ -5737,8 +5755,8 @@
     }
 
     if (filledNames.length > 0) {
-      const identPanel = document.getElementById('panel-ident');
-      if (identPanel) identPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      const identPanel = document.getElementById(brief ? 'panel-brief' : 'panel-ident');
+      if (identPanel) identPanel.scrollIntoView({ behavior: 'smooth', block: brief ? 'start' : 'nearest' });
       showToast(matchedSectorNote ? `${matchedSectorNote} \u2014 OFP parsed` : `OFP parsed: ${filledNames.length}/${filledNames.length + missingNames.length} fields auto-filled below`);
     }
   }
@@ -5761,8 +5779,12 @@
 
     try {
       let extractedText = '';
+      let pack = null;
       if (isPdf) {
-        extractedText = await window.OFPParser.extractTextFromPDF(file);
+        pack = await window.OFPParser.extractPackageFromPDF(file, (done, total) => {
+          dom.uploadOfpLabel.textContent = `Reading page ${done} of ${total}...`;
+        });
+        extractedText = pack.text;
       } else if (isImage) {
         extractedText = await window.OFPParser.extractTextFromImage(file, (pct, status) => {
           if (status && status.includes('recognizing')) {
@@ -5776,7 +5798,7 @@
       }
 
       dom.ofpRawText.value = extractedText;
-      runOFPParse();
+      runOFPParse(pack);
     } catch (err) {
       dom.ofpFeedback.hidden = false;
       dom.ofpFeedback.className = 'ofp-parse-feedback is-partial';
@@ -10225,12 +10247,14 @@
       saveActiveFlight();
     });
 
-    dom.btnParseOfp.addEventListener('click', runOFPParse);
+    dom.btnParseOfp.addEventListener('click', () => runOFPParse());
     dom.btnClearOfp.addEventListener('click', () => {
       if (state.isClosed) return;
       dom.ofpRawText.value = '';
       state.ofpRawText = '';
+      state.briefingKey = '';
       dom.ofpFeedback.hidden = true;
+      refreshBriefing();
       saveActiveFlight();
     });
 
@@ -10999,7 +11023,8 @@
         }
       };
 
-      applyState(Boolean(saved[key]), { persist: false });
+      // The long package panels (OFP 1B-1F) start closed: 1A lists what matters and opens them
+      applyState(key in saved ? Boolean(saved[key]) : /^panel-brief-/.test(key), { persist: false });
       btn.addEventListener('click', () => {
         applyState(!panel.classList.contains('is-collapsed'), { persist: true });
       });
@@ -11022,6 +11047,7 @@
     loadHistory();
     loadDutyDay();
     loadActiveFlight();
+    if (window.BriefingApp) window.BriefingApp.init({ idbGet, idbPut, showToast, rerender: refreshBriefing });
     if (String(state.picLicence || '').trim()) rememberPicLicence(state);
     syncInputsFromState();
     restoreActiveTab();

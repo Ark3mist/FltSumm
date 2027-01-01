@@ -649,6 +649,56 @@
   }
 
   async function extractTextFromPDF(file) {
+    return (await extractPackageFromPDF(file)).text;
+  }
+
+  /**
+   * One page as monospaced lines (LIDO packages are set in Courier): items on one baseline become one
+   * line, and the x position sets the column, so side-by-side tables keep their gaps.
+   */
+  function buildMonoPageText(items) {
+    const rows = [];
+    const widths = [];
+    for (const it of items) {
+      if (!it.str || !it.str.trim() || !it.transform) continue;
+      if (it.width > 0 && it.str.length > 3) widths.push(it.width / it.str.length);
+      const y = it.transform[5];
+      let row = rows.find((r) => Math.abs(r.y - y) <= 2.5);
+      if (!row) {
+        row = { y, cells: [] };
+        rows.push(row);
+      }
+      row.cells.push({ x: it.transform[4], w: it.width, str: it.str });
+    }
+    if (!rows.length) return '';
+    widths.sort((p, q) => p - q);
+    const cw = widths.length ? widths[Math.floor(widths.length / 2)] : 6;
+    return rows
+      .sort((p, q) => q.y - p.y)
+      .map((r) => {
+        let line = '';
+        r.cells.sort((p, q) => p.x - q.x).forEach((c) => {
+          const col = Math.max(0, Math.round((c.x - 30) / cw));
+          const gap = r.end === undefined ? Infinity : Math.round((c.x - r.end) / cw);
+          // Close to the last piece: count the real gap, so column rounding cannot add a space
+          if (gap <= 2) line += ' '.repeat(Math.max(0, gap));
+          else line = line.length < col ? line.padEnd(col, ' ') : `${line}  `;
+          line += c.str;
+          r.end = c.x + (c.w > 0 ? c.w : c.str.length * cw);
+        });
+        return line.replace(/\s+$/, '');
+      })
+      .join('\n');
+  }
+
+  /**
+   * Read a PDF. `text` is what the flight-data, crew report and roster parsers use (first 12 pages).
+   * For a full flight package (OFP + weather + NOTAM), `briefing` also holds every page as
+   * monospaced lines, `pageCount` the number of pages and `imagePages` the pages with no text (charts).
+   * @param {File} file
+   * @param {(done:number,total:number)=>void} [onProgress]
+   */
+  async function extractPackageFromPDF(file, onProgress) {
     await loadLib('pdfjs');
     const pdfjsLib = global.pdfjsLib;
     if (!pdfjsLib) {
@@ -675,6 +725,7 @@
     const maxPages = Math.min(pdfDoc.numPages, 12);
     const pageTexts = [];
     const layoutTexts = [];
+    const monoTexts = [];
 
     for (let pageNum = 1; pageNum <= maxPages; pageNum++) {
       const page = await pdfDoc.getPage(pageNum);
@@ -684,6 +735,7 @@
       } catch (layoutErr) {
         layoutTexts.push('');
       }
+      monoTexts.push(buildMonoPageText(content.items));
       let lastY = null;
       let pageStr = '';
 
@@ -717,10 +769,25 @@
           return -1;
         }
       };
-      return score(layoutText) >= score(streamText) ? layoutText : streamText;
+      return { text: score(layoutText) >= score(streamText) ? layoutText : streamText, briefing: '', pageCount: pdfDoc.numPages, imagePages: [] };
     }
 
-    return streamText;
+    const pkg = { text: streamText, briefing: '', pageCount: pdfDoc.numPages, imagePages: [] };
+    const engine = global.BriefingEngine;
+    if (!engine || !engine.looksLikeOfp(monoTexts.join('\n'))) return pkg;
+
+    for (let pageNum = maxPages + 1; pageNum <= pdfDoc.numPages; pageNum++) {
+      const page = await pdfDoc.getPage(pageNum);
+      monoTexts.push(buildMonoPageText((await page.getTextContent()).items));
+      page.cleanup();
+      if (onProgress && pageNum % 5 === 0) onProgress(pageNum, pdfDoc.numPages);
+    }
+    // A chart page carries at most its "Page n of N" footer
+    monoTexts.forEach((t, i) => {
+      if (t.replace(/Page\s+\d+\s+of\s+\d+/i, '').trim().length < 20) pkg.imagePages.push(i + 1);
+    });
+    pkg.briefing = monoTexts.join('\f');
+    return pkg;
   }
 
   /**
@@ -970,6 +1037,7 @@
     normalizeRegistration,
     parseOFPText,
     extractTextFromPDF,
+    extractPackageFromPDF,
     extractTextFromImage,
     loadLib
   };

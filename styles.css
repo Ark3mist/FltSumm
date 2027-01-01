@@ -7853,3 +7853,376 @@ input.ms-time.is-invalid {
   padding: 0.15rem 0.4rem;
   max-width: 14rem;
 }
+
+/* ==========================================================================
+   OFP 1A-1F: flight package analysis
+   ========================================================================== */
+.brf-note {
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--color-text-secondary);
+}
+
+p.brf-note {
+  margin: 0.45rem 0 0.35rem;
+}
+
+.brf-h {
+  margin: 1.1rem 0 0.45rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+}
+
+.brf-list {
+  margin: 0.4rem 0 0;
+  padding-left: 1.1rem;
+  font-size: 0.86rem;
+}
+
+.brf-list li {
+  margin-bottom: 0.3rem;
+}
+
+.brf-threats {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.brf-threat {
+  display: grid;
+  grid-template-columns: 4.4rem minmax(0, 1fr) auto;
+  gap: 0.6rem;
+  align-items: start;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+}
+
+.brf-threat.is-caution {
+  border-color: var(--color-status-caution-border);
+}
+
+.brf-threat.is-warning {
+  border-color: var(--color-status-warning-border);
+  background-color: var(--color-status-warning-bg);
+}
+
+.brf-phase {
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.9;
+  color: var(--color-text-secondary);
+}
+
+.brf-threat.is-caution .brf-phase {
+  color: var(--color-status-caution);
+}
+
+.brf-threat.is-warning .brf-phase {
+  color: var(--color-status-warning);
+}
+
+.brf-threat-body {
+  font-size: 0.92rem;
+}
+
+.brf-threat-body p {
+  margin: 0.15rem 0 0;
+  font-size: 0.83rem;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.brf-threat-body .brf-do {
+  color: var(--color-text-primary);
+}
+
+.brf-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 0.6rem;
+  margin-bottom: 0.7rem;
+}
+
+.brf-card {
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  min-width: 0;
+}
+
+.brf-card.is-caution {
+  border-color: var(--color-status-caution-border);
+}
+
+.brf-card.is-warning {
+  border-color: var(--color-status-warning-border);
+}
+
+.brf-card header {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.brf-role {
+  font-size: 0.75rem;
+  color: var(--color-text-secondary);
+}
+
+.brf-at {
+  margin-left: auto;
+  font-size: 0.82rem;
+  color: var(--color-text-secondary);
+}
+
+.brf-cond {
+  margin-top: 0.35rem;
+  font-size: 0.88rem;
+}
+
+.brf-temp,
+.brf-wind {
+  margin-top: 0.2rem;
+  font-size: 0.8rem;
+  color: var(--color-text-secondary);
+}
+
+.brf-card .brf-note {
+  margin: 0.35rem 0 0;
+}
+
+.brf-chips,
+.brf-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.brf-card .brf-chips {
+  margin-top: 0.45rem;
+}
+
+.brf-chips .rst-chip,
+.brf-tags .rst-chip,
+.rst-table .rst-chip {
+  white-space: normal;
+}
+
+.brf-raw summary,
+.brf-group summary,
+.brf-notam summary {
+  cursor: pointer;
+  min-height: 32px;
+  touch-action: manipulation;
+}
+
+.brf-raw summary {
+  display: flex;
+  align-items: center;
+  font-size: 0.78rem;
+  color: var(--color-status-advisory);
+}
+
+.brf-raw pre,
+.brf-notam pre {
+  margin: 0.3rem 0 0.5rem;
+  font-size: 0.76rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--color-text-secondary);
+}
+
+.brf-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  align-items: center;
+}
+
+.brf-filter .input-control {
+  flex: 1 1 200px;
+  width: auto;
+}
+
+.brf-group {
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.brf-group > summary {
+  padding: 0.5rem 0;
+}
+
+.brf-notam {
+  border-left: 3px solid var(--color-border);
+  padding: 0.3rem 0 0.3rem 0.65rem;
+  margin-bottom: 0.45rem;
+}
+
+.brf-notam.is-caution {
+  border-left-color: var(--color-status-caution-border);
+}
+
+.brf-notam.is-warning {
+  border-left-color: var(--color-status-warning-border);
+}
+
+.brf-notam summary {
+  list-style: none;
+}
+
+.brf-notam summary::-webkit-details-marker {
+  display: none;
+}
+
+.brf-ntitle {
+  display: block;
+  margin-top: 0.25rem;
+  font-size: 0.86rem;
+  overflow-wrap: anywhere;
+}
+
+.brf-notam.is-off .brf-ntitle {
+  color: var(--color-text-muted);
+}
+
+.rst-table .brf-num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.brf-fuel .brf-sum td {
+  background-color: var(--color-surface-elevated);
+}
+
+.brf-fuel td:nth-child(2) {
+  white-space: nowrap;
+}
+
+.input-control.brf-mins {
+  display: inline-block;
+  width: 4.6rem;
+  min-height: 36px;
+  padding: 0.2rem 0.4rem;
+}
+
+.brf-try {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.brf-try .input-control {
+  width: 9rem;
+}
+
+.brf-facts {
+  display: grid;
+  grid-template-columns: minmax(8rem, auto) minmax(0, 1fr);
+  gap: 0.3rem 0.9rem;
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.brf-facts dt {
+  color: var(--color-text-secondary);
+}
+
+.brf-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.brf-map {
+  width: 100%;
+  min-width: 520px;
+  height: auto;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 10px;
+}
+
+.rst-svg.brf-map text {
+  font-size: 11px;
+  fill: var(--color-text-secondary);
+}
+
+.rst-svg.brf-map text.brf-m-main {
+  font-size: 13px;
+  font-weight: 700;
+  fill: var(--color-text-primary);
+}
+
+.brf-m-route {
+  fill: none;
+  stroke: var(--color-data-external);
+  stroke-width: 2.2;
+}
+
+.brf-m-fix {
+  fill: var(--color-data-external);
+}
+
+.brf-m-apt {
+  fill: var(--color-text-primary);
+}
+
+.brf-m-altn.is-ok {
+  fill: var(--color-status-nominal);
+}
+
+.brf-m-altn.is-caution {
+  fill: var(--color-status-caution);
+}
+
+.brf-m-altn.is-warning {
+  fill: var(--color-status-warning);
+}
+
+.brf-m-volc {
+  fill: var(--color-status-caution);
+}
+
+.brf-m-area {
+  fill: none;
+  stroke: var(--color-status-caution);
+  stroke-dasharray: 4 3;
+}
+
+.brf-m-sig {
+  stroke-width: 1.3;
+}
+
+.brf-m-sig.is-warning {
+  fill: var(--color-status-warning-bg);
+  stroke: var(--color-status-warning);
+}
+
+.brf-m-sig.is-caution {
+  fill: var(--color-status-caution-bg);
+  stroke: var(--color-status-caution);
+}
+
+.brf-m-sig.is-off {
+  fill: var(--color-surface-elevated);
+  stroke: var(--color-border-strong);
+}
+
+@media (max-width: 640px) {
+  .brf-threat {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .brf-threat-body {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
